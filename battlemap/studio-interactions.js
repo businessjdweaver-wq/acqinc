@@ -1668,7 +1668,13 @@ function areaAnchor([x,y,z]){
 function areaSurfacePoint(x,y){
  const picked=hit(x,y);
  if(picked?.standee||picked?.shadow)return basePoint(picked.p);
- const surface=hit(x,y,null,true,f=>f.world?.length>=3);
+ // Prefer the visible picked surface itself. Fog/cutaway rendering may split
+ // platform faces or omit them from the ordinary surface-only hit test.
+ const usable=f=>f?.world?.length>=3&&Number.isFinite(f.z)&&!f.standee&&!f.shadow&&!f.pathWall&&!f.doorFace&&!f.fixtureFace;
+ const visible=usable(picked)?picked:hit(x,y,null,true,usable);
+ const physical=hit(x,y,null,true,usable,false,movementSurfaces,true);
+ const physicalVisible=physical&&(!playerFogEnabled()||fogPointVisible([...inverse(x,y,physical.z),physical.z]));
+ const surface=visible?.p?visible:physicalVisible&&physical.z>(visible?.z??-Infinity)?physical:visible;
  if(surface){
   const world=surface.world,projected=surface.projected;
   for(let j=1;j<world.length-1;j++){
