@@ -1742,6 +1742,12 @@ function finishAreaPlacement(){
  message('Choose Areas to place another template.');refresh();
 }
 const areaLayer=document.createElement('canvas'),areaCtx=areaLayer.getContext('2d');
+// Preserve the final visual position while the room server acknowledges a move.
+const pendingPlayerTemplateMoves=new Map();
+function displayedPlayerTemplate(area){
+ const pending=area.roomId&&pendingPlayerTemplateMoves.get(area.roomId);
+ return pending&&pending.sceneId===roomState.sceneId?pending.preview:effectiveArea(area);
+}
 let playerAreaBusy=false;
 async function changePlayerArea(action,area){
  if(playerAreaBusy||roomState.paused)return false;
@@ -1868,7 +1874,7 @@ function drawAreaTemplates(){
  const masksByHeight=new Map();
  for(const item of areaPreview?[...areas,areaPreview]:areas){
   if(['appearance','room','opening','light','journal','player_note'].includes(item.shape))continue;
-  const area=(item===drag?.area||item===drag?.resizeTerrain?.area)&&drag.preview?drag.preview:item===editingArea?editedAreaPreview():effectiveArea(item);
+  const area=(item===drag?.area||item===drag?.resizeTerrain?.area)&&drag.preview?drag.preview:item===editingArea?editedAreaPreview():displayedPlayerTemplate(item);
   const flatTemplate=['line','circle','square','cone'].includes(area.shape);
   const ownFlat=flatTemplate&&roomProfile?.gm===false&&(item===areaPreview||item.areaOwner===roomProfile.name);
   if(!ownFlat&&playerFogEnabled()&&!fogPointVisible(area.origin))continue;
@@ -1957,26 +1963,30 @@ let selectedPlayerTemplateId=null;
 function playerTemplateControls(area,masks){
  if(roomProfile?.gm!==false||area.roomId!==selectedPlayerTemplateId||areaOrigin||roomState.paused||!canEditArea(area)||area.shape==='difficult'||!area.roomId)return null;
  const [x,y]=point(...area.origin);
- if(!areaOriginVisible(area,x,y,masks))return null;
+ // Selected controls are foreground UI, even when wall geometry masks their origin.
  return {x,y,move:[x-25,y+10,23,23],remove:[x+2,y+10,23,23]};
 }
 function hitPlayerTemplateControl(x,y){
  if(areaOrigin||roomProfile?.gm!==false)return null;
  for(const area of [...areas].reverse()){
-  const c=playerTemplateControls(effectiveArea(area));if(!c)continue;
-  for(const action of ['move','remove']){
-   const [l,t,w,h]=c[action];if(x>=l&&x<=l+w&&y>=t&&y<=t+h)return {area,action};
-  }
-  if(Math.hypot(x-c.x,y-c.y)<=9)return {area,action:'move'};
+  const c=playerTemplateControls(displayedPlayerTemplate(area));if(!c)continue;
+  // Expand the clickable target without changing icon size. Resolve overlap by distance.
+  const matches=['move','remove'].map(action=>{
+   const [l,t,w,h]=c[action],cx=l+w/2,cy=t+h/2;
+   return {action,distance:Math.hypot(x-cx,y-cy),inside:x>=l-5&&x<=l+w+5&&y>=t-5&&y<=t+h+5};
+  }).filter(candidate=>candidate.inside).sort((a,b)=>a.distance-b.distance);
+  if(matches.length)return {area,action:matches[0].action};
+  if(Math.hypot(x-c.x,y-c.y)<=11)return {area,action:'move'};
  }
  return null;
 }
 function drawAreaOrigin(area,masks){
  const [x,y]=point(...area.origin);
- if(!areaOriginVisible(area,x,y,masks))return;
+ const controls=playerTemplateControls(area,masks);
+ if(!areaOriginVisible(area,x,y,masks)&&!controls)return;
  ctx.save();ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);
  ctx.fillStyle='#f3e2b8';ctx.strokeStyle='#8c392e';ctx.lineWidth=2;ctx.fill();ctx.stroke();ctx.restore();
- const controls=playerTemplateControls(area,masks);if(!controls)return;
+ if(!controls)return;
  ctx.save();ctx.globalAlpha=1;ctx.font='bold 17px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';for(const [action,glyph] of [['move','↔'],['remove','']]){const [l,t,w,h]=controls[action];ctx.fillStyle='#302a24';ctx.strokeStyle='#cfb48b';ctx.lineWidth=1;ctx.fillRect(l,t,w,h);ctx.strokeRect(l,t,w,h);ctx.fillStyle='#f5dfb8';if(glyph)ctx.fillText(glyph,l+w/2,t+h/2);else{ctx.strokeStyle='#f5dfb8';ctx.lineWidth=1.5;ctx.strokeRect(l+7,t+7,9,12);ctx.beginPath();ctx.moveTo(l+5,t+6);ctx.lineTo(l+18,t+6);ctx.moveTo(l+9,t+3);ctx.lineTo(l+14,t+3);ctx.moveTo(l+10,t+9);ctx.lineTo(l+10,t+16);ctx.moveTo(l+13,t+9);ctx.lineTo(l+13,t+16);ctx.stroke()}}ctx.restore();
 }
 function hitAreaOrigin(x,y){
