@@ -1,0 +1,23 @@
+# Dungeon manifest version 1
+
+A dungeon definition groups reusable Battlemap scenes and describes links between named entry points. The [Elven Sanctum example](examples/elven-sanctum.dungeon.json) bundles five version 2 scenes.
+
+| Field | Value |
+| --- | --- |
+| `format`, `version` | `"battlemap-dungeon"` and `1` |
+| `name` | Display name |
+| `maps` | Named map records, each with a manifest-local `id`, `name`, `entries`, and either a catalog `sceneId` or an embedded version 2 `map` |
+| `start` | An endpoint with `mapId` and `entryId` |
+| `connections` | Named links with `id`, `name`, `from`, `to`, `kind`, `bidirectional`, `gmOnly`, and `locked` |
+
+Entry points have `id`, `name`, and finite Battlemap world coordinates `x`, `y`, and elevation `z`. Link kinds are `door`, `stairs`, `path`, `portal`, and `control`. A directed link goes from `from` to `to`. A bidirectional link also allows the reverse route, using the original source entry as its destination. The three link flags are explicit booleans. IDs are case-sensitive and unique within their collection. They begin with an ASCII letter or digit and may contain letters, digits, dashes, and underscores, up to 128 characters.
+
+Run the offline structure check from the repository root.
+
+```sh
+node battlemap/tools/validate-dungeon-manifest.cjs battlemap/examples/elven-sanctum.dungeon.json
+```
+
+For definitions with catalog references, pass a second file containing a JSON array of scene IDs from the intended catalog. The validator reads the files without writing any data. It checks manifest structure, reference resolution against the supplied IDs, and coordinate types. Game integration must also authorize reads of referenced scenes, validate bundled map content, and check entry placement against the destination scene geometry.
+
+Keep live actor state, private player data, and runtime placements out of a reusable definition. Bundled maps should use template data and stable asset references. Saved adventure snapshots require a separate format and explicit export.

@@ -1,0 +1,40 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const {validateManifest} = require('./tools/validate-dungeon-manifest.cjs');
+const example = require('./examples/elven-sanctum.dungeon.json');
+
+test('validates a five-map example with bidirectional links', () => {
+  const manifest = structuredClone(example);
+  assert.equal(manifest.maps.length, 5);
+  assert.equal(manifest.connections.length, 4);
+  assert.ok(manifest.connections.every(link => link.bidirectional));
+  validateManifest(manifest);
+  assert.deepEqual(manifest, example);
+});
+
+test('accepts catalog references only when present in the supplied catalog', () => {
+  const manifest = structuredClone(example);
+  delete manifest.maps[0].map;
+  manifest.maps[0].sceneId = 'existing-scene';
+  assert.throws(() => validateManifest(manifest), /scene was not found/);
+  validateManifest(manifest, new Map([['existing-scene', true]]));
+});
+
+for (const [label, change, error] of [
+  ['version', manifest => { manifest.version = 2; }, /unsupported version/],
+  ['duplicate map', manifest => { manifest.maps.push(manifest.maps[0]); }, /duplicate ID/],
+  ['missing start map', manifest => { manifest.start.mapId = 'absent'; }, /unknown map/],
+  ['missing destination', manifest => { manifest.connections[0].to.entryId = 'absent'; }, /unknown entry/],
+  ['invalid coordinate', manifest => { manifest.maps[0].entries[0].z = Infinity; }, /finite world coordinate/],
+  ['invalid permission', manifest => { manifest.connections[0].gmOnly = 'false'; }, /expected a boolean/],
+  ['malformed bundled map', manifest => { delete manifest.maps[0].map.tokens; }, /tokens: expected an array/],
+  ['runtime payload', manifest => { manifest.actors = []; }, /unknown field/],
+]) {
+  test('rejects ' + label, () => {
+    const manifest = structuredClone(example);
+    change(manifest);
+    const before = structuredClone(manifest);
+    assert.throws(() => validateManifest(manifest), error);
+    assert.deepEqual(manifest, before);
+  });
+}
