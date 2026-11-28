@@ -109,13 +109,15 @@ if(adventureEmbedded){
 }
 
 const supportOptions=[['fox','🦊 Fox Companion'],['ranger','🏹 Ranger Volley'],['potion','🧪 Restorative Elixir'],['fire','💣 Alchemist Fire'],['shuffle','🔀 Tactical Reshuffle'],['row','↔️ Sweeping Strike'],['exchange','🔁 Free Exchange']];
+let supportBalances=null;
 const supportLoadoutKey='rq-v2-support-loadout-v2';
 function renderAdventureSupports(){
  const root=document.getElementById('adventureSupports');if(!adventureEmbedded)return;root.hidden=false;root.style.setProperty('display','block','important');
  let load;try{load=JSON.parse(localStorage.getItem(supportLoadoutKey)||'null')}catch(e){}
  if(!Array.isArray(load)||load.length!==3)load=['fox','ranger','potion'];
  const slots=document.getElementById('adventureSupportSlots');
- slots.innerHTML=load.map((id,i)=>'<label><span>'+(i+1)+'</span><select data-support-slot="'+i+'" aria-label="Support slot '+(i+1)+'"><option value="">Empty</option>'+supportOptions.map(([key,name])=>'<option value="'+key+'" '+(id===key?'selected':'')+'>'+name+'</option>').join('')+'</select></label>').join('');
+ if(supportBalances){load=load.map(id=>id&&Number(supportBalances[id])>0?id:'');try{localStorage.setItem(supportLoadoutKey,JSON.stringify(load))}catch(e){}}
+ slots.innerHTML=load.map((id,i)=>'<label><span>'+(i+1)+'</span><select data-support-slot="'+i+'" aria-label="Support slot '+(i+1)+'"><option value="">Empty</option>'+supportOptions.map(([key,name])=>'<option value="'+key+'" '+(id===key?'selected ':'')+(!supportBalances||Number(supportBalances[key])<=0||!Number.isFinite(Number(supportBalances[key]))?'disabled':'')+'>'+name+'</option>').join('')+'</select></label>').join('');
  slots.querySelectorAll('select').forEach(select=>select.onchange=()=>{load[Number(select.dataset.supportSlot)]=select.value;try{localStorage.setItem(supportLoadoutKey,JSON.stringify(load));}catch(e){}});
 }
 renderAdventureSupports();
@@ -209,7 +211,7 @@ async function healCharacter(id){
   localStorage.setItem(key,String(old));
   const {data,error}=await client.rpc('rq_v2_support_spend',{p_support:'potion',p_request_id:crypto.randomUUID()});
   if(error)throw error;
-  if(Number.isSafeInteger(Number(data?.potion)))potions=Number(data.potion);
+  if(Number.isSafeInteger(Number(data?.potion))){potions=Number(data.potion);if(supportBalances){supportBalances.potion=potions;renderAdventureSupports();}}
   const {data:recoveryResult,error:recoveryError}=await client.rpc('rq_v2_recovery_apply',{p_character_id:id,p_max_hp:max,p_delta:max-old});
   if(recoveryError)throw recoveryError;
   localStorage.setItem(key,String(recoveryResult.hp));
@@ -220,5 +222,5 @@ async function healCharacter(id){
  }catch(e){status.textContent='Healing could not complete: '+e.message}
  finally{healingBusy=false;draw()}
 }
-(async()=>{try{const {data:{user},error}=await client.auth.getUser();if(error||!user)throw Error('Google sign-in required. Return to Task Manager to reconnect.');userId=user.id;const {data,error:rosterError}=await client.rpc('rq_v2_initialize');if(rosterError)throw rosterError;recruits=Array.isArray(data?.rosterMembers)?data.rosterMembers:[];const saved=JSON.parse(localStorage.getItem(formationKey)||'null');const ids=saved?.userId===userId&&Array.isArray(saved.ids)?saved.ids:[];const valid=ids.filter(id=>recruits.some(m=>m.id===id&&allowedRecruit(m)));(valid.length===3?valid:recruits.filter(allowedRecruit).slice(0,3).map(m=>m.id)).forEach((id,i)=>{slotIds[i]=id});syncChosen();const balance=await client.rpc('rq_v2_support_read');if(balance.error)throw balance.error;potions=Number(balance.data?.potion)||0;document.getElementById('healStatus').textContent=potions+' elixir(s) available';migratePartyHealth();for(const member of recruits){const c=catalog.characters[Number(member.archetype)];if(!c)continue;const key='rq-v2-character-health-v1-'+userId+'-'+member.id;if(localStorage.getItem(key)===null)localStorage.setItem(key,String(memberMaxHp(member)))}loading=false;persistFormation();draw();await refreshRosterRecovery();if(adventureEmbedded)document.getElementById('status').textContent='';}catch(e){loading=true;document.getElementById('status').textContent='Cloud roster unavailable: '+e.message;document.getElementById('save').disabled=true}})();
+(async()=>{try{const {data:{user},error}=await client.auth.getUser();if(error||!user)throw Error('Google sign-in required. Return to Task Manager to reconnect.');userId=user.id;const {data,error:rosterError}=await client.rpc('rq_v2_initialize');if(rosterError)throw rosterError;recruits=Array.isArray(data?.rosterMembers)?data.rosterMembers:[];const saved=JSON.parse(localStorage.getItem(formationKey)||'null');const ids=saved?.userId===userId&&Array.isArray(saved.ids)?saved.ids:[];const valid=ids.filter(id=>recruits.some(m=>m.id===id&&allowedRecruit(m)));(valid.length===3?valid:recruits.filter(allowedRecruit).slice(0,3).map(m=>m.id)).forEach((id,i)=>{slotIds[i]=id});syncChosen();const balance=await client.rpc('rq_v2_support_read');if(balance.error)throw balance.error;supportBalances=balance.data||{};potions=Number(balance.data?.potion)||0;renderAdventureSupports();document.getElementById('healStatus').textContent=potions+' elixir(s) available';migratePartyHealth();for(const member of recruits){const c=catalog.characters[Number(member.archetype)];if(!c)continue;const key='rq-v2-character-health-v1-'+userId+'-'+member.id;if(localStorage.getItem(key)===null)localStorage.setItem(key,String(memberMaxHp(member)))}loading=false;persistFormation();draw();await refreshRosterRecovery();if(adventureEmbedded)document.getElementById('status').textContent='';}catch(e){loading=true;document.getElementById('status').textContent='Cloud roster unavailable: '+e.message;document.getElementById('save').disabled=true}})();
 </script></html>
