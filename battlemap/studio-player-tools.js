@@ -1,6 +1,17 @@
 /* Player interaction toolbar; uses existing shared-scope map tools. */
 (function(){
  const ruler=el('ruler'),area=el('areaAnchor'),areaButton=el('areaTool');
+ // Foundry-inspired tool silhouettes; decorative only, preserving button labels.
+ function addToolIcon(button,color,markup){
+  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+  icon.setAttribute('focusable','false');
+  icon.style.cssText='width:16px;height:16px;vertical-align:-3px;margin-right:5px;color:'+color+';pointer-events:none';
+  icon.innerHTML=markup;
+  button.prepend(icon);
+ }
+ addToolIcon(ruler,'#e9bd62','<g transform="rotate(-40 12 12)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 3h16v5h-6v13h-4V8H4z" fill="currentColor" fill-opacity=".2"/><path d="M7 3v3m4-3v3m4-3v3m3-3v3m-8 6h2m-2 4h2"/></g>');
+ addToolIcon(areaButton,'#73c9d8','<g stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20 9 3a18 18 0 0 1 12 12z" fill="currentColor" fill-opacity=".22"/><path d="M4 20h16V4" fill="none" stroke-dasharray="2.5 2.5"/><circle cx="4" cy="20" r="2" fill="currentColor"/></g>');
  const rulerHome=document.createComment('ruler home'),areaHome=document.createComment('area home');
  ruler.before(rulerHome);area.before(areaHome);
  const nav=document.createElement('nav');nav.id='playerInteractionTools';nav.hidden=true;nav.setAttribute('aria-label','Map interaction tools');
