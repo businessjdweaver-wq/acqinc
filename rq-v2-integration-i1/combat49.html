@@ -1068,7 +1068,7 @@ function rewindMove(move,color,debit){
  render();
 }
 function enemyCountdown(t){
- return !!t?.el?.dataset.monsterCountdown||t?.trap>0&&t.trapOwner!=='player'&&!t.smoke;
+ return !!t?.el?.dataset.monsterCountdown||t?.trap>0&&t.trapOwner!=='player'&&!t.smoke||!!(groveMode&&((t?.groveRoot&&!t.grovePetrified&&t.groveTimer>0)||(t?.groveVillager&&t.groveVillagerTimer>0)));
 }
 function merrixProtection(team,kind,owner){
  return tiles.find(t=>t?.merrixProtection?.team===team&&t.merrixProtection.kind===kind&&t.merrixProtection.expires>=round&&(kind==='invisibility'||t.merrixProtection.owner===owner))?.merrixProtection;
@@ -2395,7 +2395,7 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
   if(loreMode&&t.lore&&t.loreFortified){t.loreFortified=false;t.loreLockTimer=0;t.loreHits=1;t.loreTimer=0;t.loreCracked=true;t.loreJustCracked=true;paint(t);t.el.classList.add('lore-crack');setTimeout(()=>t.el.classList.remove('lore-crack'),700);say('Fortification cracks! The same-colored manuscript remains for a later match.');return;}
   if(puzzleMode&&t.hay){hayLeft--;say('Gathered a haystack! '+hayLeft+' remain.');}
   if(loreMode&&t.lore){loreLeft--;say('Recovered a lore page! '+loreLeft+' remain.');}
-  if(groveMode&&t.groveVillager){t.groveVillager=false;t.groveVillagerTimer=0;groveSaved++;say('Villager rescued ('+groveSaved+'/6)!');}
+  if(groveMode&&t.groveVillager){t.groveVillager=false;t.groveVillagerTimer=0;delete t.irisExtension;groveSaved++;say('Villager rescued ('+groveSaved+'/6)!');}
   t.el.remove();tiles[t.r*8+t.c]=null;
  });if(puzzleMode&&!groveMode&&!lumbermillMode&&!sluiceMode&&(loreMode?loreLeft<=0:hayLeft<=0)){finish(true);return false;}for(let c=0;c<8;c++){
  // Locked tiles retain their coordinates; all other tiles fall past them.
@@ -3593,7 +3593,7 @@ async function advanceLore(){
  if(!ended&&matchInfo().all.length){say('Moving manuscripts triggered an enemy-owned match!');await resolve('enemy');if(!ended)loreSpawnFromEnergy();}
  render();
 }
-function groveFreeRoot(t,source){if(!groveMode||!t?.groveRoot||t.grovePetrified||ended)return false;t.locked=false;t.groveRoot=false;t.groveVillager=true;t.groveVillagerBornTurn=grovePlayerMoves;t.groveVillagerTimer=3;t.groveTimer=0;say('Move '+(grovePlayerMoves+1)+': '+source+' broke a root at row '+(t.r+1)+', column '+(t.c+1)+'. Villager has 3 future moves to escape.');paint(t);return true;}
+function groveFreeRoot(t,source){if(!groveMode||!t?.groveRoot||t.grovePetrified||ended)return false;t.locked=false;t.groveRoot=false;t.groveVillager=true;t.groveVillagerBornTurn=grovePlayerMoves;t.groveVillagerTimer=3;t.groveTimer=0;delete t.irisExtension;say('Move '+(grovePlayerMoves+1)+': '+source+' broke a root at row '+(t.r+1)+', column '+(t.c+1)+'. Villager has 3 future moves to escape.');paint(t);return true;}
 function groveMatchEffects(matched){if(!groveMode||ended)return;const roots=new Set();for(const t of matched){if(t.groveVillager&&t.effectFortified){say('A fortified villager tile needs another match before rescue.');}for(const [dr,dc] of [[1,0],[-1,0],[0,1],[0,-1]]){const r=t.r+dr,c=t.c+dc;if(r>=0&&r<8&&c>=0&&c<8){const q=tiles[r*8+c];if(q?.groveRoot&&!q.grovePetrified&&!q.locked)roots.add(q);}}}for(const root of roots)groveFreeRoot(root,'Adjacent match');}
 function groveCheckEnd(){if(!groveMode||ended)return;
  const active=tiles.filter(t=>t&&(t.groveVillager||(t.groveRoot&&!t.grovePetrified))).length;
@@ -3601,11 +3601,12 @@ function groveCheckEnd(){if(!groveMode||ended)return;
  if(accounted<6){const missing=6-accounted;groveLost+=missing;say('Grove recovery: '+missing+' missing villager objective(s) counted as lost so the encounter can conclude.');}
  if(active===0&&groveSaved+groveLost>=6)finish(groveSaved>0);
 }
+function refundGroveIris(t){const refund=t.irisExtension||0;delete t.irisExtension;const iris=party.findIndex(h=>h.powers.some(p=>p[4]==='iris-lengthen'));if(refund&&iris>=0&&party[iris].hp>0&&isEquipped(iris,1))charge(3,refund,'player',{refund:true});}
 function groveAdvance(extraTurn=false){if(!groveMode||ended)return;grovePlayerMoves++;if(!extraTurn)groveTurn++;
- const expired=[];for(const t of tiles){if(!t)continue;if(t.groveVillager){if(t.groveVillagerBornTurn<grovePlayerMoves)t.groveVillagerTimer--;if(t.groveVillagerTimer<=0)expired.push(t);}else if(!extraTurn&&t.groveRoot&&!t.grovePetrified&&!t.locked){t.groveTimer--;if(t.groveTimer<=0){t.groveTimer=0;t.grovePetrified=true;t.locked=true;t.effectFortified=true;groveLost++;say('A root petrified. One villager is unreachable ('+groveLost+' lost).');}}}
- for(const t of expired){t.groveVillager=false;t.groveVillagerTimer=0;t.groveVillagerBornTurn=-1;
+ const expired=[];for(const t of tiles){if(!t)continue;if(t.groveVillager){if(t.groveVillagerBornTurn<grovePlayerMoves)t.groveVillagerTimer--;if(t.groveVillagerTimer<=0)expired.push(t);}else if(!extraTurn&&t.groveRoot&&!t.grovePetrified&&!t.locked){t.groveTimer--;if(t.groveTimer<=0){t.groveTimer=0;refundGroveIris(t);t.grovePetrified=true;t.locked=true;t.effectFortified=true;groveLost++;say('A root petrified. One villager is unreachable ('+groveLost+' lost).');}}}
+ for(const t of expired){refundGroveIris(t);t.groveVillager=false;t.groveVillagerTimer=0;t.groveVillagerBornTurn=-1;
  const candidates=tiles.filter(q=>q&&q!==t&&!q.groveRoot&&!q.groveVillager&&!q.grovePetrified&&!q.locked&&!q.sluiceGear&&!q.lumberFire&&!q.lore&&!q.hay&&!q.rat&&!q.friendlyRat&&!q.trap&&!q.special);
- const target=candidates.length?candidates[rnd(candidates.length)]:t;if(target.friendlyRat){target.friendlyRat=null;}target.groveRoot=true;target.groveTimer=8+rnd(5);target.groveVillager=false;say('Move '+grovePlayerMoves+': a villager was recaptured at row '+(t.r+1)+', column '+(t.c+1)+'; the root relocated to row '+(target.r+1)+', column '+(target.c+1)+'.');banner('🫚 ROOT RECLAIMED!');}
+ const target=candidates.length?candidates[rnd(candidates.length)]:t;if(target.friendlyRat){target.friendlyRat=null;}delete target.irisExtension;target.groveRoot=true;target.groveTimer=8+rnd(5);target.groveVillager=false;say('Move '+grovePlayerMoves+': a villager was recaptured at row '+(t.r+1)+', column '+(t.c+1)+'; the root relocated to row '+(target.r+1)+', column '+(target.c+1)+'.');banner('🫚 ROOT RECLAIMED!');}
  for(const t of tiles)if(t)paint(t);groveCheckEnd();}
 function sluiceCheckWin(){if(!sluiceMode||ended)return false;const remaining=tiles.filter(t=>t?.sluiceGear>0).length;if(sluiceGears!==remaining){say('Sluice gear counter synchronized: '+remaining+' remaining.');sluiceGears=remaining;}if(remaining===0){finish(true);return true;}return false;}
 function sluiceRepairGear(t,source){if(!sluiceMode||!t?.sluiceGear||ended)return false;t.sluiceGear--;if(!t.sluiceGear){t.effectFortified=false;say(source+' repaired a gear.');}else say(source+' freed a jammed gear.');paint(t);sluiceCheckWin();return true;}
@@ -3856,13 +3857,15 @@ async function commitCardPatternCenter(t){
  if(pending.config.effect==='iris-lengthen'){
   const {i,j}=pending.power,p=party[i].powers[j];
   const monsterTimer=monsterStatusLedger?.active('countdown',t)[0];
-  const added=Math.min(level(i,j),4-(t.irisExtension||0),monsterTimer?8-monsterTimer.remaining:Infinity);
+  const added=Math.min(level(i,j),4-(t.irisExtension||0),Infinity);
   if(busy||ended||side!=='player'||party[i].hp<=0||!enemyCountdown(t)||added<=0||energy[p[1]]<cost(i,j)){
    say('Choose an enemy countdown with room to extend. No energy spent.');return false;
   }
   if(!commitHeroEnergy(p,cost(i,j))){pendingCardPattern=null;$('targetPanel').classList.add('hidden');render();return true;}
   t.irisExtension=(t.irisExtension||0)+added;
   if(monsterTimer)await monsterStatusLedger.adjust(e=>e.kind==='countdown'&&e.target===t,'extend',added,()=>ended);
+  else if(groveMode&&t.groveRoot&&!t.grovePetrified&&t.groveTimer>0)t.groveTimer+=added;
+  else if(groveMode&&t.groveVillager&&t.groveVillagerTimer>0)t.groveVillagerTimer+=added;
   else t.trap+=added;
   pendingCardPattern=null;$('targetPanel').classList.add('hidden');
   paint(t);render();say('Lengthen the Hour adds '+added+' countdown tick(s).');return true;
@@ -4833,7 +4836,7 @@ async function usePower(i,j,enemyIndex=null){if(heroStunned(party[i]))return;let
    return;
   }
   if(type==='iris-lengthen'){
-   if(!tiles.some(t=>enemyCountdown(t)&&(t.irisExtension||0)<4&&Number(t.el.dataset.monsterCountdown||0)<8)){say('No enemy countdown can be extended. No energy spent.');return;}
+   if(!tiles.some(t=>enemyCountdown(t)&&(t.irisExtension||0)<4)){say('No enemy countdown can be extended. No energy spent.');return;}
    chooseCardPatternCenter({effect:type,centerMode:'selected',cells:[{x:0,y:0}]},'player',{i,j});
    $('targetText').textContent='Select an enemy countdown to extend. Cancel is free.';
    return;
