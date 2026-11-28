@@ -1,96 +1,15 @@
 const {readFileSync} = require('node:fs');
 
-const ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
-const CONNECTION_KINDS = new Set(['door', 'stairs', 'path', 'portal', 'control']);
-
-function requireValue(condition, path, message) {
-  if (!condition) throw new Error(path + ': ' + message);
-}
-
-function record(value, path, keys) {
-  requireValue(value && typeof value === 'object' && !Array.isArray(value), path, 'expected an object');
-  for (const key of Object.keys(value)) {
-    requireValue(keys.includes(key), path + '.' + key, 'unknown field');
-  }
-}
-
-function indexRecords(items, path, validate) {
-  requireValue(Array.isArray(items), path, 'expected an array');
-  const records = new Map();
-  for (const [index, item] of items.entries()) {
-    const itemPath = path + '[' + index + ']';
-    requireValue(typeof item?.id === 'string' && ID.test(item.id), itemPath + '.id', 'invalid ID');
-    requireValue(!records.has(item.id), itemPath + '.id', 'duplicate ID');
-    records.set(item.id, validate(item, itemPath));
-  }
-  return records;
-}
-
-function name(value, path) {
-  requireValue(typeof value === 'string' && value.trim().length > 0 && value.length <= 120, path, 'expected a name of up to 120 characters');
-}
-
-function validateMap(map, path) {
-  requireValue(map?.version === 2, path + '.version', 'expected a version 2 Battlemap');
-  for (const field of ['pieces', 'tokens', 'areas']) {
-    requireValue(Array.isArray(map[field]), path + '.' + field, 'expected an array');
-  }
-}
-
-function validateManifest(manifest, sceneCatalog = new Map()) {
-  record(manifest, '$', ['format', 'version', 'name', 'maps', 'start', 'connections']);
-  requireValue(manifest.format === 'battlemap-dungeon', '$.format', 'expected battlemap-dungeon');
-  requireValue(manifest.version === 1, '$.version', 'unsupported version');
-  name(manifest.name, '$.name');
-
-  const maps = indexRecords(manifest.maps, '$.maps', (entry, path) => {
-    record(entry, path, ['id', 'name', 'sceneId', 'map', 'entries']);
-    name(entry.name, path + '.name');
-    requireValue(Object.hasOwn(entry, 'sceneId') !== Object.hasOwn(entry, 'map'), path, 'provide exactly one of sceneId or map');
-    if (Object.hasOwn(entry, 'sceneId')) {
-      requireValue(typeof entry.sceneId === 'string' && ID.test(entry.sceneId), path + '.sceneId', 'invalid scene ID');
-      requireValue(sceneCatalog.has(entry.sceneId), path + '.sceneId', 'scene was not found in the supplied catalog');
-    } else {
-      validateMap(entry.map, path + '.map');
-    }
-    return indexRecords(entry.entries, path + '.entries', (point, pointPath) => {
-      record(point, pointPath, ['id', 'name', 'x', 'y', 'z']);
-      name(point.name, pointPath + '.name');
-      for (const axis of ['x', 'y', 'z']) {
-        requireValue(Number.isFinite(point[axis]), pointPath + '.' + axis, 'expected a finite world coordinate');
-      }
-      return point;
-    });
-  });
-
-  function endpoint(value, path) {
-    record(value, path, ['mapId', 'entryId']);
-    const entries = maps.get(value.mapId);
-    requireValue(entries, path + '.mapId', 'unknown map');
-    requireValue(entries.has(value.entryId), path + '.entryId', 'unknown entry point');
-  }
-
-  endpoint(manifest.start, '$.start');
-  indexRecords(manifest.connections, '$.connections', (link, path) => {
-    record(link, path, ['id', 'name', 'from', 'to', 'kind', 'bidirectional', 'gmOnly', 'locked']);
-    name(link.name, path + '.name');
-    endpoint(link.from, path + '.from');
-    endpoint(link.to, path + '.to');
-    requireValue(link.from.mapId !== link.to.mapId, path, 'connection must join different maps');
-    requireValue(CONNECTION_KINDS.has(link.kind), path + '.kind', 'unknown connection kind');
-    for (const flag of ['bidirectional', 'gmOnly', 'locked']) {
-      requireValue(typeof link[flag] === 'boolean', path + '.' + flag, 'expected a boolean');
-    }
-  });
-}
+const {validateManifest} = require('../studio-dungeon-manifest.js');
 
 if (require.main === module) {
   try {
     const [manifestFile, catalogFile] = process.argv.slice(2);
     if (!manifestFile) throw new Error('Usage: node validate-dungeon-manifest.cjs MANIFEST.json [SCENE_IDS.json]');
     const catalog = catalogFile ? JSON.parse(readFileSync(catalogFile, 'utf8')) : [];
-    requireValue(Array.isArray(catalog) && catalog.every(id => typeof id === 'string' && ID.test(id)),
-      'Scene catalog', 'expected an array of scene IDs');
+    if (!Array.isArray(catalog) || !catalog.every(id => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(id))) {
+      throw new Error('Scene catalog: expected an array of scene IDs');
+    }
     validateManifest(JSON.parse(readFileSync(manifestFile, 'utf8')), new Map(catalog.map(id => [id, true])));
     console.log('Dungeon manifest structure is valid.');
   } catch (error) {

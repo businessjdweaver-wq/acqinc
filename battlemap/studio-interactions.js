@@ -1371,6 +1371,7 @@ async function toggleQueuedScene(id){
  finally{savingSessionQueue=false}
 }
 function renderScenes(){
+ el("openDungeonManifest").hidden=!roomProfile?.gm;
  preloadQueuedScenes();
  const queue=el('nextSessionQueue');
  queue.hidden=!roomProfile?.gm;

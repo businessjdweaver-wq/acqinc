@@ -12,6 +12,8 @@ A dungeon definition groups reusable Battlemap scenes and describes links betwee
 
 Entry points have `id`, `name`, and finite Battlemap world coordinates `x`, `y`, and elevation `z`. Link kinds are `door`, `stairs`, `path`, `portal`, and `control`. A directed link goes from `from` to `to`. A bidirectional link also allows the reverse route, using the original source entry as its destination. The three link flags are explicit booleans. IDs are case-sensitive and unique within their collection. They begin with an ASCII letter or digit and may contain letters, digits, dashes, and underscores, up to 128 characters.
 
+In Battlemap Studio, sign in as a GM and open **Scenes → Dungeon manifest**. Open a JSON file or paste a definition, validate the map references against the current scene catalog, and export the edited file. The route list shows direction and access flags. The editor works with definitions in memory and files on disk. Applying a definition to the shared room and transferring actors require server integration.
+
 Run the offline structure check from the repository root.
 
 ```sh

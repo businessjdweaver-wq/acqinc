@@ -15,7 +15,9 @@
     "./studio-engine.js",
     "./studio-path-benchmark.js",
     "./tactical-discovery.js",
+    "./studio-dungeon-manifest.js",
     "./studio-interactions.js",
+    "./studio-dungeon-editor.js",
     "./studio-miniature-editor.js",
     "./studio-room-sync.js",
     "./studio-player-tools.js"
