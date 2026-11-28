@@ -1668,25 +1668,27 @@ function areaAnchor([x,y,z]){
 function areaSurfacePoint(x,y){
  const picked=hit(x,y);
  if(picked?.standee||picked?.shadow)return basePoint(picked.p);
- // Prefer the visible picked surface itself. Fog/cutaway rendering may split
- // platform faces or omit them from the ordinary surface-only hit test.
- const usable=f=>f?.world?.length>=3&&Number.isFinite(f.z)&&!f.standee&&!f.shadow&&!f.pathWall&&!f.doorFace&&!f.fixtureFace;
- const visible=usable(picked)?picked:hit(x,y,null,true,usable);
- const physical=hit(x,y,null,true,usable,false,movementSurfaces,true);
- const physicalVisible=physical&&(!playerFogEnabled()||fogPointVisible([...inverse(x,y,physical.z),physical.z]));
- const surface=visible?.p?visible:physicalVisible&&physical.z>(visible?.z??-Infinity)?physical:visible;
- if(surface){
-  const world=surface.world,projected=surface.projected;
+ // Resolve the actual intersection depth, not the painter's face order or
+ // average face depth. Large platform polygons can overlap ground tiles.
+ let best=null;
+ function consider(f,physical){
+  if(!f?.world||f.world.length<3||!Number.isFinite(f.z)||f.standee||f.shadow||f.preview||f.pathWall||f.doorFace||f.fixtureFace||f.fogRemembered||overviewMasksFloor(f)||playerCameraCutaway?.terrain.get(f.p)==='hide')return;
+  const world=f.world,projected=f.projected;
   for(let j=1;j<world.length-1;j++){
    const [a,b,c]=[projected[0],projected[j],projected[j+1]];
    const ux=b[0]-a[0],uy=b[1]-a[1],vx=c[0]-a[0],vy=c[1]-a[1],det=ux*vy-uy*vx;
    if(Math.abs(det)<1e-8)continue;
    const u=((x-a[0])*vy-(y-a[1])*vx)/det,v=(ux*(y-a[1])-uy*(x-a[0]))/det;
-   if(u>=-.001&&v>=-.001&&u+v<=1.001)return world[0].map((n,k)=>n*(1-u-v)+world[j][k]*u+world[j+1][k]*v);
+   if(u<-.001||v<-.001||u+v>1.001)continue;
+   const origin=world[0].map((n,k)=>n*(1-u-v)+world[j][k]*u+world[j+1][k]*v);
+   if(physical&&playerFogEnabled()&&!fogPointVisible([origin[0],origin[1],origin[2]+.03]))continue;
+   const depth=point(...origin)[2];
+   if(!best||depth>best.depth+1e-7)best={origin,depth};
   }
-  if(Number.isFinite(surface.z))return [...inverse(x,y,surface.z),surface.z];
  }
- return measurePoint(x,y);
+ for(const f of faces)consider(f,false);
+ for(const f of movementSurfaces)consider(f,true);
+ return best?.origin??measurePoint(x,y);
 }
 function conePointAim(){
  return ['cone','cone3d'].includes(el('areaShape').value)&&el('coneAim').checked;
