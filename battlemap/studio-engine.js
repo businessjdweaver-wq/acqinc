@@ -10177,6 +10177,21 @@ canvas.onpointerdown=e=>{
   void movePlayerNoteTo(draft.note,origin);
   return;
  }
+ // Selected template handles take precedence over walls, status marks and camera picking.
+ if(e.button===0&&!carry&&!drag&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&
+    !panMode&&!cameraFocusHeld&&!measuring&&!facingTarget&&!spellPlacement&&!pendingPolymorph&&!visionTool&&
+    roomProfile?.gm===false&&!roomState.paused&&!areaOrigin){
+  const [hx,hy]=coords(e),control=hitPlayerTemplateControl(hx,hy);
+  if(control){
+   e.preventDefault();e.stopPropagation();
+   canvas.setPointerCapture(e.pointerId);
+   if(control.action==='remove'){
+    selectedPlayerTemplateId=null;
+    void changePlayerArea('area_delete',control.area).then(ok=>{if(ok)refresh()});
+   }else drag={area:control.area,x:hx,y:hy,templateHandle:true};
+   return;
+  }
+ }
  let downFace;
  if(e.button===0&&!carry&&!drag&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
   const mark=statusAt(e);
@@ -10684,7 +10699,14 @@ canvas.onpointermove=e=>{
   const z=effectiveArea(drag.area).origin[2];
   const origin=drag.area.shape==='difficult'?difficultPlacement(x,y,drag.area.size,drag.area.width??drag.area.size):drag.templateHandle?areaAnchor([...inverse(x,y,z),z].map((v,i)=>i<2?v+effectiveArea(drag.area).origin[i]-inverse(drag.x,drag.y,z)[i]:v)):areaAnchor([...inverse(x,y,z),z]);
   if(drag.area.shape==='difficult'&&!validDifficultTerrain({...drag.area,origin}))return;
-  if(roomProfile?.gm===false){drag.preview={...drag.area,origin};draw();return}
+  if(roomProfile?.gm===false){
+   const preview={...drag.area,origin};
+   if(preview.anchorId){
+    const caster=tokens.find(t=>t.trackingId===preview.anchorId);
+    if(caster)preview.anchorOffset=origin.map((v,i)=>v-basePoint(caster)[i]);
+   }
+   drag.preview=preview;draw();return;
+  }
   if(!drag.changed){remember();drag.changed=true}
   drag.area.origin=origin;
   if(drag.area.anchorId){const caster=tokens.find(t=>t.trackingId===drag.area.anchorId);if(caster)drag.area.anchorOffset=origin.map((v,i)=>v-basePoint(caster)[i])}
@@ -10812,8 +10834,18 @@ canvas.onpointerup=e=>{
   drag=null;refresh();return;
  }
  if(drag.area){
-  const {area,preview}=drag;drag=null;refresh();
-  if(preview&&canEditArea(area))changePlayerArea('area_update',preview);
+  const {area,preview}=drag;
+  drag=null;
+  if(preview&&canEditArea(area)&&roomProfile?.gm===false){
+   const pending={sceneId:roomState.sceneId,preview};
+   pendingPlayerTemplateMoves.set(area.roomId,pending);
+   // The committed location stays on screen until the server state is loaded.
+   draw();
+   void changePlayerArea('area_update',preview).finally(()=>{
+    if(pendingPlayerTemplateMoves.get(area.roomId)===pending)pendingPlayerTemplateMoves.delete(area.roomId);
+    refresh();
+   });
+  }else refresh();
   return;
  }
  if(drag.pan&&!carry){finishCameraPan();return}
