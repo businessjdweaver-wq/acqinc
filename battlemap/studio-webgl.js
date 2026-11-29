@@ -744,6 +744,11 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
  const enhancedFinishes=enhancedMiniatureFinishesEnabled();
  const baseAssets=new Set();
  let bytes=0;
+ if(!preferences.miniatures3d){
+  pass.retain(new Set());
+  collectStudioMiniatures(miniatureEditor?.id?new Set([miniatureAssetKey(miniatureEditor.id,miniatureEditor)]):new Set());
+  return {instances,rendered};
+ }
  // Start local model reads in a useful order. The canvas standee is already
  // drawn as the immediate fallback; these reads upgrade it without holding
  // up movement or the authoritative fog/collision frame. Put the controlled
@@ -751,13 +756,8 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
  // center when no actor is controlled), so the first async upgrade is local.
  const focal=playerCameraCutawayToken()||
   (playing&&tokens.includes(selected)&&selected?.type==='standee'?selected:null);
- const focalPoint=focal?point(...basePoint(focal)):null;
- const centerX=W/2,centerY=H/2;
- const ordered=[...candidates].map((token,index)=>{
-  const projected=point(...basePoint(token));
-  return {token,index,priority:token===focal?-1:Math.hypot(projected[0]-(focalPoint?.[0]??centerX),projected[1]-(focalPoint?.[1]??centerY))};
- }).sort((a,b)=>a.priority-b.priority||a.index-b.index);
- for(const {token} of ordered){
+ const ordered=orderStudioWebGLMiniatureCandidates(candidates,focal,token=>point(...basePoint(token)),[W/2,H/2]);
+ for(const token of ordered){
   if(topDown||token.incognito||token.conditions?.some(c=>['dead','invisible'].includes(c))||
    !visiblePiece(token)||standeeObscured(token)||dimensionDoorHidden.has(token.roomId))continue;
   const settings=sceneMiniatureSettings(token);
@@ -805,4 +805,11 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   performanceDraw.webGLMiniatureBytes=bytes;
  }
  return {instances,rendered};
+}
+function orderStudioWebGLMiniatureCandidates(candidates,focal,project,center){
+ const focalPoint=focal?project(focal):null;
+ return [...candidates].map((token,index)=>{
+  const projected=project(token);
+  return {token,index,priority:token===focal?-1:Math.hypot(projected[0]-(focalPoint?.[0]??center[0]),projected[1]-(focalPoint?.[1]??center[1]))};
+ }).sort((a,b)=>a.priority-b.priority||a.index-b.index).map(({token})=>token);
 }

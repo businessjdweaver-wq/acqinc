@@ -14247,6 +14247,7 @@ const preferenceFields=[
  ['standeeNameDefault','battlemap.standeeNameDefault',3,value=>['1','2','3','4','5'].includes(value)],
  ['fogMemory','battlemap.fogMemory',1,value=>['0','1'].includes(value)],
  ['graphicsQuality','battlemap.graphicsQuality',2,value=>['0','1','2','3','4'].includes(value)],
+ ['miniatures3d','battlemap.3dMiniatures',1,value=>['0','1'].includes(value)],
  ['focusZoom','battlemap.standeeFocusZoom',350,value=>Number(value)>=100&&Number(value)<=1200],
  ['markerSize','battlemap.initiativeMarkerSize',100,value=>Number(value)>=50&&Number(value)<=200],
  ['markerColor','battlemap.initiativeMarkerColor','#f3e2b8',value=>/^#[0-9a-f]{6}$/i.test(value)]
@@ -14295,8 +14296,9 @@ function displayPreferenceRecord(key){
 function setPreferenceControl(id,value){
  const input=el(id),output=el(id+'Value');
  if(id==='fogMemory')input.checked=Number(value)===0;
+ else if(input.type==='checkbox')input.checked=Number(value)!==0;
  input.value=value;
- preferences[id]=id==='markerColor'?input.value:Number(input.value);
+ preferences[id]=id==='markerColor'?input.value:id==='fogMemory'?Number(input.value):input.type==='checkbox'?input.checked:Number(input.value);
  if(output)output.textContent=input.value+'%';
 }
 async function recoverDisplayPreferences(){
@@ -14318,7 +14320,7 @@ for(const [id,key,fallback,valid] of preferenceFields){
  }
  setPreferenceControl(id,saved&&valid(saved)?saved:fallback);
  function save(){
-  const value=id==='fogMemory'?(input.checked?'0':'1'):input.value;
+  const value=id==='fogMemory'?(input.checked?'0':'1'):input.type==='checkbox'?(input.checked?'1':'0'):input.value;
   if(!valid(value))return;
   setPreferenceControl(id,value);
   try{localStorage.setItem(key,value)}catch{}
@@ -14331,7 +14333,7 @@ for(const [id,key,fallback,valid] of preferenceFields){
     storeValue(key+'.record',next);
    }
   }
-  if(id!=='graphicsQuality')queueWorkspacePreferences();
+  if(id!=='graphicsQuality'&&id!=='miniatures3d')queueWorkspacePreferences();
   if(id.startsWith('terrain')||id==='scrollZoomDirection'||id==='pingAnimation')return;
   queueRecovery();drawPreferencePreview();
  }
@@ -14356,6 +14358,7 @@ function drawPreferencePreview(){
 el('preferences').onclick=()=>{
  el('standeeNameDefault').disabled=playing;
  el('enhancedMiniatureFinishes').checked=enhancedMiniatureFinishesEnabled();
+ el('miniatures3d').checked=preferences.miniatures3d!==false;
  const token=linkedStandee(activeInitiative)||tokens[0];
  preferencePreview={zoom,panX,panY,target:token||{x:19.5,y:19.5,z:0,size:1}};
  el('previewHint').textContent=token?'Adjust a setting to preview it on the map.':'Adjust a setting to preview it with a sample marker.';
