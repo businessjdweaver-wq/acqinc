@@ -824,7 +824,7 @@ function renderBeyond20(event){
  }
  if(!privateRoll&&data.request?.type==='skill')item.dataset.chatType='check';
  if(!roomProfile){appendChatCard(item);return}
- const roll=data.request?.type==='initiative'&&!privateRoll?data.attack_rolls?.find(r=>r&&!r.discarded&&Number.isFinite(Number(r.total))):null;
+ const roll=isInitiative&&!privateRoll?data.attack_rolls?.find(r=>r&&!r.discarded&&Number.isFinite(Number(r.total))):null;
  let capture=null;
  if(!privateRoll&&playing&&isSpell){
   const linkedId=request.character?.id??ddbCharacterIdFromUrl(request.character?.url);
@@ -870,7 +870,9 @@ function renderBeyond20(event){
   }
  }
  addChatSpellDescription(item,description);
- const sent=sendSharedChat(item,privateRoll?'gm':'public',roll?Number(roll.total):null);
+ const initiativeActors=roll&&!roomProfile.gm?tokens.filter(t=>ownsRoomStandee(t)&&!t.incognito&&[t.name,t.displayName,t.playerDisplayName].some(n=>n?.trim().toLowerCase()===actorName)):[];
+ const initiativeActor=initiativeActors.length===1?initiativeActors[0]:initiativeActors.find(t=>t.roomId===roomProfile.characterKey);
+ const sent=sendSharedChat(item,privateRoll?'gm':'public',roll&&!roomProfile.gm?Number(roll.total):null,initiativeActor);
  if(capture)finishAreaSpellSend(capture.pending,sent);
  el('rollsStatus').textContent='Received a Beyond20 roll.';
  if(!privateRoll&&roomProfile.gm&&captureInitiative(data,character))publishInitiative();
@@ -3732,7 +3734,7 @@ function renderPlayerRollProfile(token,body,tabs,reactions,sharedBlock=token.pla
    if(!canUsePlayerRolls(token))return;
    const roll=chatRoll(formula);
    if(!roll)return;
-   sendSharedChat(playerInitiativeCard(token,roll),'public',roomProfile.gm?null:roll.total);
+   sendSharedChat(playerInitiativeCard(token,roll),'public',roomProfile.gm?null:roll.total,token);
    if(roomProfile.gm&&captureInitiative({request:{type:'initiative',initiative},attack_rolls:[roll]},token.displayName||token.name))
     publishInitiative();
    showRolls(true);
