@@ -347,8 +347,8 @@ function publishRoom(operation,payload){
  outboundRoom=request.catch(()=>{});
  return request.then(result=>{pollRoom();return result},err=>{message(err.message);return null});
 }
-function sendSharedChat(card,audience,initiative=null){
- return publishRoom('chat',{card:cardData(card),audience,initiative:initiative===null?null:{total:initiative}});
+function sendSharedChat(card,audience,initiative=null,standee=null){
+ return publishRoom('chat',{card:cardData(card),audience,initiative:initiative===null?null:{total:initiative,standeeId:standee?.roomId}});
 }
 let initiativeWriteVersion=0,initiativeWritesPending=0;
 function publishInitiative(){
