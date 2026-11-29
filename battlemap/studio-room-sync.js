@@ -246,7 +246,7 @@ function roomSnapshot(){
  registerSceneStandees(tokens,roomDraftTitle);
  for(const list of [pieces,areas]){const seen=new Set();for(const item of list){if(!item.roomId||seen.has(item.roomId))item.roomId=crypto.randomUUID();seen.add(item.roomId)}}
  return structuredClone({pieces,areas:areas.filter(a=>a.shape!=='journal'&&!(a.shape==='light'&&a.secret)),tokens:tokens.map(t=>{
-  const shared={...t,baseRole:baseStandeeRole(t),role:standeeRole(t)};
+  const shared={...t,baseRole:baseStandeeRole(t),role:standeeRole(t),woundSeverity:standeeBloodLevel(t)};
   if(Object.hasOwn(t,'miniature'))shared.miniature=StudioMiniatureScene.serialize(t.miniature,t.miniature?.assetRef);
   delete shared.plannerMonster;delete shared.plannerCombat;delete shared.ddbMonsterSource;
   return shared;
@@ -377,7 +377,7 @@ function applyRoomInitiative(value){
  return true;
 }
 function mergeRoomToken(local,prior,remote){
- if(local&&prior)for(const key of ['hp','tempHp','ac','saveDc','conditions','darkvision','blindsight','targetRoomId','targetId','torch','carriedDrop','carriedFixture','torchColor','torchBright','torchDim','aura','arcaneEye','looks','activeLook','nameVisibility','size','sizeCategory','polymorph','maxHp','src','icon','color','miniature'])if(canonicalSceneValue(local[key])===canonicalSceneValue(prior[key])){if(remote[key]===undefined)delete local[key];else local[key]=structuredClone(remote[key]);}
+ if(local&&prior)for(const key of ['hp','woundSeverity','tempHp','ac','saveDc','conditions','darkvision','blindsight','targetRoomId','targetId','torch','carriedDrop','carriedFixture','torchColor','torchBright','torchDim','aura','arcaneEye','looks','activeLook','nameVisibility','size','sizeCategory','polymorph','maxHp','src','icon','color','miniature'])if(canonicalSceneValue(local[key])===canonicalSceneValue(prior[key])){if(remote[key]===undefined)delete local[key];else local[key]=structuredClone(remote[key]);}
      if(local&&prior&&['x','y','z'].every(key=>local[key]===prior[key])){
       Object.assign(local,{x:remote.x,y:remote.y,z:remote.z});
      }
