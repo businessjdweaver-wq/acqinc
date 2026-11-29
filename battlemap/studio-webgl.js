@@ -677,7 +677,7 @@ function blendStudioWebGLColor(base,tint){
 }
 function studioWebGLStandeeOverlay(visibleTokens,focal,preview,carried){
  const matches=(token,other)=>token===other||!!other?.roomId&&token.roomId===other.roomId;
- const allowed=[...visibleTokens].filter(token=>!matches(token,preview)&&
+ const allowed=[...visibleTokens].filter(token=>!invisibleEnemyForPlayer(token)&&!matches(token,preview)&&
   !(preview&&!preview.roomId&&token===carried)&&!matches(token,focal));
  // Terrain capture may omit the focal actor during a carry or at the edge
  // of the viewport. Draw the current owned actor independently of that cache.
@@ -745,6 +745,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
   if(rendered.has(f.p)&&f.standee){
    const anchor=markAnchors.get(f.p);
    if(anchor){f.artTop=anchor[1];f.miniatureMarkX=anchor[0];}
+   if(f.p.conditions?.includes('invisible'))ctx.globalAlpha*=.48;
    drawFacingArrow(f);
   }
   else paintBattlefieldStandee(f,false,blockers);
@@ -785,7 +786,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   (playing&&tokens.includes(selected)&&selected?.type==='standee'?selected:null);
  const ordered=orderStudioWebGLMiniatureCandidates(candidates,focal,token=>point(...basePoint(token)),[W/2,H/2]);
  for(const token of ordered){
-  if(topDown||token.incognito||token.conditions?.some(c=>['dead','invisible'].includes(c))||
+  if(topDown||token.incognito||invisibleEnemyForPlayer(token)||token.conditions?.includes('dead')||
    !visiblePiece(token)||standeeObscured(token)||dimensionDoorHidden.has(token.roomId))continue;
   const settings=sceneMiniatureSettings(token);
   if(!settings)continue;
@@ -811,16 +812,17 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   const heading=defaultFacingHeading-((trackingFacing(token)??0)+settings.facing)*Math.PI/180;
   const desaturate=!ambient&&!lamp?1:0;
   const base=miniatureBaseSettings(settings);
+  const opacity=token.conditions?.includes('invisible')?.48:1;
   const targeted=standeeIsTargeted(token);
   const combatTint=targeted?[220/255,50/255,45/255,.5]:[[0,0,0,0],[190/255,22/255,28/255,.17],[170/255,9/255,19/255,.32],[135/255,0,10/255,.47]][standeeBloodLevel(token)];
   if(base.shape!=='off'){
    const baseAsset=studioMiniatureBaseAsset(base.shape,base.pattern,base.ringCount,base.ringWidth);
    baseAssets.add(baseAsset);
-   instances.push({...studioMiniatureBaseInstance(pass,baseAsset,base,position,token.size,heading,light,desaturate),combatTint:targeted?combatTint:undefined});
+   instances.push({...studioMiniatureBaseInstance(pass,baseAsset,base,position,token.size,heading,light,desaturate),opacity,combatTint:targeted?combatTint:undefined});
    position[2]+=studioMiniatureBaseHeight(token.size);
   }
   markAnchors.set(token,point(position[0],position[1],position[2]+height+.002));
-  instances.push({resource,light,desaturate,combatTint,paint:settings.paint,sculptShade:enhancedFinishes?(settings.sculptShade??.65):0,
+  instances.push({resource,light,desaturate,combatTint,opacity,paint:settings.paint,sculptShade:enhancedFinishes?(settings.sculptShade??.65):0,
    edgeStyle:settings.edgeStyle,edgeSmoothing:settings.edgeSmoothing,edgeSensitivity:settings.edgeSensitivity,
    edgeWidth:enhancedFinishes?settings.edgeWidth:0,edgeColor:settings.edgeColor,doubleSided:settings.doubleSided!==false,forceOpaque:settings.forceOpaque!==false,
    finishes:enhancedFinishes&&asset.sourceTriangles?studioMiniatureFinishSettings(settings.finishes):null,
