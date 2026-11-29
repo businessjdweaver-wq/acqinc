@@ -661,8 +661,10 @@ function drawStandeeMarks(source=faces,reset=true){
   const scale=markerScale(f.baseWidth),y=(f.artTop??left[1])-10*scale;
   const icons=[...(manual?[{color:'#d83336',bullseye:true}]:[]),...links,...marks.map(id=>({id,icon:standeeConditions[id],color:conditionColors[id]})),...(squad?[{...squad,squad:true}]:[]),...(blood?[{icon:'♦'.repeat(blood),color:'#9e171b',blood:true}]:[]),...(p.torch?[{torch:true}]:[])];
   ctx.save();
+  const widths=icons.map(icon=>icon.blood?14+10*(standeeBloodLevel(p)-1):13);
+  let cursor=center-(widths.reduce((sum,w)=>sum+w,0)+4*(icons.length-1))*scale/2;
   icons.forEach(({id,icon,color,bullseye,mutual,squad,ink,blood,torch},i)=>{
-   const x=center+(i-(icons.length-1)/2)*17*scale;
+   const x=cursor+widths[i]*scale/2;cursor+=(widths[i]+4)*scale;
    if(id&&(icon||color))statusMarks.push({x,y,radius:7*scale,token:p,id,
     label:({exhaustion:'Exhausted',red:'Red marker',violet:'Violet marker'})[id]??id[0].toUpperCase()+id.slice(1)});
    if(torch){
@@ -967,7 +969,9 @@ function standeeVisibleToObserver(token,blockers=visionBlockers()){
    (darkvisionReaches(observer,target)||ambientAt(target,blockers)||lightAt(target,blockers));
  })||!preview&&eyeSees(target,blockers));
 }
+function invisibleEnemyForPlayer(p){return roomProfile?.gm===false&&p.conditions?.includes('invisible')&&standeeRole(p)==='enemy'&&!ownsRoomStandee(p)}
 function standeeHidden(p){
+ if(invisibleEnemyForPlayer(p))return true;
  if(studioWebGLOverlayTokens?.has(p))return false;
  return roomProfile?.gm===false&&(p.incognito===true||
   !ownsRoomStandee(p)&&!standeeVisibleToObserver(p));
@@ -2486,6 +2490,7 @@ function visibleProjection(points,margin=2){
 }
 function visiblePiece(p){
  if(p.type==='standee'){
+  if(invisibleEnemyForPlayer(p))return false;
   const [x,y]=point(...basePoint(p)),half=S*p.size*.55;
   const bottom=p.flying?point(p.x+p.size/2,p.y+p.size/2,shadowLevel(p))[1]:y;
   return visibleProjection([[x-half,y-standeeArtHeight(p)-48],[x+half,bottom+half*.45]],30);
