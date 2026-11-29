@@ -100,6 +100,15 @@
     });
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = {validateManifest, routesFromMap};
-  else window.BattlemapDungeonManifest = {validateManifest, routesFromMap};
+  function nextDungeonFolder(base, folders) {
+    let candidate = base;
+    for (let run = 2; folders.some(folder => folder === candidate || folder.startsWith(candidate + '/')); run++) {
+      const suffix = ' · Run ' + run;
+      candidate = base.slice(0, 100 - suffix.length).trimEnd() + suffix;
+    }
+    return candidate;
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = {validateManifest, routesFromMap, nextDungeonFolder};
+  else window.BattlemapDungeonManifest = {validateManifest, routesFromMap, nextDungeonFolder};
 })();

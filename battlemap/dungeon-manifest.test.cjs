@@ -50,3 +50,11 @@ test('resolves outgoing and reverse routes to the saved scene and correct entry'
   manifest.connections[0].bidirectional = false;
   assert.deepEqual(routesFromMap(manifest, 'grove', ids).map(route => route.sceneId), ['saved-library']);
 });
+
+test('chooses a separate folder for repeat dungeon imports, including nested folders', () => {
+  const {nextDungeonFolder} = require('./studio-dungeon-manifest.js');
+  assert.equal(nextDungeonFolder('Elven Sanctum', []), 'Elven Sanctum');
+  assert.equal(nextDungeonFolder('Elven Sanctum', ['Elven Sanctum']), 'Elven Sanctum · Run 2');
+  assert.equal(nextDungeonFolder('Elven Sanctum', ['Elven Sanctum/Archive', 'Elven Sanctum · Run 2']), 'Elven Sanctum · Run 3');
+  assert.equal(nextDungeonFolder('x'.repeat(100), ['x'.repeat(100)]).length, 100);
+});

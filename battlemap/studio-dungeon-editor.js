@@ -79,20 +79,29 @@
    if(!roomProfile?.gm||roomProfile.token!==ticket)return;
    const manifest=checkManifest();
    if(!manifest)return;
-   const folder=folderPath(manifest.name.slice(0,100));
+   const baseFolder=folderPath(manifest.name.slice(0,100))||'Dungeon';
+   const {nextDungeonFolder}=window.BattlemapDungeonManifest;
+   const chooseFolder=current=>nextDungeonFolder(baseFolder,[...sceneFolders,...current.map(scene=>scene.folder||'')]);
    const additions=new Map();
    for(const entry of manifest.maps){
     if(!Object.hasOwn(entry,'map'))continue;
     let context='Scene format';
     try{
      const map=parseBattlemapImport(entry.map,value=>{context=value});
-     additions.set(entry.id,{id:crypto.randomUUID(),name:entry.name.trim().slice(0,80),folder,published:false,map});
+     additions.set(entry.id,{id:crypto.randomUUID(),name:entry.name.trim().slice(0,80),published:false,map});
     }catch(error){throw Error(entry.name+' — '+context+': '+error.message)}
    }
    if(!additions.size){
     status.textContent='All maps already reference Scenes.';
     return;
    }
+   const proposedFolder=chooseFolder(scenes);
+   const separateRun=proposedFolder!==baseFolder;
+   if(separateRun&&!confirm('A folder for this dungeon already exists. Add a separate run in '+proposedFolder+'?')){
+    status.textContent='No scenes added.';
+    return;
+   }
+   let savedFolder=proposedFolder;
    const sceneIds=new Map(manifest.maps.map(entry=>[entry.id,additions.get(entry.id)?.id??entry.sceneId]));
    for(const [mapId,scene] of additions){
     scene.dungeonRoutes=window.BattlemapDungeonManifest.routesFromMap(manifest,mapId,sceneIds);
@@ -110,9 +119,11 @@
        throw Error(entry.name+' — '+point.name+' is outside the scene grid or elevation range.');
      }
     }
-    return [...current,...additions.values()];
+    savedFolder=chooseFolder(current);
+    if(savedFolder!==proposedFolder)throw Error('The scene folders changed. Review the updated folder list and try again.');
+    return [...current,...[...additions.values()].map(scene=>({...scene,folder:savedFolder}))];
    },{throwOnError:true});
-   status.textContent='Added '+additions.size+' unpublished maps to Scenes.';
+   status.textContent='Added '+additions.size+' unpublished maps to '+savedFolder+'.';
    const initial=additions.get(manifest.start.mapId)||
     scenes.find(scene=>scene.id===manifest.maps.find(entry=>entry.id===manifest.start.mapId).sceneId);
    if(initial){
