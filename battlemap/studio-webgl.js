@@ -716,7 +716,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  const {allowed,focalOverlay}=studioWebGLStandeeOverlay(visibleTokens,playerCameraCutawayToken(),preview,carry?.piece);
  studioWebGLOverlayTokens=new Set(preview?[...allowed,preview]:allowed);
  try{
- const {instances,rendered}=frame.pendingTerrain?{instances:[],rendered:new Set()}:studioWebGLMiniatures(studioWebGLOverlayTokens,frame);
+ const {instances,rendered,markAnchors}=frame.pendingTerrain?{instances:[],rendered:new Set(),markAnchors:new Map()}:studioWebGLMiniatures(studioWebGLOverlayTokens,frame);
  if(!retainTerrain||instances.length||studioWebGLHadMiniatures){
   studioWebGLDrawTerrain(appearance,projector,instances);
   studioWebGLHadMiniatures=!!instances.length;
@@ -742,7 +742,11 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
    }
   }
   // Camera-only frames use the already accepted visibility list.
-  if(rendered.has(f.p)&&f.standee)drawFacingArrow(f);
+  if(rendered.has(f.p)&&f.standee){
+   const anchor=markAnchors.get(f.p);
+   if(anchor){f.artTop=anchor[1];f.miniatureMarkX=anchor[0];}
+   drawFacingArrow(f);
+  }
   else paintBattlefieldStandee(f,false,blockers);
   ctx.restore();
  }
@@ -762,7 +766,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
 function redrawStudioMiniatureGeometry(){draw('Miniature finish geometry ready')}
 let studioWebGLHadMiniatures=false;
 function studioWebGLMiniatures(candidates,{showLighting,blockers}){
- const assets=new Set(),keys=new Set(),rendered=new Set(),instances=[];
+ const assets=new Set(),keys=new Set(),rendered=new Set(),instances=[],markAnchors=new Map();
  const pass=studioWebGL.miniaturePass;
  const enhancedFinishes=enhancedMiniatureFinishesEnabled();
  const baseAssets=new Set();
@@ -770,7 +774,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
  if(!preferences.miniatures3d){
   pass.retain(new Set());
   collectStudioMiniatures(miniatureEditor?.id?new Set([miniatureAssetKey(miniatureEditor.id,miniatureEditor)]):new Set());
-  return {instances,rendered};
+  return {instances,rendered,markAnchors};
  }
  // Start local model reads in a useful order. The canvas standee is already
  // drawn as the immediate fallback; these reads upgrade it without holding
@@ -796,9 +800,9 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   catch(error){console.warn('Miniature could not be drawn.',error);continue}
   if(!assets.has(asset))bytes+=asset.byteCost;
   assets.add(asset);rendered.add(token);
-  const point=basePoint(token);
-  const ambient=showLighting?ambientAt(point,blockers):{level:5};
-  const lamp=showLighting?lightAt(point,blockers,false,false,true):null;
+  const position=basePoint(token);
+  const ambient=showLighting?ambientAt(position,blockers):{level:5};
+  const lamp=showLighting?lightAt(position,blockers,false,false,true):null;
   const intensity=ambient?.level==null ? .35 : .35+.13*ambient.level;
   const tint=lamp?studioWebGLColor(lamp.tint||'#ffcc80'):[1,1,1];
   const strength=lamp?.strength??0;
@@ -807,17 +811,20 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   const heading=defaultFacingHeading-((trackingFacing(token)??0)+settings.facing)*Math.PI/180;
   const desaturate=!ambient&&!lamp?1:0;
   const base=miniatureBaseSettings(settings);
+  const targeted=standeeIsTargeted(token);
+  const combatTint=targeted?[220/255,50/255,45/255,.5]:[[0,0,0,0],[190/255,22/255,28/255,.17],[170/255,9/255,19/255,.32],[135/255,0,10/255,.47]][standeeBloodLevel(token)];
   if(base.shape!=='off'){
    const baseAsset=studioMiniatureBaseAsset(base.shape,base.pattern,base.ringCount,base.ringWidth);
    baseAssets.add(baseAsset);
-   instances.push(studioMiniatureBaseInstance(pass,baseAsset,base,point,token.size,heading,light,desaturate));
-   point[2]+=studioMiniatureBaseHeight(token.size);
+   instances.push({...studioMiniatureBaseInstance(pass,baseAsset,base,position,token.size,heading,light,desaturate),combatTint:targeted?combatTint:undefined});
+   position[2]+=studioMiniatureBaseHeight(token.size);
   }
-  instances.push({resource,light,desaturate,paint:settings.paint,sculptShade:enhancedFinishes?(settings.sculptShade??.65):0,
+  markAnchors.set(token,point(position[0],position[1],position[2]+height+.002));
+  instances.push({resource,light,desaturate,combatTint,paint:settings.paint,sculptShade:enhancedFinishes?(settings.sculptShade??.65):0,
    edgeStyle:settings.edgeStyle,edgeSmoothing:settings.edgeSmoothing,edgeSensitivity:settings.edgeSensitivity,
    edgeWidth:enhancedFinishes?settings.edgeWidth:0,edgeColor:settings.edgeColor,doubleSided:settings.doubleSided!==false,forceOpaque:settings.forceOpaque!==false,
    finishes:enhancedFinishes&&asset.sourceTriangles?studioMiniatureFinishSettings(settings.finishes):null,
-   transform:studioMiniatureTransform(asset,point,height,heading+Math.PI/2,base.shape!=='off',settings.rotation)});
+   transform:studioMiniatureTransform(asset,position,height,heading+Math.PI/2,base.shape!=='off',settings.rotation)});
  }
  pass.retain(new Set([...assets,...baseAssets]));
  if(miniatureEditor?.id)keys.add(miniatureAssetKey(miniatureEditor.id,miniatureEditor));
@@ -827,7 +834,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   performanceDraw.webGLMiniatureAssets=assets.size;
   performanceDraw.webGLMiniatureBytes=bytes;
  }
- return {instances,rendered};
+ return {instances,rendered,markAnchors};
 }
 function orderStudioWebGLMiniatureCandidates(candidates,focal,project,center){
  const focalPoint=focal?project(focal):null;
