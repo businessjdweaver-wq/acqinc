@@ -112,6 +112,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
  uniform float alphaCutoff;
  uniform float desaturate;
  uniform vec4 combatTint;
+ uniform float modelOpacity;
  uniform float sculptShade;
  uniform bool normalPass;
  uniform bool enhancedFinish;
@@ -180,7 +181,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
   if(sculptShade>0.)rgb+=light*(.10*sculptShade*ndl*ndl*ndl);
   rgb=mix(rgb,vec3(dot(rgb,vec3(.2126,.7152,.0722))),desaturate);
   rgb=mix(rgb,combatTint.rgb,combatTint.a*(1.-desaturate));
-  pixel=vec4(rgb,1.);
+  pixel=vec4(rgb,modelOpacity);
  }`);
  gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
  gl.deleteShader(vertex);gl.deleteShader(fragment);
@@ -189,7 +190,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
   gl.deleteProgram(program);
   throw new Error(error);
  }
- const uniforms=Object.fromEntries(['albedo','camera','model','baseColor','light','alphaCutoff','desaturate','combatTint','sculptShade','inspectionDirection','inspectionIntensity','normalPass','enhancedFinish','finishStrength','washTint','dryBrushTint','materialFinish','viewDirection']
+ const uniforms=Object.fromEntries(['albedo','camera','model','baseColor','light','alphaCutoff','desaturate','combatTint','modelOpacity','sculptShade','inspectionDirection','inspectionIntensity','normalPass','enhancedFinish','finishStrength','washTint','dryBrushTint','materialFinish','viewDirection']
   .map(name=>[name,gl.getUniformLocation(program,name)]));
  const contourProgram=gl.createProgram();
  const cv=compile(gl.VERTEX_SHADER,`#version 300 es
@@ -384,7 +385,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
    }
   }
   studioMiniatureScheduleFinishes(finishOwner,missing,onFinishReady);
-  const outlined=instances.filter(i=>i.edgeWidth>0&&(i.edgeStyle==='cel'||i.edgeStyle!=='off'&&i.resource.isStl));
+  const outlined=instances.filter(i=>(i.opacity??1)===1&&i.edgeWidth>0&&(i.edgeStyle==='cel'||i.edgeStyle!=='off'&&i.resource.isStl));
   const celInstances=outlined.filter(i=>i.edgeStyle==='cel');
   const geometricResources=new Set(outlined.filter(i=>i.edgeStyle!=='cel').map(i=>i.resource));
   if(!celInstances.length)releaseTarget();
@@ -393,13 +394,18 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
   gl.uniform1i(uniforms.albedo,2);gl.uniform1i(uniforms.normalPass,0);
   gl.uniformMatrix4fv(uniforms.camera,false,matrix);
   gl.activeTexture(gl.TEXTURE2);
+  const originalBlend=gl.isEnabled(gl.BLEND),originalDepthMask=gl.getParameter(gl.DEPTH_WRITEMASK);
+  const originalBlendFunc=[gl.BLEND_SRC_RGB,gl.BLEND_DST_RGB,gl.BLEND_SRC_ALPHA,gl.BLEND_DST_ALPHA].map(k=>gl.getParameter(k));
   try{
    if(instances.some(i=>i.finishes)){
     const x=-matrix[2],y=-matrix[6],z=-matrix[10];
     const length=Math.hypot(x,y,z)||1;
     gl.uniform3f(uniforms.viewDirection,x/length,y/length,z/length);
    }
-   for(const {resource,transform,light,desaturate,doubleSided,forceOpaque,colors,paint,sculptShade,inspectionDirection,inspectionIntensity,finishes,combatTint} of instances){
+   for(const {resource,transform,light,desaturate,doubleSided,forceOpaque,colors,paint,sculptShade,inspectionDirection,inspectionIntensity,finishes,combatTint,opacity=1} of [...instances].sort((a,b)=>(b.opacity??1)-(a.opacity??1))){
+    gl.uniform1f(uniforms.modelOpacity,opacity);
+    if(opacity<1){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);}
+    else{gl.disable(gl.BLEND);gl.depthMask(true);}
     gl.uniformMatrix4fv(uniforms.model,false,transform);
     gl.uniform3fv(uniforms.light,light);
     gl.uniform1f(uniforms.desaturate,desaturate);
@@ -436,6 +442,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
      gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,0);
     }
    }
+   gl.depthMask(originalDepthMask);gl.blendFuncSeparate(...originalBlendFunc);if(originalBlend)gl.enable(gl.BLEND);else gl.disable(gl.BLEND);
    if(!outlined.length)return;
    const viewport=gl.getParameter(gl.VIEWPORT),blend=gl.isEnabled(gl.BLEND),depthMask=gl.getParameter(gl.DEPTH_WRITEMASK);
    const blendState=[gl.BLEND_SRC_RGB,gl.BLEND_DST_RGB,gl.BLEND_SRC_ALPHA,gl.BLEND_DST_ALPHA].map(k=>gl.getParameter(k));
@@ -469,6 +476,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
     }
    }finally{gl.depthMask(depthMask);gl.blendFuncSeparate(...blendState);if(!blend)gl.disable(gl.BLEND);gl.useProgram(program);}
   }finally{
+   gl.depthMask(originalDepthMask);gl.blendFuncSeparate(...originalBlendFunc);if(originalBlend)gl.enable(gl.BLEND);else gl.disable(gl.BLEND);
    gl.bindVertexArray(null);
    gl.activeTexture(gl.TEXTURE0);
    gl.disable(gl.CULL_FACE);
