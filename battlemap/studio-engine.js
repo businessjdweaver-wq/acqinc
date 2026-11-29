@@ -13627,93 +13627,97 @@ el('save').onclick=()=>{
  const a=document.createElement('a');a.href=url;a.download='battlemap.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 el('load').onclick=()=>el('file').click();
+function parseBattlemapImport(raw,setContext=()=>{}){
+ setContext('Scene format');
+ if(!raw||typeof raw!=='object')throw Error('Expected a JSON object.');
+ const data=raw.format==='battlemap-layout'?expandBattlemapLayout(raw):structuredClone(raw),incoming=[];
+ const incomingAreas=data.areas??[];
+ const floorAdjusted=Array.isArray(data.pieces)&&data.pieces.some(p=>p?.floorAdjusted===true)||
+  Array.isArray(data.tokens)&&data.tokens.some(t=>t?.floorAdjusted===true);
+ if(!Array.isArray(incomingAreas))throw Error('areas must be an array.');
+ if(incomingAreas.some(a=>a?.shape==='appearance'&&a.texturePack!==undefined&&!validTexturePack(a.texturePack)))throw Error('Invalid embedded texture pack.');
+ if(data.grid!==undefined){if(!validSceneGrid(data.grid))throw Error('Grid width and depth must be integers from 10 to 100.');setSceneGrid(incomingAreas,data.grid)}
+ const declaredGrid=incomingAreas.find(a=>a?.shape==='appearance')?.grid;
+ if(declaredGrid!==undefined&&!validSceneGrid(declaredGrid))throw Error('Appearance grid width and depth must be integers from 10 to 100.');
+ const {width,depth}=sceneGrid(incomingAreas);
+ if(![1,2].includes(data.version)||!Array.isArray(data.pieces)||data.pieces.length>width*depth*maxHeight)throw Error('Expected version 1 or 2 and a pieces array within the scene capacity.');
+ for(const [i,p] of data.pieces.entries()){
+  setContext('Terrain #'+(i+1)+' ('+(p?.type??'unknown')+' at '+[p?.x,p?.y,p?.z].join(', ')+')');
+  if(p?.type==='column'&&p.terrainShape?.componentKind==='ropeLadder'){const q=p.terrainShape;if(!Array.isArray(q.ladderBottom)||!Array.isArray(q.ladderTop)||q.ladderBottom.length!==3||q.ladderTop.length!==3||![...q.ladderBottom,...q.ladderTop].every(v=>Number.isFinite(v)&&Number.isInteger(v*4))||q.ladderBottom.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||q.ladderTop.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||5*Math.hypot(q.ladderTop[0]-q.ladderBottom[0],q.ladderTop[1]-q.ladderBottom[1],q.ladderTop[2]-q.ladderBottom[2])<1.25||5*Math.hypot(q.ladderTop[0]-q.ladderBottom[0],q.ladderTop[1]-q.ladderBottom[1],q.ladderTop[2]-q.ladderBottom[2])>200||q.rungSpacing!==undefined&&(q.rungSpacing<.25||q.rungSpacing>2)||q.ropeThickness!==undefined&&(q.ropeThickness<.01||q.ropeThickness>.1))throw Error('Invalid rope ladder: ladderBottom and ladderTop are quarter-unit XYZ arrays; height is at most 200 ft, rungSpacing .25–2 squares and ropeThickness .01–.1.');}
+  if(p?.type==='ropeBridge'&&(!Array.isArray(p.start)||!Array.isArray(p.end)||p.start.length!==3||p.end.length!==3||![...p.start,...p.end].every(v=>Number.isFinite(v)&&Number.isInteger(v*4))||p.start.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||p.end.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||5*Math.hypot(p.end[0]-p.start[0],p.end[1]-p.start[1],p.end[2]-p.start[2])<5||5*Math.hypot(p.end[0]-p.start[0],p.end[1]-p.start[1],p.end[2]-p.start[2])>150||!Number.isFinite(p.width)||p.width<.4||p.width>3||!Number.isFinite(p.sag)||p.sag<0||p.sag>2||p.sag>Math.min(p.start[2],p.end[2])||!Number.isFinite(p.plankSpacing)||p.plankSpacing<.08||p.plankSpacing>.5||!Number.isFinite(p.plankThickness)||p.plankThickness<.02||p.plankThickness>.18||!Number.isFinite(p.ropeThickness)||p.ropeThickness<.01||p.ropeThickness>.1||p.railHeight!==undefined&&(!Number.isFinite(p.railHeight)||p.railHeight<.1||p.railHeight>1)||p.handrails!==undefined&&typeof p.handrails!=='boolean'||['timberColor','ropeColor'].some(k=>p[k]!==undefined&&!/^#[0-9a-f]{6}$/i.test(p[k]))))throw Error('Invalid rope bridge: endpoints use quarter-unit coordinates, length is 5–150 ft, width .4–3 squares, sag 0–2 squares, plank spacing .08–.5, plank thickness .02–.18, rope thickness .01–.1.');
+  if(p?.type==='volume'&&p.extents!==undefined&&(!Array.isArray(p.extents)||p.extents.length!==3||p.extents.some(n=>(!p.curvedStair&&!Number.isInteger(n*4))||n<.001||n>100)))throw Error('extents '+JSON.stringify(p.extents)+' must contain three dimensions, each a multiple of 0.25 from 0.25 to 100.');
+  if(!p||!Object.prototype.hasOwnProperty.call(types,p.type))throw Error('Unknown terrain type.');
+  if(!(p.type==='column'?(p.freePlacement===true?[p.x,p.y].every(Number.isFinite):[p.x,p.y].every(v=>Number.isFinite(v)&&Number.isInteger(v-.25)))&&Number.isInteger(p.floorAdjusted===true?p.z*4:p.z):p.type==='ropeBridge'?[p.x*4,p.y*4,p.z*4].every(Number.isInteger):(p.type==='volume'?[p.x*4,p.y*4,p.z*4]:[p.x,p.y,p.floorAdjusted===true?p.z*4:p.z]).every(p.curvedStair?Number.isFinite:Number.isInteger))||![p.x,p.y,p.z].every(Number.isFinite))throw Error('Invalid coordinates: volumes use quarter units, columns use integer + 0.25 for x/y and integer z, other terrain uses integers.');
+  if(![0,1,2,3].includes(p.r))throw Error('Rotation r must be 0, 1, 2 or 3.');
+  if(!valid(p,incoming,null,incomingAreas,false,floorAdjusted,true))throw Error('Placement is out of bounds, unsupported or overlaps earlier terrain.');
+  if(p.form==='polygon'&&!validPolygon(p.vertices))throw Error('Invalid polygon vertices.');
+  const {type,x,y,z,r,cut}=p;
+  if(cut!==undefined&&(!cut||!['chamfer','fillet'].includes(cut.kind)||![.125,.25,.375].includes(cut.depth)))throw Error('Invalid cut.');
+  const {cuts,wash,opaquePaint,surfaceTextures}=p;
+  if(surfaceTextures!==undefined&&(!Array.isArray(surfaceTextures)||surfaceTextures.length!==5||surfaceTextures.some(id=>id!==null&&(typeof id!=='string'||!textureIdPattern.test(id)))))throw Error('Invalid surface textures.');
+  if(opaquePaint!==undefined&&(!Array.isArray(opaquePaint)||opaquePaint.length!==5||opaquePaint.some(c=>c!==null&&(typeof c!=='string'||!/^#[0-9a-f]{6}$/i.test(c)))))throw Error('Invalid opaque paint.');
+  if(wash!==undefined&&(!Array.isArray(wash)||wash.length!==5||wash.some(c=>c!==null&&(typeof c!=='string'||!/^#[0-9a-f]{6}$/i.test(c)))))throw Error('Invalid wash.');
+  if(cuts!==undefined&&(!Array.isArray(cuts)||cuts.length!==4||cuts.some(c=>c!==null&&(!c||!['chamfer','fillet'].includes(c.kind)||![.125,.25,.375].includes(c.depth)))))throw Error('Invalid cuts.');
+  if(sceneryPiece(p)&&!uploadedStandeeImage(p.art))throw Error('Invalid scenery artwork.');
+  if(p.form!==undefined&&(!['wedge','pyramid','corners','polygon','cylinder'].includes(p.form)||type!=='volume'))throw Error('Invalid form.');
+  if(p.treeHoleRadius!==undefined&&(type!=='volume'||p.form!=='cylinder'||!Number.isFinite(p.treeHoleRadius)||p.treeHoleRadius<0||p.treeHoleRadius>Math.min(...(p.extents??[2,2,1]).slice(0,2))*.46))throw Error('treeHoleRadius must be a finite cylinder radius from 0 to 46% of the platform width/depth.');
+  if(p.platformRailings!==undefined&&(type!=='volume'||p.form!=='cylinder'||typeof p.platformRailings!=='boolean'))throw Error('platformRailings must be a boolean on a cylinder volume.');
+  if(p.railingColor!==undefined&&(type!=='volume'||p.form!=='cylinder'||!/^#[0-9a-f]{6}$/i.test(p.railingColor)))throw Error('railingColor must be a hex color on a cylinder volume.');
+  if(p.corners!==undefined&&(!Array.isArray(p.corners)||p.corners.length!==4||p.corners.some(pair=>!Array.isArray(pair)||pair.length!==2||pair.some(v=>!Number.isFinite(v)||v<0||v>1))))throw Error('Invalid corners.');
+  incoming.push({type,x,y,z,r,...(type==='ropeBridge'?{...(p.biological===true?{biological:true}:{}),start:p.start,end:p.end,width:p.width,sag:p.sag,plankSpacing:p.plankSpacing,plankThickness:p.plankThickness,ropeThickness:p.ropeThickness,handrails:p.handrails!==false,railHeight:p.railHeight??.38,timberColor:p.timberColor??'#a77b4c',ropeColor:p.ropeColor??'#513b2b'}:{}),...(Number.isFinite(p.terrainYaw)&&p.terrainYaw>=0&&p.terrainYaw<360?{terrainYaw:p.terrainYaw}:{}),...(p.floorAdjusted===true?{floorAdjusted:true}:{}),...(p.wallOverlap===true&&wallVolume(p)?{wallOverlap:true}:{}),...(type==='volume'&&p.openingCut===true?{openingCut:true}:{}),...(type==='volume'&&(p.groundSurface===true||p.floorAdjusted===true&&p.z>0)?{groundSurface:true}:{}),...(type==='volume'&&p.form==='cylinder'?{treeHoleRadius:p.treeHoleRadius??0,platformRailings:p.platformRailings!==false,...(p.railingColor?{railingColor:p.railingColor}:{})}:{}),stairTread:type==='volume'&&p.stairTread===true,curvedStair:p.curvedStair===true,stairGroup:typeof p.stairGroup==='string'?p.stairGroup:undefined,terrainShape:type==='column'&&p.terrainShape?cleanFormationSettings(p.terrainShape):undefined,form:p.form,vertices:p.form==='polygon'?p.vertices:undefined,corners:p.corners,extents:type==='volume'?p.extents:undefined,cut:cut&&{kind:cut.kind,depth:cut.depth},cuts,wash,opaquePaint,surfaceTextures,patterns:Array.isArray(p.patterns)?p.patterns.slice(0,5).map(value=>Array.isArray(value)?value.filter(layer=>layer&&typeof layer.kind==='string'&&Number.isFinite(layer.seed)).slice(0,12):typeof value==='string'?value:null):undefined,plainFaces:Array.isArray(p.plainFaces)?p.plainFaces.slice(0,5).map(Boolean):undefined,art:sceneryPiece(p)?p.art:undefined});
+ }
+ setContext('Standees');
+ const importedTokens=[];
+ if(data.version===2){
+  if(!Array.isArray(data.tokens)||data.tokens.length>500)throw Error('Expected a tokens array with at most 500 entries.');
+  for(const [i,t] of data.tokens.entries()){
+   setContext('Standee #'+(i+1)+' ('+(t?.name??'unnamed')+' at '+[t?.x,t?.y,t?.z].join(', ')+')');
+   if(!t||t.type!=='standee'||typeof t.name!=='string'||typeof t.icon!=='string'||!/^#[a-f0-9]{6}$/i.test(t.color)||![1,2,3].includes(t.size)||![t.x*4,t.y*4,t.z*4].every(Number.isInteger)||t.src!==undefined&&(typeof t.src!=='string'||t.src.length>2000000||!/^data:image\/(webp|png);base64,[a-z0-9+/=]+$/i.test(t.src)))throw Error('Invalid standee type, name, icon, color, size, coordinates or embedded art.');
+   if(!valid(t,[...incoming,...importedTokens],null,incomingAreas,false,floorAdjusted))throw Error('Placement is out of bounds, unsupported or overlaps terrain or another standee.');
+   if(t.initiativeKey!==undefined&&typeof t.initiativeKey!=='string')throw Error('Invalid initiativeKey.');
+   if(t.facing!==undefined&&(!Number.isInteger(t.facing)||t.facing<0||t.facing>359))throw Error('Invalid facing (integer 0–359).');
+   if(t.flying!==undefined&&typeof t.flying!=='boolean')throw Error('Invalid flying.');
+   if(['trackingId','targetId'].some(k=>t[k]!==undefined&&(typeof t[k]!=='string'||t[k].length>80)))throw Error('Invalid trackingId or targetId.');
+   if(t.displayName!==undefined&&(typeof t.displayName!=='string'||t.displayName.length>80))throw Error('Invalid displayName.');
+   if(t.nameVisibility!==undefined&&![0,1,2,3,4,5].includes(t.nameVisibility))throw Error('Invalid nameVisibility.');
+   if(['tempHp','saveDc','ac'].some(k=>t[k]!=null&&(!Number.isInteger(t[k])||t[k]<0||t[k]>(k==='tempHp'?99999:99))))throw Error('Invalid tempHp, saveDc or ac.');
+   if(['hp','maxHp','initiativeModifier'].some(k=>t[k]!=null&&!Number.isInteger(t[k]))||(t.hpPoolId!==undefined&&typeof t.hpPoolId!=='string'))throw Error('Invalid hp, maxHp, initiativeModifier or hpPoolId.');
+   if(t.role!==undefined&&!['pc','enemy','ally'].includes(t.role))throw Error('Invalid role.');
+   if(t.squad!==undefined&&!['','1','2','3','4','5'].includes(t.squad))throw Error('Invalid squad.');
+   if(t.incognito!==undefined&&typeof t.incognito!=='boolean')throw Error('Invalid incognito.');
+   if(!validLooks(t)||(t.manualTarget!==undefined&&typeof t.manualTarget!=='boolean')||(t.conditions!==undefined&&(!Array.isArray(t.conditions)||t.conditions.length>Object.keys(standeeConditions).length||t.conditions.some(id=>!Object.hasOwn(standeeConditions,id)))))throw Error('Invalid looks, activeLook, manualTarget or conditions.');
+   if(t.aura!==undefined&&(!t.aura||!Number.isFinite(t.aura.radius)||t.aura.radius<1||t.aura.radius>120||!/^#[0-9a-f]{6}$/i.test(t.aura.color)))throw Error('Invalid aura.');
+   importedTokens.push(t);
+  }
+ }
+ setContext('Areas');
+ const invalidArea=incomingAreas.findIndex(a=>!a||!['line','circle','square','cone','sphere','cube','cone3d','difficult','appearance','room','opening','light','journal'].includes(a.shape)||(a.shape==='difficult'&&a.width!==undefined&&(!Number.isInteger(a.width)||a.width<1||a.width>40))||!Number.isInteger(a.size)||a.size<1||a.size>40||!Array.isArray(a.origin)||a.origin.length!==3||!a.origin.every(Number.isFinite)||(['room','opening','light'].includes(a.shape)&&(a.origin[2]<0||a.origin[2]>maxHeight))||!Number.isFinite(a.angle)||(a.pitch!==undefined&&(!Number.isFinite(a.pitch)||Math.abs(a.pitch)>90)));
+ const invalidWallArea=incomingAreas.findIndex(a=>a?.wallPaths!==undefined&&!validSceneWallPaths(a.wallPaths));
+ if(invalidWallArea>=0)throw Error(wallPathValidationIssue(incomingAreas[invalidWallArea].wallPaths)||'Invalid wall paths.');
+ if(incomingAreas.some(a=>a?.wallRoomRegions!==undefined&&(!Array.isArray(a.wallRoomRegions)||a.wallRoomRegions.length>100||
+  a.wallRoomRegions.some(r=>!r||!Array.isArray(r.seed)||r.seed.length!==2||!r.seed.every(Number.isFinite)||!Number.isFinite(r.z)||r.z<0||r.z>maxHeight))))
+  throw Error('Invalid detected rooms: room elevation must be 0–'+maxHeight+' grid units (0–'+(maxHeight*5)+' ft).');
+ if(invalidArea>=0)throw Error('Area #'+(invalidArea+1)+' ('+(incomingAreas[invalidArea]?.shape??'unknown')+'): invalid shape, size, origin, angle, width or pitch.');
+ return {areas:incomingAreas,pieces:incoming,tokens:importedTokens,view:data.view};
+}
 el('file').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
  let context='JSON syntax';
  try{
   const raw=JSON.parse(await file.text());
-  context='Scene format';
-  if(!raw||typeof raw!=='object')throw Error('Expected a JSON object.');
-  const data=raw.format==='battlemap-layout'?expandBattlemapLayout(raw):raw,incoming=[];
-  const incomingAreas=data.areas??[];
-  const floorAdjusted=Array.isArray(data.pieces)&&data.pieces.some(p=>p?.floorAdjusted===true)||
-   Array.isArray(data.tokens)&&data.tokens.some(t=>t?.floorAdjusted===true);
-  if(!Array.isArray(incomingAreas))throw Error('areas must be an array.');
-  if(incomingAreas.some(a=>a?.shape==='appearance'&&a.texturePack!==undefined&&!validTexturePack(a.texturePack)))throw Error('Invalid embedded texture pack.');
-  if(data.grid!==undefined){if(!validSceneGrid(data.grid))throw Error('Grid width and depth must be integers from 10 to 100.');setSceneGrid(incomingAreas,data.grid)}
-  const declaredGrid=incomingAreas.find(a=>a?.shape==='appearance')?.grid;
-  if(declaredGrid!==undefined&&!validSceneGrid(declaredGrid))throw Error('Appearance grid width and depth must be integers from 10 to 100.');
-  const {width,depth}=sceneGrid(incomingAreas);
-  if(![1,2].includes(data.version)||!Array.isArray(data.pieces)||data.pieces.length>width*depth*maxHeight)throw Error('Expected version 1 or 2 and a pieces array within the scene capacity.');
-  for(const [i,p] of data.pieces.entries()){
-   context='Terrain #'+(i+1)+' ('+(p?.type??'unknown')+' at '+[p?.x,p?.y,p?.z].join(', ')+')';
-   if(p?.type==='column'&&p.terrainShape?.componentKind==='ropeLadder'){const q=p.terrainShape;if(!Array.isArray(q.ladderBottom)||!Array.isArray(q.ladderTop)||q.ladderBottom.length!==3||q.ladderTop.length!==3||![...q.ladderBottom,...q.ladderTop].every(v=>Number.isFinite(v)&&Number.isInteger(v*4))||q.ladderBottom.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||q.ladderTop.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||5*Math.hypot(q.ladderTop[0]-q.ladderBottom[0],q.ladderTop[1]-q.ladderBottom[1],q.ladderTop[2]-q.ladderBottom[2])<1.25||5*Math.hypot(q.ladderTop[0]-q.ladderBottom[0],q.ladderTop[1]-q.ladderBottom[1],q.ladderTop[2]-q.ladderBottom[2])>200||q.rungSpacing!==undefined&&(q.rungSpacing<.25||q.rungSpacing>2)||q.ropeThickness!==undefined&&(q.ropeThickness<.01||q.ropeThickness>.1))throw Error('Invalid rope ladder: ladderBottom and ladderTop are quarter-unit XYZ arrays; height is at most 200 ft, rungSpacing .25–2 squares and ropeThickness .01–.1.');}
-   if(p?.type==='ropeBridge'&&(!Array.isArray(p.start)||!Array.isArray(p.end)||p.start.length!==3||p.end.length!==3||![...p.start,...p.end].every(v=>Number.isFinite(v)&&Number.isInteger(v*4))||p.start.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||p.end.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||5*Math.hypot(p.end[0]-p.start[0],p.end[1]-p.start[1],p.end[2]-p.start[2])<5||5*Math.hypot(p.end[0]-p.start[0],p.end[1]-p.start[1],p.end[2]-p.start[2])>150||!Number.isFinite(p.width)||p.width<.4||p.width>3||!Number.isFinite(p.sag)||p.sag<0||p.sag>2||p.sag>Math.min(p.start[2],p.end[2])||!Number.isFinite(p.plankSpacing)||p.plankSpacing<.08||p.plankSpacing>.5||!Number.isFinite(p.plankThickness)||p.plankThickness<.02||p.plankThickness>.18||!Number.isFinite(p.ropeThickness)||p.ropeThickness<.01||p.ropeThickness>.1||p.railHeight!==undefined&&(!Number.isFinite(p.railHeight)||p.railHeight<.1||p.railHeight>1)||p.handrails!==undefined&&typeof p.handrails!=='boolean'||['timberColor','ropeColor'].some(k=>p[k]!==undefined&&!/^#[0-9a-f]{6}$/i.test(p[k]))))throw Error('Invalid rope bridge: endpoints use quarter-unit coordinates, length is 5–150 ft, width .4–3 squares, sag 0–2 squares, plank spacing .08–.5, plank thickness .02–.18, rope thickness .01–.1.');
-   if(p?.type==='volume'&&p.extents!==undefined&&(!Array.isArray(p.extents)||p.extents.length!==3||p.extents.some(n=>(!p.curvedStair&&!Number.isInteger(n*4))||n<.001||n>100)))throw Error('extents '+JSON.stringify(p.extents)+' must contain three dimensions, each a multiple of 0.25 from 0.25 to 100.');
-   if(!p||!Object.prototype.hasOwnProperty.call(types,p.type))throw Error('Unknown terrain type.');
-   if(!(p.type==='column'?(p.freePlacement===true?[p.x,p.y].every(Number.isFinite):[p.x,p.y].every(v=>Number.isFinite(v)&&Number.isInteger(v-.25)))&&Number.isInteger(p.floorAdjusted===true?p.z*4:p.z):p.type==='ropeBridge'?[p.x*4,p.y*4,p.z*4].every(Number.isInteger):(p.type==='volume'?[p.x*4,p.y*4,p.z*4]:[p.x,p.y,p.floorAdjusted===true?p.z*4:p.z]).every(p.curvedStair?Number.isFinite:Number.isInteger))||![p.x,p.y,p.z].every(Number.isFinite))throw Error('Invalid coordinates: volumes use quarter units, columns use integer + 0.25 for x/y and integer z, other terrain uses integers.');
-   if(![0,1,2,3].includes(p.r))throw Error('Rotation r must be 0, 1, 2 or 3.');
-   if(!valid(p,incoming,null,incomingAreas,false,floorAdjusted,true))throw Error('Placement is out of bounds, unsupported or overlaps earlier terrain.');
-   if(p.form==='polygon'&&!validPolygon(p.vertices))throw Error('Invalid polygon vertices.');
-   const {type,x,y,z,r,cut}=p;
-   if(cut!==undefined&&(!cut||!['chamfer','fillet'].includes(cut.kind)||![.125,.25,.375].includes(cut.depth)))throw Error('Invalid cut.');
-   const {cuts,wash,opaquePaint,surfaceTextures}=p;
-   if(surfaceTextures!==undefined&&(!Array.isArray(surfaceTextures)||surfaceTextures.length!==5||surfaceTextures.some(id=>id!==null&&(typeof id!=='string'||!textureIdPattern.test(id)))))throw Error('Invalid surface textures.');
-   if(opaquePaint!==undefined&&(!Array.isArray(opaquePaint)||opaquePaint.length!==5||opaquePaint.some(c=>c!==null&&(typeof c!=='string'||!/^#[0-9a-f]{6}$/i.test(c)))))throw Error('Invalid opaque paint.');
-   if(wash!==undefined&&(!Array.isArray(wash)||wash.length!==5||wash.some(c=>c!==null&&(typeof c!=='string'||!/^#[0-9a-f]{6}$/i.test(c)))))throw Error('Invalid wash.');
-   if(cuts!==undefined&&(!Array.isArray(cuts)||cuts.length!==4||cuts.some(c=>c!==null&&(!c||!['chamfer','fillet'].includes(c.kind)||![.125,.25,.375].includes(c.depth)))))throw Error('Invalid cuts.');
-   if(sceneryPiece(p)&&!uploadedStandeeImage(p.art))throw Error('Invalid scenery artwork.');
-   if(p.form!==undefined&&(!['wedge','pyramid','corners','polygon','cylinder'].includes(p.form)||type!=='volume'))throw Error('Invalid form.');
-   if(p.treeHoleRadius!==undefined&&(type!=='volume'||p.form!=='cylinder'||!Number.isFinite(p.treeHoleRadius)||p.treeHoleRadius<0||p.treeHoleRadius>Math.min(...(p.extents??[2,2,1]).slice(0,2))*.46))throw Error('treeHoleRadius must be a finite cylinder radius from 0 to 46% of the platform width/depth.');
-   if(p.platformRailings!==undefined&&(type!=='volume'||p.form!=='cylinder'||typeof p.platformRailings!=='boolean'))throw Error('platformRailings must be a boolean on a cylinder volume.');
-   if(p.railingColor!==undefined&&(type!=='volume'||p.form!=='cylinder'||!/^#[0-9a-f]{6}$/i.test(p.railingColor)))throw Error('railingColor must be a hex color on a cylinder volume.');
-   if(p.corners!==undefined&&(!Array.isArray(p.corners)||p.corners.length!==4||p.corners.some(pair=>!Array.isArray(pair)||pair.length!==2||pair.some(v=>!Number.isFinite(v)||v<0||v>1))))throw Error('Invalid corners.');
-   incoming.push({type,x,y,z,r,...(type==='ropeBridge'?{...(p.biological===true?{biological:true}:{}),start:p.start,end:p.end,width:p.width,sag:p.sag,plankSpacing:p.plankSpacing,plankThickness:p.plankThickness,ropeThickness:p.ropeThickness,handrails:p.handrails!==false,railHeight:p.railHeight??.38,timberColor:p.timberColor??'#a77b4c',ropeColor:p.ropeColor??'#513b2b'}:{}),...(Number.isFinite(p.terrainYaw)&&p.terrainYaw>=0&&p.terrainYaw<360?{terrainYaw:p.terrainYaw}:{}),...(p.floorAdjusted===true?{floorAdjusted:true}:{}),...(p.wallOverlap===true&&wallVolume(p)?{wallOverlap:true}:{}),...(type==='volume'&&p.openingCut===true?{openingCut:true}:{}),...(type==='volume'&&(p.groundSurface===true||p.floorAdjusted===true&&p.z>0)?{groundSurface:true}:{}),...(type==='volume'&&p.form==='cylinder'?{treeHoleRadius:p.treeHoleRadius??0,platformRailings:p.platformRailings!==false,...(p.railingColor?{railingColor:p.railingColor}:{})}:{}),stairTread:type==='volume'&&p.stairTread===true,curvedStair:p.curvedStair===true,stairGroup:typeof p.stairGroup==='string'?p.stairGroup:undefined,terrainShape:type==='column'&&p.terrainShape?cleanFormationSettings(p.terrainShape):undefined,form:p.form,vertices:p.form==='polygon'?p.vertices:undefined,corners:p.corners,extents:type==='volume'?p.extents:undefined,cut:cut&&{kind:cut.kind,depth:cut.depth},cuts,wash,opaquePaint,surfaceTextures,patterns:Array.isArray(p.patterns)?p.patterns.slice(0,5).map(value=>Array.isArray(value)?value.filter(layer=>layer&&typeof layer.kind==='string'&&Number.isFinite(layer.seed)).slice(0,12):typeof value==='string'?value:null):undefined,plainFaces:Array.isArray(p.plainFaces)?p.plainFaces.slice(0,5).map(Boolean):undefined,art:sceneryPiece(p)?p.art:undefined});
-  }
-  context='Standees';
-  const importedTokens=[];
-  if(data.version===2){
-   if(!Array.isArray(data.tokens)||data.tokens.length>500)throw Error('Expected a tokens array with at most 500 entries.');
-   for(const [i,t] of data.tokens.entries()){
-    context='Standee #'+(i+1)+' ('+(t?.name??'unnamed')+' at '+[t?.x,t?.y,t?.z].join(', ')+')';
-    if(!t||t.type!=='standee'||typeof t.name!=='string'||typeof t.icon!=='string'||!/^#[a-f0-9]{6}$/i.test(t.color)||![1,2,3].includes(t.size)||![t.x*4,t.y*4,t.z*4].every(Number.isInteger)||t.src!==undefined&&(typeof t.src!=='string'||t.src.length>2000000||!/^data:image\/(webp|png);base64,[a-z0-9+/=]+$/i.test(t.src)))throw Error('Invalid standee type, name, icon, color, size, coordinates or embedded art.');
-    if(!valid(t,[...incoming,...importedTokens],null,incomingAreas,false,floorAdjusted))throw Error('Placement is out of bounds, unsupported or overlaps terrain or another standee.');
-    if(t.initiativeKey!==undefined&&typeof t.initiativeKey!=='string')throw Error('Invalid initiativeKey.');
-    if(t.facing!==undefined&&(!Number.isInteger(t.facing)||t.facing<0||t.facing>359))throw Error('Invalid facing (integer 0–359).');
-    if(t.flying!==undefined&&typeof t.flying!=='boolean')throw Error('Invalid flying.');
-    if(['trackingId','targetId'].some(k=>t[k]!==undefined&&(typeof t[k]!=='string'||t[k].length>80)))throw Error('Invalid trackingId or targetId.');
-    if(t.displayName!==undefined&&(typeof t.displayName!=='string'||t.displayName.length>80))throw Error('Invalid displayName.');
-    if(t.nameVisibility!==undefined&&![0,1,2,3,4,5].includes(t.nameVisibility))throw Error('Invalid nameVisibility.');
-    if(['tempHp','saveDc','ac'].some(k=>t[k]!=null&&(!Number.isInteger(t[k])||t[k]<0||t[k]>(k==='tempHp'?99999:99))))throw Error('Invalid tempHp, saveDc or ac.');
-    if(['hp','maxHp','initiativeModifier'].some(k=>t[k]!=null&&!Number.isInteger(t[k]))||(t.hpPoolId!==undefined&&typeof t.hpPoolId!=='string'))throw Error('Invalid hp, maxHp, initiativeModifier or hpPoolId.');
-    if(t.role!==undefined&&!['pc','enemy','ally'].includes(t.role))throw Error('Invalid role.');
-    if(t.squad!==undefined&&!['','1','2','3','4','5'].includes(t.squad))throw Error('Invalid squad.');
-    if(t.incognito!==undefined&&typeof t.incognito!=='boolean')throw Error('Invalid incognito.');
-    if(!validLooks(t)||(t.manualTarget!==undefined&&typeof t.manualTarget!=='boolean')||(t.conditions!==undefined&&(!Array.isArray(t.conditions)||t.conditions.length>Object.keys(standeeConditions).length||t.conditions.some(id=>!Object.hasOwn(standeeConditions,id)))))throw Error('Invalid looks, activeLook, manualTarget or conditions.');
-    if(t.aura!==undefined&&(!t.aura||!Number.isFinite(t.aura.radius)||t.aura.radius<1||t.aura.radius>120||!/^#[0-9a-f]{6}$/i.test(t.aura.color)))throw Error('Invalid aura.');
-    importedTokens.push(t);
-   }
-  }
-  context='Areas';
-  const invalidArea=incomingAreas.findIndex(a=>!a||!['line','circle','square','cone','sphere','cube','cone3d','difficult','appearance','room','opening','light','journal'].includes(a.shape)||(a.shape==='difficult'&&a.width!==undefined&&(!Number.isInteger(a.width)||a.width<1||a.width>40))||!Number.isInteger(a.size)||a.size<1||a.size>40||!Array.isArray(a.origin)||a.origin.length!==3||!a.origin.every(Number.isFinite)||(['room','opening','light'].includes(a.shape)&&(a.origin[2]<0||a.origin[2]>maxHeight))||!Number.isFinite(a.angle)||(a.pitch!==undefined&&(!Number.isFinite(a.pitch)||Math.abs(a.pitch)>90)));
-  const invalidWallArea=incomingAreas.findIndex(a=>a?.wallPaths!==undefined&&!validSceneWallPaths(a.wallPaths));
-  if(invalidWallArea>=0)throw Error(wallPathValidationIssue(incomingAreas[invalidWallArea].wallPaths)||'Invalid wall paths.');
-  if(incomingAreas.some(a=>a?.wallRoomRegions!==undefined&&(!Array.isArray(a.wallRoomRegions)||a.wallRoomRegions.length>100||
-   a.wallRoomRegions.some(r=>!r||!Array.isArray(r.seed)||r.seed.length!==2||!r.seed.every(Number.isFinite)||!Number.isFinite(r.z)||r.z<0||r.z>maxHeight))))
-   throw Error('Invalid detected rooms: room elevation must be 0–'+maxHeight+' grid units (0–'+(maxHeight*5)+' ft).');
-  if(invalidArea>=0)throw Error('Area #'+(invalidArea+1)+' ('+(incomingAreas[invalidArea]?.shape??'unknown')+'): invalid shape, size, origin, angle, width or pitch.');
+  const {areas:incomingAreas,pieces:incoming,tokens:importedTokens,view}=parseBattlemapImport(raw,value=>{context=value});
   context='Applying scene';
   if(roomPatchBusy||roomPatchPending){await flushRoomPatch();if(roomPatchBusy||roomPatchPending)throw Error('Previous scene has unsynchronized edits. Finish synchronization before importing.');}
   const importName=file.name.replace(/\.json$/i,'').slice(0,80);
   if(roomProfile?.gm){
    const scene={id:crypto.randomUUID(),name:importName,folder:'',published:false,
-    map:{areas:incomingAreas,pieces:incoming,tokens:importedTokens,view:data.view}};
+    map:{areas:incomingAreas,pieces:incoming,tokens:importedTokens,view}};
    if(!await changeScenes(current=>[...current,scene],{throwOnError:true}))throw Error('Could not save the imported scene.');
    if(!await startRoomScene('open',scene))throw Error('The imported scene is saved but could not be opened.');
-   restorePanelView(data.view);refresh();message('Imported shared scene '+importName+'.');
+   restorePanelView(view);refresh();message('Imported shared scene '+importName+'.');
   }else{
    clearTimeout(roomPatchTimer);gmAmbientPending=null;roomBaseline=null;
-   exitTool();remember();currentSceneId=null;areas=incomingAreas;pieces=incoming;tokens=importedTokens;selected=null;group.clear();tool=null;tokenTool=null;ghost=null;roomDraftAttached=false;restoreActiveRoom=false;restorePanelView(data.view);refresh();
+   exitTool();remember();currentSceneId=null;areas=incomingAreas;pieces=incoming;tokens=importedTokens;selected=null;group.clear();tool=null;tokenTool=null;ghost=null;roomDraftAttached=false;restoreActiveRoom=false;restorePanelView(view);refresh();
    el('sceneSource').value='current';el('sceneSource').onchange();el('sceneName').value=importName;
    message('Map imported. Use Scenes to save it.');
   }

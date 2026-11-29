@@ -5,6 +5,8 @@
  const input=el('dungeonManifestText');
  const status=el('dungeonManifestStatus');
  const links=el('dungeonManifestLinks');
+ const install=el('installDungeonMaps');
+ let installing=false;
  const maxManifestBytes=2*1024*1024;
  function clearResult(){
   status.textContent='';
@@ -50,6 +52,56 @@
   }catch(error){status.textContent=error.message}
  };
  input.oninput=clearResult;
+ install.onclick=async()=>{
+  if(installing||!roomProfile?.gm)return;
+  const ticket=roomProfile.token;
+  installing=install.disabled=true;
+  try{
+   await workspaceLoad;
+   if(!roomProfile?.gm||roomProfile.token!==ticket)return;
+   const manifest=checkManifest();
+   if(!manifest)return;
+   const folder=folderPath(manifest.name.slice(0,100));
+   const additions=new Map();
+   for(const entry of manifest.maps){
+    if(!Object.hasOwn(entry,'map'))continue;
+    let context='Scene format';
+    try{
+     const map=parseBattlemapImport(entry.map,value=>{context=value});
+     additions.set(entry.id,{id:crypto.randomUUID(),name:entry.name.trim().slice(0,80),folder,published:false,map});
+    }catch(error){throw Error(entry.name+' — '+context+': '+error.message)}
+   }
+   if(!additions.size){
+    status.textContent='All maps already reference Scenes.';
+    return;
+   }
+   await changeScenes(current=>{
+    if(!roomProfile?.gm||roomProfile.token!==ticket)throw Error('The GM session changed.');
+    const catalog=new Map(current.map(scene=>[scene.id,scene]));
+    window.BattlemapDungeonManifest.validateManifest(manifest,catalog);
+    for(const entry of manifest.maps){
+     const map=(additions.get(entry.id)||catalog.get(entry.sceneId)).map;
+     const grid=sceneGrid(map.areas);
+     const left=grid.floorOriginX??0,top=grid.floorOriginY??0;
+     for(const point of entry.entries){
+      if(point.x<left||point.x>=left+grid.width||point.y<top||point.y>=top+grid.depth||point.z<0||point.z>maxHeight)
+       throw Error(entry.name+' — '+point.name+' is outside the scene grid or elevation range.');
+     }
+    }
+    return [...current,...additions.values()];
+   },{throwOnError:true});
+   status.textContent='Added '+additions.size+' unpublished maps to Scenes.';
+   const initial=additions.get(manifest.start.mapId)||
+    scenes.find(scene=>scene.id===manifest.maps.find(entry=>entry.id===manifest.start.mapId).sceneId);
+   if(initial){
+    links.append(catalogButton('Open starting map',async()=>{
+     if(await startRoomScene('open',initial))dialog.close();
+     else status.textContent='The maps were saved. Open the starting map from Scenes to retry.';
+    }));
+   }
+  }catch(error){status.textContent='Could not add maps. '+error.message}
+  finally{installing=install.disabled=false}
+ };
  el('validateDungeonManifest').onclick=checkManifest;
  el('exportDungeonManifest').onclick=()=>{
   const manifest=checkManifest();
