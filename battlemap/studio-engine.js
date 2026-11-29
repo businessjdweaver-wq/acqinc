@@ -631,7 +631,7 @@ const squadBadges={
  '1':{icon:'◆',color:'#16857e'},'2':{icon:'▲',color:'#bd652c'},'3':{icon:'■',color:'#46505b'},
  '4':{icon:'⬟',color:'#f2e5ca',ink:'#463522'},'5':{icon:'⬢',color:'#765039'}
 };
-function standeeBloodLevel(p){const hp=Number(p.hp),max=Number(p.maxHp);if(p.hp==null||p.maxHp==null||!Number.isFinite(hp)||!Number.isFinite(max)||max<=0||hp<=0)return 0;return hp/max<=.1?3:hp/max<=.25?2:hp/max<=.5?1:0}
+function standeeBloodLevel(p){const hp=Number(p.hp),max=Number(p.maxHp);if(roomProfile?.gm===false&&Number.isInteger(p.woundSeverity)&&p.woundSeverity>=0&&p.woundSeverity<=3)return p.woundSeverity;if(p.hp==null||p.maxHp==null||!Number.isFinite(hp)||!Number.isFinite(max)||max<=0||hp<=0)return 0;return hp/max<=.1?3:hp/max<=.25?2:hp/max<=.5?1:0}
 const statusMarks=[];
 let pinnedStatus=null;
 function statusAt(e){
