@@ -619,7 +619,17 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
    surfaces.push({world,material,face:f,color:studioWebGLColor(f.leafColor||'#52683a').slice(0,3),grid:0,ghostTerrain,key:null});
   }
  }
- const upload=studioWebGL.upload(surfaces,blend);
+ // All faces used by movement, occlusion and fog have already been captured.
+ // Stage only GPU presentation; collision and visibility keep the full frame.
+ const focal=playerCameraCutawayToken();
+ const staged=!!focal&&(!prior||prior.key[0]!==key[0]||prior.key[1]!==key[1])&&surfaces.length>=128;
+ const nearby=staged?surfaces.filter(surface=>{
+  if(!surface.face.p||surface.floorSurface)return true;
+  const point=fogFaceCenter(surface.world);
+  return Math.hypot(point[0]-focal.x,point[1]-focal.y)<=12;
+ }):surfaces;
+ const pendingTerrain=nearby.length<surfaces.length;
+ const upload=studioWebGL.upload(nearby,blend);
  const coverage=studioWebGLBoundedCapture?{...studioWebGLView(),margin:studioWebGLCaptureMargin()}:null;
  if(performanceDraw){
   performanceDraw.webGLFogScope=coverage?'Viewport plus margin':'Full scene';
@@ -628,9 +638,22 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
   performanceDraw.webGLTexturedFaces=upload.texturedFaces;
   performanceDraw.webGLMissingTextureFaces=surfaces.filter(surface=>surface.material).length-upload.texturedFaces;
  }
- studioWebGLFrame={key,coverage,terrain:terrain.filter(f=>f.world),movement:movementSurfaces.slice(),
+ const frame=studioWebGLFrame={key,coverage,pendingTerrain,terrain:terrain.filter(f=>f.world),movement:movementSurfaces.slice(),
   visibleTokens,blockers,appearance,showLighting,texturedFaces:upload.texturedFaces,
   outlines:faces.filter(face=>face.perimeterOnly&&face.world?.length>=3)};
+ if(pendingTerrain)requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(studioWebGLFrame!==frame||!studioWebGLEnabled)return;
+  try{
+   const complete=studioWebGL.upload(surfaces,false);
+   frame.pendingTerrain=false;
+   frame.texturedFaces=complete.texturedFaces;
+   drawStudioWebGLFrame(frame,canvas.width/W,carry?.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye?ghost:null);
+  }catch(error){
+   console.error('Battlemap terrain upload failed:',error);
+   disableStudioWebGL('Terrain upload failed. Restored the standard view.');
+   draw('WebGL fallback');
+  }
+ }));
 }
 function studioWebGLCutaway(frame){
  const token=playerCameraCutawayToken();
@@ -693,7 +716,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  const {allowed,focalOverlay}=studioWebGLStandeeOverlay(visibleTokens,playerCameraCutawayToken(),preview,carry?.piece);
  studioWebGLOverlayTokens=new Set(preview?[...allowed,preview]:allowed);
  try{
- const {instances,rendered}=studioWebGLMiniatures(studioWebGLOverlayTokens,frame);
+ const {instances,rendered}=frame.pendingTerrain?{instances:[],rendered:new Set()}:studioWebGLMiniatures(studioWebGLOverlayTokens,frame);
  if(!retainTerrain||instances.length||studioWebGLHadMiniatures){
   studioWebGLDrawTerrain(appearance,projector,instances);
   studioWebGLHadMiniatures=!!instances.length;

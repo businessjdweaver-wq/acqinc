@@ -8,10 +8,16 @@ tilt the preview, set the scale and facing offset, and save the standee. The
 model draws in WebGL 3D Play. Switch the appearance to **2D standee** to use
 the standee artwork again. The Standard and top-down views use the artwork.
 
-The miniature library is scoped to the current browser and Battlemap account.
-Choose an existing miniature from the editor to reuse it on another standee
-or scene. An in-game player can open the miniature controls for an assigned
-standee. Other players on separate devices see the scene's 2D appearance.
+The import library keeps originals in this browser under your Battlemap
+account. In a shared scene, the standee carries its appearance settings and a
+content hash. The model is stored separately in a private bucket. When a GM
+opens an attached shared scene, existing local assignments with available
+original files are uploaded automatically. A newer shared appearance takes
+precedence. The original stays in the local library after migration.
+
+Players can use **Preferences → 3D miniatures** to choose the 2D artwork locally.
+Enhanced finishes are a separate preference. A standee stays visible as 2D
+while its model downloads or if the shared model is unavailable.
 
 ## Customize a miniature base
 
@@ -21,8 +27,7 @@ then set its size relative to the standee's footprint and pick the surface and
 rim colors. The surface options include dungeon stone, sand, snow, and
 grassland. Surface color tints these original [CC0 patterns](https://creativecommons.org/publicdomain/zero/1.0/). This base is decorative. Leaving the shape off displays the model
 with any base already built into its geometry. An added base sits underneath
-the model, including any built-in base. Appearance settings are stored on the
-current device.
+the model, including any built-in base. Appearance settings are stored with the shared standee or locally for an unpublished scene.
 
 Enable **Render both sides** if some surfaces of an imported GLB look missing
 when you rotate the model. This setting also applies to existing imports.
@@ -87,14 +92,27 @@ Import to first preview took 259 ms in that run.
 Estimated asset allocations were 25.9 MiB. These measurements exclude GPU
 completion and represent one software-rendered run.
 
-Synchronized miniature appearances, server-side
-asset access, independent base replacement, and authenticated multiplayer
-acceptance tests are pending. The current remote room configuration targets the
-live Supabase project, so the browser checks used isolated local data.
+Version v1.667 adds synchronized appearance and private model storage. On
+larger initial WebGL frames, the ground and surfaces near the controlled
+standee draw first, then remaining terrain uploads on a later frame. Fog,
+collision, and standee occlusion use the complete scene before movement.
+The controlled standee has priority for the asynchronous 3D upgrade.
+
+## Deployment and rollback
+
+Apply `20261129191651_battlemap_private_miniatures.sql` and then
+`20261129191720_battlemap_shared_miniature_appearance.sql`. Deploy
+`battlemap-miniature` with gateway JWT verification disabled because it checks
+the existing Battlemap room ticket on every upload and download. The storage
+bucket is private and only the gateway uses its server credentials.
+
+To roll back, revert the web release and disable the miniature gateway. Retain
+the private bucket, receipts, and scene metadata to preserve migrated assets.
+Older clients render the 2D artwork and ignore the versioned appearance.
 
 ## STL painting
 
-Enable Paint STL surface in the preview. Brush and Eraser use a 1–80 pixel diameter; the smallest setting selects one triangle. Smart fill follows connected edges until a surface-angle or existing paint boundary is reached. Eyedropper samples paint, Paint all applies a base coat, and Undo/Redo restore strokes. Paint is device-local and tied to the selected mesh resolution. Smart fill is geometric, not semantic, and can spread over smooth connected surfaces.
+Enable Paint STL surface in the preview. Brush and Eraser use a 1–80 pixel diameter; the smallest setting selects one triangle. Smart fill follows connected edges until a surface-angle or existing paint boundary is reached. Eyedropper samples paint, Paint all applies a base coat, and Undo/Redo restore strokes. Shared paint is synchronized and tied to the selected mesh resolution. Smart fill is geometric, not semantic, and can spread over smooth connected surfaces.
 
 ## Miniature finishing
 
@@ -105,7 +123,7 @@ highlighting gives upward-facing surfaces a gradual lift under scene lighting.
 Choose matte, satin, gloss, or metallic for the surface's light response. The
 inspection lamp and the finish preview checkbox affect only the editor preview.
 
-Finishes are saved with each standee's miniature settings in browser storage.
+Finishes are saved with each standee's miniature settings, including in shared scenes.
 Existing STL assignments can use them without reimporting or repainting. The
 renderer computes the occlusion and curvature fields in a worker when needed,
 so a miniature can appear with its base paint while the calculation finishes.

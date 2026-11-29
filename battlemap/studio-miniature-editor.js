@@ -1,5 +1,4 @@
-// Store binary assets separately from scene JSON. This library is private to
-// the browser and account; shared scenes continue to carry the 2D fallback.
+// Local originals and downloaded model files are stored separately from scene JSON.
 const miniaturePrefix='battlemap.miniatures.v1/';
 const miniatureAssets=new Map(),miniatureAssignments=new Map();
 const miniatureFileLimit=24*1024*1024;
@@ -34,8 +33,132 @@ function miniatureAssignmentKey(token){
  const id=token.roomId||token.trackingId;
  return id?miniaturePrefix+miniatureAccount()+'/standee/'+encodeURIComponent(id):null;
 }
-function miniatureAssetKey(id){
- return miniaturePrefix+miniatureAccount()+'/asset/'+id;
+function miniatureAssetKey(id,settings){
+ const prefix=miniaturePrefix+miniatureAccount();
+ return settings?.assetRef
+  ?prefix+'/shared-decode/'+(roomState.sceneId||'offline')+'/'+settings.assetRef+'/'+(settings.stlTarget||60000)
+  :prefix+'/asset/'+id;
+}
+const miniatureFileTypes=new Map([['glb','model/gltf-binary'],['stl','model/stl'],['zip','application/zip'],['unity3d','application/vnd.unity']]);
+const miniatureDownloadQueue=[];
+let miniatureDownloads=0,miniatureSceneAbort=new AbortController(),miniatureRetryTimer=null,miniatureRetryAt=Infinity;
+function cancelSharedMiniatureLoads(){
+ miniatureSceneAbort.abort();
+ miniatureSceneAbort=new AbortController();
+ clearTimeout(miniatureRetryTimer);
+ for(const [key,value] of miniatureAssets)if(key.includes('/shared-decode/')&&value.error)miniatureAssets.delete(key);
+ miniatureRetryTimer=null;
+ miniatureRetryAt=Infinity;
+}
+function queueMiniatureDownload(task){
+ return new Promise((resolve,reject)=>{
+  miniatureDownloadQueue.push({task,resolve,reject});
+  drainMiniatureDownloads();
+ });
+}
+function drainMiniatureDownloads(){
+ while(miniatureDownloads<2&&miniatureDownloadQueue.length){
+  const {task,resolve,reject}=miniatureDownloadQueue.shift();
+  miniatureDownloads++;
+  Promise.resolve().then(task).then(resolve,reject).finally(()=>{
+   miniatureDownloads--;drainMiniatureDownloads();
+  });
+ }
+}
+function sharedMiniatureContext(token){
+ const ticket=roomProfile?.token,scene=roomState.sceneId,object=token?.roomId;
+ return ticket&&scene&&object?{ticket,scene,object,signal:miniatureSceneAbort.signal}:null;
+}
+function sameMiniatureContext(context){
+ return context&&!context.signal.aborted&&roomProfile?.token===context.ticket&&roomState.sceneId===context.scene;
+}
+async function requestSharedMiniature(context,ref,file){
+ if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
+ const type=file&&miniatureFileTypes.get(file.name.split('.').pop().toLowerCase());
+ if(file&&(!type||!file.size||file.size>miniatureFileLimit))throw Error('Choose a supported miniature no larger than 24 MiB.');
+ const endpoint=new URL('/functions/v1/battlemap-miniature',roomApi);
+ const response=await fetch(endpoint,{method:file?'PUT':'GET',headers:{
+  apikey:roomKey,'x-room-ticket':context.ticket,'x-scene-id':context.scene,
+  'x-standee-id':context.object,'x-asset-ref':ref,...(file?{'Content-Type':type}:{})
+ },body:file,signal:AbortSignal.any([context.signal,AbortSignal.timeout(30000)])});
+ if(!response.ok){
+  const result=await response.json().catch(()=>null);
+  throw Object.assign(Error(result?.message||'Shared miniature request failed.'),{status:response.status});
+ }
+ return response;
+}
+async function readSharedMiniature(context,ref){
+ if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
+ const cacheKey=miniaturePrefix+miniatureAccount()+'/shared-file/'+ref;
+ const saved=await savedValue(cacheKey,null);
+ if(saved?.file instanceof Blob&&saved.file.size<=miniatureFileLimit)return saved.file;
+ const response=await requestSharedMiniature(context,ref);
+ const ext=[...miniatureFileTypes].find(([,mime])=>mime===response.headers.get('Content-Type')?.split(';')[0])?.[0];
+ if(!ext)throw Error('The shared miniature format is unavailable.');
+ const blob=await response.blob();
+ if(!blob.size||blob.size>miniatureFileLimit)throw Error('The shared miniature has an invalid size.');
+ const file=new File([blob],ref+'.'+ext,{type:blob.type});
+ if(sameMiniatureContext(context))await storeValue(cacheKey,{file},{skipWorkspace:true});
+ return file;
+}
+function miniatureDownloadRetry(delay){
+ const at=Date.now()+delay;
+ if(at>=miniatureRetryAt)return;
+ clearTimeout(miniatureRetryTimer);
+ miniatureRetryAt=at;
+ miniatureRetryTimer=setTimeout(()=>{
+  miniatureRetryTimer=null;miniatureRetryAt=Infinity;
+  draw('Retry shared miniatures');
+ },delay);
+}
+const miniatureMigrations=new Map();
+let migratingMiniatures=false;
+function queueLocalMiniatureMigrations(sceneTokens){
+ if(!roomProfile?.gm||!roomDraftAttached||currentSceneId!==roomState.sceneId)return;
+ for(const token of sceneTokens){
+  if(Object.hasOwn(token,'miniature')||!miniatureAssignmentKey(token))continue;
+  const context=sharedMiniatureContext(token);
+  if(!context)continue;
+  const key=context.scene+'/'+context.object;
+  if(!miniatureMigrations.has(key))miniatureMigrations.set(key,{token,context});
+ }
+ if(!migratingMiniatures)void migrateLocalMiniatures();
+}
+async function migrateLocalMiniatures(){
+ migratingMiniatures=true;
+ try{
+  for(const [key,entry] of miniatureMigrations){
+   const {token,context}=entry;
+   if(entry.done||entry.retryAt>Date.now())continue;
+   if(!sameMiniatureContext(context)){miniatureMigrations.delete(key);continue;}
+   try{
+    const settings=await savedValue(miniatureAssignmentKey(token),null)||
+     (token.trackingId?await savedValue(miniatureAssignmentKey({trackingId:token.trackingId}),null):null);
+    if(!settings?.id){entry.done=true;continue;}
+    const saved=await savedValue(miniatureAssetKey(settings.id),null);
+    if(!(saved?.file instanceof Blob)){
+     entry.done=true;
+     message('A saved 3D miniature could not be shared because its original file is missing on this device.');
+     continue;
+    }
+    const ref=settings.id.split('-stl-')[0];
+    await requestSharedMiniature(context,ref,saved.file);
+    if(!sameMiniatureContext(context))continue;
+    const value=StudioMiniatureScene.serialize({...settings,stlTarget:saved.stlTarget},ref);
+    await roomRpc('miniature_appearance',{ticket:context.ticket,requested_scene:context.scene,object_id:context.object,value,expected_revision:null});
+    entry.done=true;
+    void pollRoom();
+   }catch(error){
+    if(sameMiniatureContext(context)){
+     message('Miniature sharing delayed: '+error.message+' Local original kept.');
+     if(!error.status||error.status>=500||error.status===429){
+      entry.retryAt=Date.now()+roomBackoff(entry.failures=(entry.failures||0)+1,2000);
+      setTimeout(()=>{if(!migratingMiniatures&&sameMiniatureContext(context))void migrateLocalMiniatures();},entry.retryAt-Date.now());
+     }else entry.done=true;
+    }
+   }
+  }
+ }finally{migratingMiniatures=false;}
 }
 function resetMiniatureWorker(message){
  miniatureWorker?.terminate();miniatureWorker=null;
@@ -85,20 +208,62 @@ function collectStudioMiniatures(active){
   miniatureAssets.delete(key);
  }
 }
-function loadStudioMiniature(id){
- const key=miniatureAssetKey(id),known=miniatureAssets.get(key);
- if(known)return known.promise??(known.error?Promise.reject(known.error):Promise.resolve(known.asset));
- const promise=(async()=>{
-  const value=await savedValue(key,null);
-  if(!(value?.file instanceof Blob)||value.file.size>miniatureFileLimit)throw Error('Miniature file is unavailable.');
-  const asset=await decodeStudioMiniature(await value.file.arrayBuffer(),value.file.name,value.stlTarget);
+function loadStudioMiniature(id,settings,token){
+ const key=miniatureAssetKey(id,settings),known=miniatureAssets.get(key);
+ if(known?.promise)return known.promise;
+ if(known?.asset)return Promise.resolve(known.asset);
+ if(known?.error&&known.retryAt>Date.now())return Promise.reject(known.error);
+ const shared=!!settings?.assetRef;
+ const context=shared?sharedMiniatureContext(token):null;
+ const load=async()=>{
+  const saved=shared?null:await savedValue(key,null);
+  const file=shared?await readSharedMiniature(context,settings.assetRef):saved?.file;
+  if(!(file instanceof Blob)||file.size>miniatureFileLimit)throw Error('Miniature file is unavailable.');
+  if(shared&&!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
+  const asset=await decodeStudioMiniature(await file.arrayBuffer(),file.name,shared?settings.stlTarget:saved?.stlTarget);
+  if(shared&&!sameMiniatureContext(context)){
+   releaseMiniatureBitmaps(asset);
+   throw new DOMException('Scene changed','AbortError');
+  }
   cacheStudioMiniature(key,asset);
   return asset;
- })().catch(error=>{miniatureAssets.set(key,{error});throw error});
+ };
+ const promise=(shared?queueMiniatureDownload(load):load()).catch(error=>{
+  const failures=(known?.failures||0)+1;
+  const delay=roomBackoff(failures,1800);
+  if(shared&&!sameMiniatureContext(context))miniatureAssets.delete(key);
+  else{
+   const retryable=shared&&failures<4&&(!error.status||error.status>=500||error.status===429);
+   miniatureAssets.set(key,{error,failures,retryAt:retryable?Date.now()+delay:Infinity});
+   if(retryable)miniatureDownloadRetry(delay);
+   else if(shared)message('A shared miniature is unavailable. Showing its 2D standee.');
+  }
+  throw error;
+ });
  miniatureAssets.set(key,{promise});
  return promise;
 }
+const normalizedSharedMiniatures=new WeakMap();
+function normalizedSharedMiniature(settings){
+ if(!settings||typeof settings!=='object'||settings.version!==1||!/^[a-f0-9]{64}$/.test(settings.assetRef))return null;
+ if(normalizedSharedMiniatures.has(settings))return normalizedSharedMiniatures.get(settings);
+ const number=(value,min,max,fallback)=>typeof value==='number'&&Number.isFinite(value)
+  ?Math.max(min,Math.min(max,value)):fallback;
+ const normalized={...settings,id:settings.assetRef,enabled:settings.enabled===true,
+  scale:number(settings.scale,.25,3,1),facing:number(settings.facing,-180,180,0),
+  rotation:[0,1,2].map(i=>number(settings.rotation?.[i],-360,360,0)),
+  stlTarget:number(settings.stlTarget,1000,120000,60000),
+  edgeSmoothing:number(settings.edgeSmoothing,0,1,.6),edgeSensitivity:number(settings.edgeSensitivity,0,1,.65),
+  edgeWidth:number(settings.edgeWidth,0,16,0),sculptShade:number(settings.sculptShade,0,1,.65),
+  paint:settings.paint&&typeof settings.paint==='object'&&!Array.isArray(settings.paint)?settings.paint:{}};
+ normalizedSharedMiniatures.set(settings,normalized);
+ return normalized;
+}
 function sceneMiniatureSettings(token){
+ if(Object.hasOwn(token,'miniature')){
+  const settings=normalizedSharedMiniature(token.miniature);
+  return settings?.enabled?settings:null;
+ }
  const key=miniatureAssignmentKey(token);
  if(!key)return null;
  if(!miniatureAssignments.has(key)){
@@ -112,13 +277,15 @@ function sceneMiniatureSettings(token){
  const settings=miniatureAssignments.get(key);
  return settings?.enabled?settings:null;
 }
-function sceneMiniatureAsset(id,assetKey){
+function sceneMiniatureAsset(id,assetKey,settings,token){
  const entry=miniatureAssets.get(assetKey);
  if(entry?.asset){
   entry.lastUsed=performance.now();
   return entry.asset;
  }
- if(!entry)void loadStudioMiniature(id).then(()=>draw('Miniature loaded'),()=>{});
+ if(!entry||entry.retryAt<=Date.now())
+  void loadStudioMiniature(id,settings,token).then(()=>draw('Miniature loaded'),()=>{});
+ else if(Number.isFinite(entry.retryAt))miniatureDownloadRetry(entry.retryAt-Date.now());
  return null;
 }
 async function localMiniatureLibrary(){
@@ -227,7 +394,7 @@ async function openMiniatureEditor(token){
  for(const input of miniatureFields())input.disabled=true;
  updateMiniatureEditor();
  try{
-  const [library,settings]=await Promise.all([localMiniatureLibrary(),savedValue(miniatureAssignmentKey(token),null)]);
+  const [library,settings]=await Promise.all([localMiniatureLibrary(),(Object.hasOwn(token,'miniature')?Promise.resolve(normalizedSharedMiniature(token.miniature)):savedValue(miniatureAssignmentKey(token),null))]);
   if(miniatureEditor!==draft)return;
   const select=el('miniatureLibrary');
   select.replaceChildren(new Option('Choose a saved miniature',''),...library.map(({name,id})=>new Option(name,id)));
@@ -254,6 +421,7 @@ async function openMiniatureEditor(token){
    el('miniatureDoubleSided').checked=settings.doubleSided!==false;
    el('miniatureForceOpaque').checked=settings.forceOpaque!==false;
  el('miniatureSculptShade').value=String(Math.round((settings.sculptShade??.65)*100));el('miniatureEdgeWidth').value=String(settings.edgeWidth??0);el('miniatureEdgeSensitivity').value=String(Math.round((settings.edgeSensitivity??.65)*100));el('miniatureEdgeSmoothing').value=String(Math.round((settings.edgeSmoothing??.6)*100));el('miniatureEdgeStyle').value=settings.edgeStyle||'geometric';el('miniatureEdgeColor').value=settings.edgeColor||'#202020';
+   if(settings.stlTarget)el('miniatureStlResolution').value=String(settings.stlTarget);
    if(settings.enabled)await chooseStudioMiniature(settings.id);
   }
  }catch(error){
@@ -273,9 +441,11 @@ async function chooseStudioMiniature(id){
  el('miniatureStatus').textContent=id?'Loading miniature…':'';
  updateMiniatureEditor();
  try{
-  const asset=id?await loadStudioMiniature(id):null;
+  const shared=draft.initial?.assetRef&&id===draft.initial.id?draft.initial:null;
+  const asset=id?await loadStudioMiniature(id,shared,draft.token):null;
   if(miniatureEditor!==draft||change!==draft.change)return;
   draft.asset=asset;
+  el('miniatureStlResolutionRow').hidden=!asset?.sourceTriangles;
   el('miniatureStatus').textContent='';
   updateMiniatureEditor();
  }catch(error){
@@ -325,7 +495,8 @@ async function saveMiniatureEditor(token){
  if(draft.busy)throw Error('Wait for the miniature to finish loading.');
  if(enabled&&(!draft.id||!draft.asset))throw Error('Choose a valid 3D miniature.');
  if(!await storageReady)throw Error('Browser storage is unavailable.');
- const key=miniatureAssignmentKey(token)??miniatureAssignmentKey({...token,trackingId:crypto.randomUUID()});
+ if(!token.roomId)token.trackingId??=crypto.randomUUID();
+ const key=miniatureAssignmentKey(token);
  const settings={id:draft.id,enabled,scale:Number(el('miniatureScale').value)/100,scaleMode:el('miniatureScaleMode').value,facing:Number(el('miniatureFacing').value),
   paint:draft.paint||{},edgeStyle:el('miniatureEdgeStyle').value,edgeSmoothing:Number(el('miniatureEdgeSmoothing').value)/100,edgeSensitivity:Number(el('miniatureEdgeSensitivity').value)/100,edgeWidth:Number(el('miniatureEdgeWidth').value),edgeColor:el('miniatureEdgeColor').value,sculptShade:Number(el('miniatureSculptShade').value)/100,rotation:miniatureRotationFromControls(),base:miniatureBaseFromControls(),doubleSided:el('miniatureDoubleSided').checked,forceOpaque:el('miniatureForceOpaque').checked};
  if(draft.asset?.sourceTriangles||(!draft.asset&&draft.initial?.finishes))settings.finishes=miniatureFinishFromControls();
@@ -333,6 +504,8 @@ async function saveMiniatureEditor(token){
   throw Error('Enter a valid miniature scale and facing offset.');
  const db=await storageReady;
  const id=draft.id;
+ const shared=draft.initial?.assetRef&&id===draft.initial.id?draft.initial:null;
+ settings.stlTarget=shared?.stlTarget||draft.stlTarget||60000;
  draft.saving=true;
  try{await new Promise((resolve,reject)=>{
   const tx=db.transaction('saves','readwrite');
@@ -342,10 +515,30 @@ async function saveMiniatureEditor(token){
    store.put({name:draft.file.name,file:draft.file,stlTarget:draft.stlTarget},miniatureAssetKey(id));
    store.put({name:draft.file.name,id},miniaturePrefix+miniatureAccount()+'/label/'+id);
   }
-  store.put(settings,key);
- })}finally{draft.saving=false}
- if(!token.roomId&&!token.trackingId)token.trackingId=decodeURIComponent(key.slice(key.lastIndexOf('/')+1));
+  if(!shared)store.put(settings,key);
+ });
+ if(roomProfile?.gm&&roomDraftAttached&&currentSceneId===roomState.sceneId)token.roomId??=token.trackingId||crypto.randomUUID();
+ const context=sharedMiniatureContext(token);
+ if(context&&(roomProfile?.gm===false||roomDraftAttached&&currentSceneId===context.scene)){
+  const ref=shared?.assetRef||id?.split('-stl-')[0];
+  if(!ref)throw Error('Choose a miniature file before sharing.');
+  if(!shared){
+   const saved=draft.file?{file:draft.file}:await savedValue(miniatureAssetKey(id),null);
+   if(!(saved?.file instanceof Blob))throw Error('The original miniature file is unavailable on this device.');
+   await requestSharedMiniature(context,ref,saved.file);
+  }
+  if(!sameMiniatureContext(context)||miniatureEditor!==draft)throw Error('The scene changed during miniature save.');
+  const value=StudioMiniatureScene.serialize(settings,ref);
+  if(roomProfile?.gm===false){
+   await roomRpc('miniature_appearance',{ticket:context.ticket,requested_scene:context.scene,object_id:context.object,value,expected_revision:roomRevision});
+   await pollRoom();
+  }else{
+   token.miniature=value;
+   scheduleRoomPatch();
+  }
+ }
  miniatureAssignments.set(key,settings);
+ }finally{draft.saving=false;}
 }
 function closeMiniatureEditor(){
  miniatureEditor=null;
@@ -359,7 +552,18 @@ el('miniatureMode').addEventListener('change',()=>{
  updateMiniatureEditor();
 });
 el('miniatureLibrary').addEventListener('change',event=>void chooseStudioMiniature(event.target.value));
-el('miniatureStlResolution').addEventListener('change',()=>{if(miniatureEditor?.sourceFile)void pickStudioMiniature(miniatureEditor.sourceFile);});
+el('miniatureStlResolution').addEventListener('change',async()=>{
+ const draft=miniatureEditor;
+ if(!draft)return;
+ try{
+  const file=draft.sourceFile||(draft.initial?.assetRef&&draft.id===draft.initial.id
+   ?await readSharedMiniature(sharedMiniatureContext(draft.token),draft.initial.assetRef)
+   :(await savedValue(miniatureAssetKey(draft.id),null))?.file);
+  if(file&&miniatureEditor===draft)await pickStudioMiniature(file);
+ }catch(error){
+  if(miniatureEditor===draft)el('miniatureStatus').textContent=error.message;
+ }
+});
 el('miniatureSculptShade').addEventListener('input',updateMiniatureEditor);
 for(const id of Object.values(miniatureFinishSliders)){
  el(id).addEventListener('input',event=>{

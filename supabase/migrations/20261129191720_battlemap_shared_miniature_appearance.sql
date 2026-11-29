@@ -16,15 +16,15 @@ BEGIN
  viewer_role:=battlemap_room.scene_viewer(ticket,requested_scene);
  IF viewer_role IS NULL THEN RETURN jsonb_build_object('error','This scene is unavailable.'); END IF;
  IF viewer_role='player' THEN
-  SELECT profile INTO actor FROM battlemap_room.players
-  WHERE token=ticket AND updated>now()-interval '35 minutes';
+  SELECT p.profile INTO actor FROM battlemap_room.players p
+  WHERE p.token=ticket AND p.updated>now()-interval '35 minutes';
   IF actor IS NULL THEN RETURN jsonb_build_object('error','Choose your profile again.'); END IF;
   IF expected_revision IS NULL THEN RETURN jsonb_build_object('error','Refresh the scene and try again.'); END IF;
- ELSIF expected_revision IS NOT NULL THEN
+ ELSIF expected_revision IS NOT NULL OR value IS NULL OR value='null'::jsonb THEN
   RETURN jsonb_build_object('error','Refresh the scene and try again.');
  END IF;
  SELECT * INTO st FROM battlemap_room.encounters WHERE scene_id=requested_scene FOR UPDATE;
- IF st.scene IS NULL OR (st.paused AND battlemap_room.scene_pause_applies(ticket)) THEN
+ IF st.scene IS NULL OR (viewer_role='player' AND st.paused AND battlemap_room.scene_pause_applies(ticket)) THEN
   RETURN jsonb_build_object('error','The scene is paused.');
  END IF;
  IF expected_revision IS NOT NULL AND st.revision IS DISTINCT FROM expected_revision THEN
@@ -32,7 +32,8 @@ BEGIN
  END IF;
  SELECT t INTO token FROM jsonb_array_elements(st.scene->'tokens') t
  WHERE t->>'roomId'=battlemap_room_miniature_appearance.object_id AND t->>'type'='standee'
-   AND (viewer_role='gm' OR (battlemap_room.player_token(t) IS NOT NULL AND EXISTS (
+   AND (viewer_role='gm' OR (battlemap_room.player_token(t) IS NOT NULL
+    AND NOT coalesce(t->'conditions' ?| array['invisible','obscured'], false) AND EXISTS (
     SELECT 1 FROM battlemap_room.controllers c WHERE c.standee_id=t->>'roomId' AND c.profile=actor
    )));
  IF token IS NULL THEN RETURN jsonb_build_object('error','Choose your standee.'); END IF;
@@ -45,13 +46,15 @@ BEGIN
  IF value IS NULL OR value='null'::jsonb THEN
   clean_value:=NULL;
  ELSE
-  IF jsonb_typeof(value) IS DISTINCT FROM 'object' OR pg_column_size(value)>1048576
-    OR (SELECT count(*) FROM jsonb_object_keys(value))>20
+  IF jsonb_typeof(value) IS DISTINCT FROM 'object' OR pg_column_size(value)>4000000 THEN
+   RETURN jsonb_build_object('error','The miniature appearance is too large or invalid.');
+  END IF;
+  IF (SELECT count(*) FROM jsonb_object_keys(value))>20
     OR EXISTS (SELECT 1 FROM jsonb_object_keys(value) AS keys(key) WHERE keys.key NOT IN (
       'version','assetRef','enabled','scale','scaleMode','facing','rotation','base','paint','stlTarget',
       'edgeStyle','edgeSmoothing','edgeSensitivity','edgeWidth','edgeColor','sculptShade','doubleSided','forceOpaque','finishes'
     ))
-    OR value->>'version'<>'1'
+    OR value->>'version' IS DISTINCT FROM '1'
     OR jsonb_typeof(value->'enabled') IS DISTINCT FROM 'boolean'
     OR jsonb_typeof(value->'assetRef') IS DISTINCT FROM 'string'
     OR value->>'assetRef' !~ '^[a-f0-9]{64}$'
@@ -67,17 +70,23 @@ BEGIN
   clean_value:=value;
  END IF;
 
- updated_token:=CASE WHEN clean_value IS NULL THEN token-'miniature'
-   ELSE jsonb_set(token,'{miniature}',clean_value,true) END;
+ updated_token:=jsonb_set(token,'{miniature}',coalesce(clean_value,'null'::jsonb),true);
+ PERFORM set_config('battlemap.encounter_scope',st.event_scope::text,true);
+ PERFORM set_config('battlemap.explicit_delta','yes',true);
  UPDATE battlemap_room.encounters
  SET scene=jsonb_set(st.scene,array['tokens',(
    SELECT (ord-1)::text FROM jsonb_array_elements(st.scene->'tokens') WITH ORDINALITY q(t,ord)
    WHERE t->>'roomId'=battlemap_room_miniature_appearance.object_id LIMIT 1
  )],updated_token,true),revision=revision+1
  WHERE scene_id=requested_scene;
- PERFORM battlemap_room.emit('delta',jsonb_build_object('revision',st.revision+1,'changes',jsonb_build_array(
+ PERFORM set_config('battlemap.explicit_delta','no',true);
+ IF pg_column_size(updated_token)>110000 THEN
+  PERFORM battlemap_room.emit('reset',jsonb_build_object('revision',st.revision+1));
+ ELSE
+  PERFORM battlemap_room.emit('delta',jsonb_build_object('revision',st.revision+1,'changes',jsonb_build_array(
   jsonb_build_object('bucket','tokens','id',battlemap_room_miniature_appearance.object_id,'item',updated_token)
- )));
+  )));
+ END IF;
  RETURN jsonb_build_object('ok',true,'revision',st.revision+1);
 END;
 $function$;
