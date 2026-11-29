@@ -19,6 +19,18 @@
  const select=document.createElement('button');select.type='button';select.textContent='↖ Select';select.title='Return to token selection';nav.append(select);
  const target=document.createElement('button');target.type='button';target.textContent='◎ Target';target.title='Choose a target (T)';
  const section=canvas.closest('section');section.append(nav);
+ const initiative=el('initiativePanel');
+ function layoutInitiative(){
+  if(!initiative||initiative.ownerDocument!==document)return;
+  if(nav.hidden){initiative.style.removeProperty('top');initiative.style.removeProperty('max-height');return}
+  const offset=nav.offsetTop+nav.offsetHeight+8;
+  initiative.style.top=offset+'px';
+  initiative.style.maxHeight='min(55%, max(0px, calc(100% - '+(offset+12)+'px)))';
+ }
+ const toolbarResize=new ResizeObserver(layoutInitiative);
+ toolbarResize.observe(nav);
+ toolbarResize.observe(section);
+
  const label=document.createElement('label');label.textContent='Hold-to-measure shortcut ';
  label.textContent='Player tool shortcuts ';const defaults={select:'s',area:'a',target:'t',measure:'r'},inputs={};for(const [tool,caption] of Object.entries({select:'Select',area:'Area templates',target:'Target',measure:'Hold to measure'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);label.append(field);inputs[tool]=input}
  const hint=document.createElement('small');hint.setAttribute('role','status');label.append(hint);el('preferencesTitle').after(label);
@@ -72,6 +84,7 @@
   if(player&&areaMode&&ownTemplatesExist())manage.open=true;
   if(player&&ruler.parentNode!==nav){nav.append(ruler,area,target)}
   if(!player&&ruler.parentNode===nav){rulerHome.after(ruler);areaHome.after(area)}
+  layoutInitiative();
   if(player){const k=keys();select.title='Select ('+k.select.toUpperCase()+')';areaButton.title='Area templates ('+k.area.toUpperCase()+')';target.title='Target ('+k.target.toUpperCase()+')';ruler.title='Measure (hold '+k.measure.toUpperCase()+')';select.setAttribute('aria-pressed',String(!measuring&&!areaMode&&!facingTarget));target.setAttribute('aria-pressed',String(!!facingTarget))}
  }
  function release(restore=true){
