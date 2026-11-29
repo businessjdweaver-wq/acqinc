@@ -784,7 +784,7 @@ function renderEnemyProfile(enemy,index){
  const scaled=p.scaling?' Adds '+p.scaling.multiplier+' per unit of '+p.scaling.metric.replaceAll('-',' ')+', capped at '+p.scaling.cap+'.':'';
  const advanced={
   'ashen-rise':()=> 'Moves one mobile black fire up one row. A fire that reaches the top strikes the frontline.',
-  'ashen-sweep':()=> 'Rotates an unprotected row '+p.shift+' spaces, then resolves enemy matches.',
+  'ashen-sweep':()=> 'Rotates an unprotected section of a row '+p.shift+' spaces, then resolves enemy matches.',
   'ashen-ignite':()=> 'Creates up to '+p.count+' black fires near the bottom. Each deals '+p.damage+' damage on reaching the top.',
   'ashen-barricade':()=> 'Creates up to '+p.count+' enemy Defense tiles.',
   'ashen-reinforce':()=> 'Fortifies up to '+p.count+' enemy Defense tiles and adds '+p.strength+' strength each.',
@@ -3262,7 +3262,7 @@ function createCombatMonsterHandlers(ledger){
  const extraHandlers={
   ...RQAshenCaptain.createHandlers({
    ashenStationaryFires,ashenSpreadCandidates,ashenMobileFires,ashenCanRise,
-   moveAshenFire,ashenOrdinaryTile,placeAshenFire,ashenShiftRow,ashenShiftTargets:ashenRows,
+   moveAshenFire,ashenOrdinaryTile,placeAshenFire,ashenShiftRow,ashenShiftTargets:ashenRowSegments,
    ashenFortifications:()=>ashenDefenseTiles().filter(t=>t.effectFortified).length,
    ashenDefenseTiles:()=>ashenDefenseTiles().filter(t=>!t.effectFortified),
    ashenDefenseCandidates:()=>ashenDefenseTiles().length<ASHEN_DEFENSE_CAP?tiles.filter(ashenOrdinaryTile):[],
@@ -3612,8 +3612,14 @@ async function activateMonsterPowers(stunnedEnemy,sporeStunned){
  await ledger.advance('enemy',()=>ended);
  if(ended||monsterPowerTestParties)return;
  const handlers=createCombatMonsterHandlers(ledger);
- for(const [i,actor] of enemies.entries()){
+ const castingOrder=[...enemies.keys()];
+ if(ashenMode){
+  // Rotate the first caster so a shared color can fund different enemies.
+  castingOrder.push(...castingOrder.splice(0,(round-1)%castingOrder.length));
+ }
+ for(const i of castingOrder){
   if(ended)break;
+  const actor=enemies[i];
   if(actor.astralCastRound===round||actor.sandboxPowers?.some(power=>power.effect==='astral-arms'))continue;
   await RQEnemyPowers.activateOne({actor,powers:actor.sandboxPowers||[actor.sandboxPower].filter(Boolean),energy:enemyEnergy,blocked:i===stunnedEnemy||sporeStunned.has(i)||merrixPlantLastTurn.has(i)||(merrixPlantTurns.get(i)||0)>0,handlers,ended:()=>ended,activation:(label,effect)=>enemyPowerActivation(actor.name+' — '+label,effect)});
  }
@@ -3693,9 +3699,14 @@ function sluiceMoveFlood(){const flood=tiles.filter(t=>t?.sluiceWaterlock).sort(
 function sluiceSpawnFlood(count=2){const candidates=tiles.filter(t=>t&&!t.sluiceWaterlock&&!t.sluiceGear&&!t.locked&&!t.special&&!t.trap&&!t.returnShield&&!t.lumberFire&&!isAshenFire(t));let spawned=0;for(let i=0;i<count&&candidates.length;i++){const t=candidates.splice(rnd(candidates.length),1)[0];t.locked=true;t.sluiceWaterlock=true;paint(t);spawned++;}return spawned;}
 function sluiceAdvance(){if(!sluiceMode||ended||sluiceCheckWin())return;sluiceTurn++;const descended=sluiceMoveFlood();const surge=sluiceTurn%2===0;if(surge){sluicePressure=Math.min(100,sluicePressure+10+sluiceGears*2);say('Water surge! Pressure rises to '+sluicePressure+'.');if(sluicePressure>=60){const spawned=sluiceSpawnFlood(2);if(spawned)say(spawned+' new leaks appear across the board; flood tiles descend each turn.');}}if(sluicePressure>=75){sluiceIntegrity=Math.max(0,sluiceIntegrity-Math.max(3,Math.ceil((sluicePressure-65)/3)));say('Danger: pressure damages the gate. Integrity '+sluiceIntegrity+'/100.');}if(sluicePressure<50)sluiceReleaseWaterlocks();if(sluiceIntegrity<=0)finish(false);}
 function ashenPowerMatchScorer(activeEnemies){
+ if(!monsterStatusLedger)monsterStatusLedger=RQEnemyPowers.createStatusLedger();
+ const handlers=createCombatMonsterHandlers(monsterStatusLedger);
  const deficits=new Map();
  for(const index of activeEnemies){
-  for(const {color,cost} of enemies[index].sandboxPowers){
+  const actor=enemies[index];
+  for(const power of actor.sandboxPowers){
+   const {color,cost,effect}=power;
+   if(handlers[effect].select(actor,power)==null)continue;
    const deficit=cost-enemyEnergy[color];
    if(deficit>0&&deficit<(deficits.get(color)??Infinity))deficits.set(color,deficit);
   }
@@ -3816,15 +3827,25 @@ function extinguishAshenFire(tile){
  render();
  e3SendCheckpoint();
 }
-function ashenRows(){
- return Array.from({length:8},(_,row)=>row)
-  .filter(row=>tiles.slice(row*8,row*8+8).every(ashenOrdinaryTile));
+function ashenRowSegments(){
+ const segments=[];
+ for(let row=0;row<8;row++){
+  const end=(row+1)*8;
+  let start=row*8;
+  for(let index=start;index<=end;index++){
+   if(index<end&&ashenOrdinaryTile(tiles[index]))continue;
+   if(index-start>=2)segments.push({start,end:index});
+   start=index+1;
+  }
+ }
+ return segments.sort((a,b)=>(b.end-b.start)-(a.end-a.start));
 }
-async function ashenShiftRow(row,distance){
- if(!ashenRows().includes(row))return;
- const start=row*8, current=tiles.slice(start,start+8);
- current.unshift(...current.splice(-distance));
- current.forEach((tile,col)=>{tile.c=col;tiles[start+col]=tile;place(tile);});
+async function ashenShiftRow({start,end},distance){
+ const current=tiles.slice(start,end);
+ if(current.length<2||!current.every(ashenOrdinaryTile))return;
+ const shift=Math.min(distance,current.length-1);
+ current.unshift(...current.splice(-shift));
+ current.forEach((tile,offset)=>{tile.c=(start+offset)%8;tiles[start+offset]=tile;place(tile);});
  await wait(200);
  if(!ended)await resolve('enemy');
 }
@@ -5616,7 +5637,7 @@ function start(){const initialRandom=sandboxEncounter?RQSandboxCharacters.seeded
  }
 }
 enemyCount=currentEncounter.foes.length;const foeScale=sandboxEnemyParty||Number($('enemyCount').value)===4?1:1.25;monsterStatusLedger?.clear();monsterStatusLedger=null;
- enemies=currentEncounter.foes.map(e=>({...e,max:Math.ceil(e.max*foeScale),hp:Math.ceil(e.max*foeScale)}));enemyOrder=enemies.map((_,i)=>i).reverse();enemyHP=enemies.reduce((n,e)=>n+e.hp,0);patronDebtVictoryPending=false;enemyMerrixConfusion=null;enemyAstralMatches=0;energy=Array(ORDINARY_COLOR_COUNT).fill(combatSandbox&&sandboxParams.get('fullResources')==='1'?10:0);enemyEnergy=ashenMode?[...RQAshenCaptain.openingEnergy]:Array(ORDINARY_COLOR_COUNT).fill(0);if(monsterPowerTestParties){refillMonsterTestEnergy();party.forEach(hero=>hero.hp=hero.max);}side='player';round=1;rewindMoves=[];party.forEach(p=>{p.corvinVeil=0;});rookInterceptRound=0;astralAwaitingRegularMatch=false;busy=false;ended=false;selected=null;clearInspectedSpecial();phantomWard=null;target=null;shield=0;logs=[];overlay.innerHTML='';$('targetPanel').classList.add('hidden');fresh(initialRandom);if(ashenMode){
+ enemies=currentEncounter.foes.map(e=>({...e,max:Math.ceil(e.max*foeScale),hp:Math.ceil(e.max*foeScale)}));enemyOrder=enemies.map((_,i)=>i).reverse();enemyHP=enemies.reduce((n,e)=>n+e.hp,0);patronDebtVictoryPending=false;enemyMerrixConfusion=null;enemyAstralMatches=0;energy=Array(ORDINARY_COLOR_COUNT).fill(combatSandbox&&sandboxParams.get('fullResources')==='1'?10:0);enemyEnergy=Array(ORDINARY_COLOR_COUNT).fill(0);if(monsterPowerTestParties){refillMonsterTestEnergy();party.forEach(hero=>hero.hp=hero.max);}side='player';round=1;rewindMoves=[];party.forEach(p=>{p.corvinVeil=0;});rookInterceptRound=0;astralAwaitingRegularMatch=false;busy=false;ended=false;selected=null;clearInspectedSpecial();phantomWard=null;target=null;shield=0;logs=[];overlay.innerHTML='';$('targetPanel').classList.add('hidden');fresh(initialRandom);if(ashenMode){
   const requestedReserve=Number(checkpointParams.get('firefightingReserve'));
   firefightingReserve=Number.isInteger(requestedReserve)?Math.max(0,Math.min(30,requestedReserve)):0;
   brigadeUsedRound=0;ashenBrigadeTarget=false;

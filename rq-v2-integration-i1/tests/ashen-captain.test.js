@@ -33,7 +33,9 @@ test('all three enemies have four immutable mastery ranks',()=>{
 
 test('Captain amplifies Scorched Earth from stationary fires alone and animates before damage',async()=>{
  const f=fixture();f.mobile.push({r:1,c:1});
- await activate({actor:f.actor,power:powersFor('captain',1)[0],energy:[7,0,0,0,0,0,0],handlers:f.handlers,activation:f.activation});
+ const energy=[6,0,0,0,0,0,0];
+ await activate({actor:f.actor,power:powersFor('captain',1)[0],energy,handlers:f.handlers,activation:f.activation});
+ assert.equal(energy[0],0);
  assert.deepEqual(f.events.filter(e=>['siphon','damage-all'].includes(e[0])),[['siphon',1],['damage-all',10]]);
 });
 
