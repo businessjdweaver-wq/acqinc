@@ -10,6 +10,7 @@
     "./map-composer-editor.js",
     "./studio-biological.js",
     "./studio-miniatures.js",
+    "./studio-miniature-scene.js",
     "./studio-webgl.js",
     "./studio-engine.js",
     "./studio-path-benchmark.js",

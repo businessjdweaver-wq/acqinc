@@ -247,6 +247,7 @@ function roomSnapshot(){
  for(const list of [pieces,areas]){const seen=new Set();for(const item of list){if(!item.roomId||seen.has(item.roomId))item.roomId=crypto.randomUUID();seen.add(item.roomId)}}
  return structuredClone({pieces,areas:areas.filter(a=>a.shape!=='journal'&&!(a.shape==='light'&&a.secret)),tokens:tokens.map(t=>{
   const shared={...t,baseRole:baseStandeeRole(t),role:standeeRole(t)};
+  if(Object.hasOwn(t,'miniature'))shared.miniature=StudioMiniatureScene.serialize(t.miniature,t.miniature?.assetRef);
   delete shared.plannerMonster;delete shared.plannerCombat;delete shared.ddbMonsterSource;
   return shared;
  })});
@@ -376,7 +377,7 @@ function applyRoomInitiative(value){
  return true;
 }
 function mergeRoomToken(local,prior,remote){
- if(local&&prior)for(const key of ['hp','tempHp','ac','saveDc','conditions','darkvision','blindsight','targetRoomId','targetId','torch','carriedDrop','carriedFixture','torchColor','torchBright','torchDim','aura','arcaneEye','looks','activeLook','nameVisibility','size','sizeCategory','polymorph','maxHp','src','icon','color'])if(canonicalSceneValue(local[key])===canonicalSceneValue(prior[key])){if(remote[key]===undefined)delete local[key];else local[key]=structuredClone(remote[key]);}
+ if(local&&prior)for(const key of ['hp','tempHp','ac','saveDc','conditions','darkvision','blindsight','targetRoomId','targetId','torch','carriedDrop','carriedFixture','torchColor','torchBright','torchDim','aura','arcaneEye','looks','activeLook','nameVisibility','size','sizeCategory','polymorph','maxHp','src','icon','color','miniature'])if(canonicalSceneValue(local[key])===canonicalSceneValue(prior[key])){if(remote[key]===undefined)delete local[key];else local[key]=structuredClone(remote[key]);}
      if(local&&prior&&['x','y','z'].every(key=>local[key]===prior[key])){
       Object.assign(local,{x:remote.x,y:remote.y,z:remote.z});
      }
@@ -719,7 +720,7 @@ async function syncRoomOnce(){
   const previousFog=fogSettings();
   const wasFogEnabled=previousFog?.fogOfWar===true,previousFogRevision=previousFog?.fogRevision;
   const previousFogPresentation=previousFog?.fogPresentation;
-  if(sceneChanged){gmVisionArmed=false;gmVisionStandee=null;pendingAreaSpell=null;seenRoomPings.clear();carry=null;ghost=null;drag=null;route=null;selected=null;closeStandeeHud();}
+  if(sceneChanged){if(typeof cancelSharedMiniatureLoads==='function')cancelSharedMiniatureLoads();gmVisionArmed=false;gmVisionStandee=null;pendingAreaSpell=null;seenRoomPings.clear();carry=null;ghost=null;drag=null;route=null;selected=null;closeStandeeHud();}
   roomState={...roomState,sceneId:null,...update};
   if(playerScenePaused()&&(!wasPaused||sceneChanged)){
    if(carry||drag&&!drag.pan&&!drag.orbit){
@@ -836,6 +837,7 @@ async function syncRoomOnce(){
    seenRoomPings.set(ping.id,now+15000);pings.push(ping);
   }
   const changed=applyRoomEvents([...update.events,...pings],update.reset,update.scene?update.revision:oldRevision);
+  if(roomProfile.gm&&roomDraftAttached&&typeof queueLocalMiniatureMigrations==='function')queueLocalMiniatureMigrations(tokens);
   roomCursor=update.cursor;roomRevision=update.revision;
   if(!roomProfile.gm&&update.active)tacticalScheduleScan();
   if(hudToken&&ownsRoomStandee(hudToken))updateHudSize(hudToken);
@@ -1061,6 +1063,7 @@ el('roomJoin').onsubmit=async e=>{
  finally{el('roomLoad').disabled=false}
 };
 async function leaveRoom(idleNotice){
+ if(typeof cancelSharedMiniatureLoads==='function')cancelSharedMiniatureLoads();
  if(roomProfile?.gm){
   try{await roomRpc('gm',{ticket:roomProfile.token,operation:'logout'})}catch(err){if(!idleNotice){message(err.message);return}}
  }
