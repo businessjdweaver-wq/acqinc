@@ -84,7 +84,7 @@
     apply:async(_actor,_p,tile)=>{if(ctx.ashenCanRise?.(tile))await ctx.moveAshenFire?.(tile);}
    },
    'ashen-sweep':{
-    select:()=>ctx.ashenShiftTargets?.()[0]??null,
+    select:()=>{const targets=ctx.ashenShiftTargets?.()||[],rows=new Map();for(const segment of targets){const row=Math.floor(segment.start/8);if(!rows.has(row))rows.set(row,[]);rows.get(row).push(segment);}const choices=[...rows.values()];if(!choices.length)return null;const pick=pool=>pool[ctx.random?ctx.random(pool.length):Math.floor(Math.random()*pool.length)];return pick(pick(choices));},
     apply:async(_actor,p,target)=>ctx.ashenShiftRow?.(target,p.shift)
    },
    'ashen-ignite':{
