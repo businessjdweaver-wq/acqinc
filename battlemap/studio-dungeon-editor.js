@@ -51,6 +51,24 @@
    checkManifest();
   }catch(error){status.textContent=error.message}
  };
+ const loadExample=el('loadDungeonExample');
+ loadExample.onclick=async()=>{
+  if(!roomProfile?.gm||installing)return;
+  const previous=input.value,ticket=roomProfile.token;
+  if(previous.trim()&&!confirm('Replace the current manifest text with the Elven Sanctum example?'))return;
+  loadExample.disabled=true;
+  try{
+   const url=new URL('./examples/elven-sanctum.dungeon.json',document.baseURI);
+   url.searchParams.set('build',el('battlemapBuild').textContent.trim());
+   const response=await fetch(url);
+   if(!response.ok)throw Error('The Elven Sanctum example could not be downloaded.');
+   const contents=await response.text();
+   if(!dialog.open||roomProfile?.token!==ticket||input.value!==previous||installing)return;
+   input.value=contents;
+   checkManifest();
+  }catch(error){status.textContent=error.message}
+  finally{loadExample.disabled=false}
+ };
  input.oninput=clearResult;
  install.onclick=async()=>{
   if(installing||!roomProfile?.gm)return;
