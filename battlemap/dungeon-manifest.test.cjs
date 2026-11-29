@@ -38,3 +38,15 @@ for (const [label, change, error] of [
     assert.deepEqual(manifest, before);
   });
 }
+
+test('resolves outgoing and reverse routes to the saved scene and correct entry', () => {
+  const {routesFromMap} = require('./studio-dungeon-manifest.js');
+  const manifest = structuredClone(example);
+  const ids = new Map(manifest.maps.map(map => [map.id, 'saved-' + map.id]));
+  assert.deepEqual(routesFromMap(manifest, 'grove', ids).map(route => [route.sceneId, route.entry.name]), [
+    ['saved-gate', 'East approach'], ['saved-library', 'West approach'],
+  ]);
+  assert.equal(routesFromMap(manifest, 'bridge', ids).find(route => route.sceneId === 'saved-sanctum').locked, true);
+  manifest.connections[0].bidirectional = false;
+  assert.deepEqual(routesFromMap(manifest, 'grove', ids).map(route => route.sceneId), ['saved-library']);
+});

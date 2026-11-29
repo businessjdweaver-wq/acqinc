@@ -85,6 +85,21 @@
     });
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = {validateManifest};
-  else window.BattlemapDungeonManifest = {validateManifest};
+  function routesFromMap(manifest, mapId, sceneIds) {
+    return manifest.connections.flatMap(link => {
+      const destination = link.from.mapId === mapId ? link.to :
+        link.bidirectional && link.to.mapId === mapId ? link.from : null;
+      if (!destination) return [];
+      const map = manifest.maps.find(entry => entry.id === destination.mapId);
+      const point = map.entries.find(entry => entry.id === destination.entryId);
+      return [{
+        id: link.id, name: link.name, kind: link.kind, sceneId: sceneIds.get(map.id),
+        entry: {name: point.name, x: point.x, y: point.y, z: point.z},
+        locked: link.locked, gmOnly: link.gmOnly
+      }];
+    });
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = {validateManifest, routesFromMap};
+  else window.BattlemapDungeonManifest = {validateManifest, routesFromMap};
 })();

@@ -93,6 +93,10 @@
     status.textContent='All maps already reference Scenes.';
     return;
    }
+   const sceneIds=new Map(manifest.maps.map(entry=>[entry.id,additions.get(entry.id)?.id??entry.sceneId]));
+   for(const [mapId,scene] of additions){
+    scene.dungeonRoutes=window.BattlemapDungeonManifest.routesFromMap(manifest,mapId,sceneIds);
+   }
    await changeScenes(current=>{
     if(!roomProfile?.gm||roomProfile.token!==ticket)throw Error('The GM session changed.');
     const catalog=new Map(current.map(scene=>[scene.id,scene]));
@@ -131,4 +135,31 @@
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
+}
+
+function renderDungeonRoutes(container){
+ container.replaceChildren();
+ container.hidden=true;
+ if(!roomProfile?.gm)return;
+ const scene=scenes.find(item=>item.id===currentSceneId);
+ if(!Array.isArray(scene?.dungeonRoutes)||!scene.dungeonRoutes.length)return;
+ container.hidden=false;
+ const heading=document.createElement('h3');
+ heading.textContent='Dungeon routes from '+scene.name;
+ container.append(heading);
+ const list=document.createElement('ul');
+ for(const route of scene.dungeonRoutes){
+  const target=scenes.find(item=>item.id===route.sceneId);
+  const row=document.createElement('li');
+  const button=catalogButton(route.name+' → '+(target?.name??'Unavailable map'),()=>{
+   if(roomProfile?.gm&&target&&!route.locked)void startRoomScene('open',target);
+  });
+  button.disabled=route.locked||!target;
+  row.append(button);
+  const {name,x,y,z}=route.entry;
+  const availability=route.locked?' · Locked':route.gmOnly?' · GM only':'';
+  row.append(' '+name+' ('+x+', '+y+', '+z+')'+availability);
+  list.append(row);
+ }
+ container.append(list);
 }
