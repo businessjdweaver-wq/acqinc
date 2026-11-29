@@ -36,7 +36,7 @@ test('Captain amplifies Scorched Earth from stationary fires alone and animates 
  const energy=[6,0,0,0,0,0,0];
  await activate({actor:f.actor,power:powersFor('captain',1)[0],energy,handlers:f.handlers,activation:f.activation});
  assert.equal(energy[0],0);
- assert.deepEqual(f.events.filter(e=>['siphon','damage-all'].includes(e[0])),[['siphon',1],['damage-all',10]]);
+ assert.deepEqual(f.events.filter(e=>['siphon','damage-all'].includes(e[0])),[['siphon',1],['damage-all',21]]);
 });
 
 test('Ashen Resolve heals surviving enemies without reviving defeated ones',async()=>{
@@ -60,4 +60,12 @@ test('Ash Raider rising embers only moves mobile fires',async()=>{
  await activate({actor:f.actor,power:powersFor('raider',1)[0],energy:[0,0,5,0,0,0,0],handlers:f.handlers,activation:f.activation});
  assert.equal(f.events.filter(e=>e[0]==='rise').length,1);
  assert.equal(f.events.filter(e=>e[0]==='place').length,0);
+});
+
+
+test('Scorched Earth reaches 50 raw damage at rank four with eight fires',async()=>{
+ const f=fixture();
+ f.ctx.ashenStationaryFires=()=>Array.from({length:8},(_,c)=>({r:2,c}));
+ await activate({actor:f.actor,power:powersFor('captain',4)[0],energy:[6,0,0,0,0,0,0],handlers:f.handlers,activation:f.activation});
+ assert.deepEqual(f.events.filter(e=>e[0]==='damage-all'),[['damage-all',50]]);
 });
