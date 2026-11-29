@@ -1345,7 +1345,10 @@ window.addEventListener('hashchange',launchReview);
  if(!open||!modal||!window.RQV2AdventurePath){reportCombatLaunch('adventure initializer unavailable','open='+!!open+' modal='+!!modal+' path='+!!window.RQV2AdventurePath);return;}
  reportCombatLaunch('adventure initializer ready');
  const api=window.supabase.createClient('https://burtvenqfzextswpjziw.supabase.co','sb_publishable_eKBLY77ZQR4GKCKAuuMu_g_NCYupdt1',{db:{schema:'rq_v2'},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
- let activeAdmission=null,launching=false,selectedAdventurePath='village_01';
+ let activeAdmission=null,launching=false,selectedAdventurePath='village_01',activeAdventureNode=null,activeAdventureUser=null,activeAdventureResult=null,adventureClearKeys=[],adventurePuzzleResults={};
+ const puzzleResultStorageKey=userId=>'rq_v2_adventure_puzzle_results_'+userId;
+ function readPuzzleResults(userId){try{const value=JSON.parse(localStorage.getItem(puzzleResultStorageKey(userId))||'{}');return value&&typeof value==='object'?value:{}}catch(_){return {}}}
+ function savePuzzleResult(userId,nodeId,payload){const normalized=RQV2AdventurePath.puzzleResult(nodeId,payload);if(!normalized)return;const results=readPuzzleResults(userId);results[nodeId]=normalized;try{localStorage.setItem(puzzleResultStorageKey(userId),JSON.stringify(results));}catch(error){console.warn('Could not persist adventure puzzle result locally:',error.message)}}
  async function cancelAdmission(){
   if(!activeAdmission)return;
   const id=activeAdmission;activeAdmission=null;
@@ -1373,13 +1376,14 @@ window.addEventListener('hashchange',launchReview);
   try{
    const {data:admission,error}=await api.schema('rq_v2').rpc('adventure_admit',{p_path_id:selectedAdventurePath,p_node_id:pendingNode.id,p_party_ids:ids});
    if(error)throw Error(error.message);
-   reportCombatLaunch('admission granted',pendingNode.id);activeAdmission=admission;picker.hidden=true;modal.classList.remove('party-mode');window.replaceEmbeddedView(partyFrame,'about:blank');modal.close();
+   reportCombatLaunch('admission granted',pendingNode.id);activeAdmission=admission;activeAdventureNode=pendingNode.id;activeAdventureUser=pendingUser.id;activeAdventureResult=null;picker.hidden=true;modal.classList.remove('party-mode');window.replaceEmbeddedView(partyFrame,'about:blank');modal.close();
    // Adventure Path uses the combat iframe, not the regular task-reward overlay.
    document.getElementById('battleReward').hidden=true;
    frame.hidden=false;
    frame.style.display='block';
    window.rqCheckBattleResult=null;
-   navigateCombatWithoutHistory(frame,RQRelease.url('combat49.html')+'&adventureAdmission='+encodeURIComponent(admission)+'&adventureNode='+encodeURIComponent(pendingNode.id)+'&adventureParty='+encodeURIComponent(ids.join(','))+'&adventureFront='+encodeURIComponent(frontId));
+   const reserve=selectedAdventurePath==='ashes_01'&&pendingNode.id==='captain'?RQV2AdventurePath.reserveFor(adventureClearKeys,adventurePuzzleResults):null;
+   navigateCombatWithoutHistory(frame,RQRelease.url('combat49.html')+'&adventureAdmission='+encodeURIComponent(admission)+'&adventureNode='+encodeURIComponent(pendingNode.id)+'&adventureParty='+encodeURIComponent(ids.join(','))+'&adventureFront='+encodeURIComponent(frontId)+(reserve===null?'':'&firefightingReserve='+encodeURIComponent(reserve)));
    battle.showModal();reportCombatLaunch('battle dialog opened',String(battle.open));status.textContent='Adventure encounter started. Win to roll the October 16 reward table (client-reported test mode).';
   }catch(err){reportCombatLaunch('ERROR',err.message);const message='Encounter admission unavailable: '+err.message;status.textContent=message;const heading=document.getElementById('adventurePartyHeading');heading.textContent=message;heading.style.color='#ffb0a7';heading.setAttribute('role','alert');}
   finally{launching=false;}
@@ -1431,6 +1435,7 @@ window.addEventListener('hashchange',launchReview);
    try{
     const {data,error}=await api.schema('rq_v2').rpc('settle_preview_victory_with_rewards',{p_admission_id:id});
     if(error)throw Error(error.message);
+    if(activeAdventureUser&&activeAdventureNode&&activeAdventureResult){savePuzzleResult(activeAdventureUser,activeAdventureNode,activeAdventureResult);}
     const labels={none:'No reward',support:'Support charge',common_pull:'Common power-card pull',uncommon_pull:'Uncommon power-card pull',roster_token:'Roster-slot token'};
     const reward=(labels[data?.reward]||'Unknown reward')+(data?.support?' ('+data.support+')':'');
     activeAdmission=null;
@@ -1453,6 +1458,7 @@ window.addEventListener('hashchange',launchReview);
  window.addEventListener('message',event=>{
   if(event.origin!==location.origin||event.source!==frame.contentWindow||!activeAdmission||event.data?.type!=='rq-v2-combat-completed')return;
   if(!event.data.won){status.textContent='Attempt unsuccessful. Retry permitted under encounter ticket rules.';return;}
+  activeAdventureResult=event.data.encounterResult||null;
   void settleAdventureVictory(activeAdmission);
  });
  battle.addEventListener('close',()=>{reportCombatLaunch('battle CLOSE event','admission='+Boolean(activeAdmission)+'; returnValue='+battle.returnValue);if(activeAdmission){void cancelAdmission();}reportCombatLaunch('iframe BLANK requested by battle close');delete frame.dataset.launchToken;frame.removeAttribute('srcdoc');replaceEmbeddedView(frame,'about:blank');adventureSettlement=null;settleNotice.remove();});
@@ -1467,12 +1473,13 @@ window.addEventListener('hashchange',launchReview);
    const {data,error}=await api.schema('rq_v2').from('adventure_preview_clears').select('path_id,node_id').eq('user_id',user.id).in('path_id',['village_01','ashes_01']);
    if(error)throw error;
    const keys=(data||[]).map(row=>row.path_id+':'+row.node_id);
+   adventureClearKeys=keys;adventurePuzzleResults=readPuzzleResults(user.id);
    const states=Object.fromEntries(RQV2AdventurePath.status(pathId,keys).map(row=>[row.id,row.state]));
    const cleared=keys.includes('village_01:crisis');
    picker.hidden=true;pendingNode=null;
    status.textContent='Chapter 1 · ★ Background-rank party required · Unverified preview clears unlock test branches only; no rewards or permanent progression.';
    // Responsive two-lane map: explicit connections, accessible node buttons,
-   // and locked prerequisites. The finale is intentionally not launchable yet.
+   // and locked prerequisites.
    host.style.cssText='display:block;width:100%;min-width:0;margin-top:18px;box-sizing:border-box;isolation:isolate';
    const nodes=RQV2AdventurePath.paths[pathId].nodes;
    const byId=Object.fromEntries(nodes.map(n=>[n.id,n]));
@@ -1506,7 +1513,7 @@ window.addEventListener('hashchange',launchReview);
     }
    };
    mapGrid.append(connectors);
-   const hints={granary:'Complete Harvest Fields to unlock',lore:"Complete Merchant's Shop to unlock",crisis:'Complete Village Granary OR Old Archives to unlock',sluice:'Complete the Burning Lumbermill',scavengers:'Complete the Burning Lumbermill',grove:'Complete the Broken Sluice',tower:'Complete Scavengers in the Smoke',captain:'Complete the preceding branches'};
+   const hints={granary:'Complete Harvest Fields to unlock',lore:"Complete Merchant's Shop to unlock",crisis:'Complete Village Granary OR Old Archives to unlock',sluice:'Complete the Burning Lumbermill',scavengers:'Complete the Burning Lumbermill',grove:'Complete the Broken Sluice',tower:'Complete Scavengers in the Smoke',captain:'Complete The Ashen Grove OR the Signal Tower'};
    for(let row=0;row<rows.length;row++){
     for(let col=0;col<2;col++){
      const id=rows[row][col];if(!id)continue;
@@ -1519,9 +1526,9 @@ window.addEventListener('hashchange',launchReview);
      const title=document.createElement('strong');title.style.cssText='display:block;font-size:clamp(14px,3.4vw,18px);line-height:1.3';
      title.textContent=(state==='completed'?'✓ ':state==='locked'?'🔒 ':'◇ ')+({harvest:'Harvest',merchant:'Merchant',granary:'Granary',lore:'Archives',crisis:'Village Crisis',village:'Village Square'}[id]||node.name);title.setAttribute('aria-label',node.name);
      const detail=document.createElement('p');detail.style.cssText='margin:8px 0 0;font-size:13px;line-height:1.4;color:#c4ced9';
-     detail.textContent=pathId==='ashes_01'&&!['lumbermill','sluice','scavengers','grove','tower'].includes(id)?'In design · not yet playable':state==='locked'?(hints[id]||'Complete prerequisite encounters to unlock'):node.type==='finale'?'Finale · Thornclaw Raid (combat preview)':node.type+' · '+state;
+     detail.textContent=pathId==='ashes_01'&&!['lumbermill','sluice','scavengers','grove','tower','captain'].includes(id)?'In design · not yet playable':state==='locked'?(hints[id]||'Complete prerequisite encounters to unlock'):node.type==='finale'?'Finale · The Ashen Captain':node.type+' · '+state;
      card.append(title,detail);
-     if(node.encounterId&&state!=='locked'&&(pathId!=='ashes_01'||['lumbermill','sluice','scavengers','grove','tower'].includes(id))){
+     if(node.encounterId&&state!=='locked'&&(pathId!=='ashes_01'||['lumbermill','sluice','scavengers','grove','tower','captain'].includes(id))){
       const button=document.createElement('button');button.type='button';
       button.textContent=state==='completed'?'Replay':'Play →';button.setAttribute('aria-label',(state==='completed'?'Replay ':'Choose party for ')+node.name);
       button.style.cssText='margin-top:12px;padding:10px 6px;min-height:42px;font-size:14px;width:100%;white-space:nowrap';

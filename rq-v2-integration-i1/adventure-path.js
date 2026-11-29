@@ -76,5 +76,37 @@
       return { ok: false, reason: 'Village encounters require three background-rank characters until the village finale is completed' };
     return { ok: true };
   }
-  root.RQV2AdventurePath = Object.freeze({ paths: PATHS, status, eligibleParty, completionKey });
+  const PUZZLE_REWARD = Object.freeze({ sluice: Object.freeze({ max: 6, perUnit: 2, fallback: 12 }), grove: Object.freeze({ max: 6, perUnit: 3, fallback: 18 }) });
+  function nonnegativeInteger(value) {
+    const number = Number(value);
+    return Number.isFinite(number) && Number.isInteger(number) && number >= 0 ? number : null;
+  }
+  function puzzleResult(nodeId, payload) {
+    if (!payload || typeof payload !== 'object') return null;
+    if (nodeId === 'sluice' || nodeId === 'broken_sluice') {
+      const repairedGears = nonnegativeInteger(payload.sluice?.repairedGears ?? payload.repairedGears);
+      return repairedGears === null ? null : { repairedGears: Math.min(PUZZLE_REWARD.sluice.max, repairedGears) };
+    }
+    if (nodeId === 'grove' || nodeId === 'ashen_grove_rescue') {
+      const villagersRescued = nonnegativeInteger(payload.grove?.villagersRescued ?? payload.villagersRescued);
+      return villagersRescued === null ? null : { villagersRescued: Math.min(PUZZLE_REWARD.grove.max, villagersRescued) };
+    }
+    return null;
+  }
+  function reserveFor(completedKeys, results) {
+    const completed = new Set(completedKeys || []);
+    const data = results || {};
+    let reserve = 0;
+    for (const [nodeId, config, field] of [
+      ['sluice', PUZZLE_REWARD.sluice, 'repairedGears'],
+      ['grove', PUZZLE_REWARD.grove, 'villagersRescued']
+    ]) {
+      if (!completed.has(completionKey('ashes_01', nodeId))) continue;
+      const encounterId = nodeId === 'sluice' ? 'broken_sluice' : 'ashen_grove_rescue';
+      const normalized = puzzleResult(nodeId, data[nodeId] || data[encounterId]);
+      reserve += normalized ? normalized[field] * config.perUnit : config.fallback;
+    }
+    return reserve;
+  }
+  root.RQV2AdventurePath = Object.freeze({ paths: PATHS, status, eligibleParty, completionKey, puzzleResult, reserveFor });
 })(typeof window !== 'undefined' ? window : globalThis);
