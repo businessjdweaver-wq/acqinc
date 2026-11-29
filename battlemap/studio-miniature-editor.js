@@ -41,6 +41,8 @@ function miniatureAssetKey(id,settings){
 }
 const miniatureFileTypes=new Map([['glb','model/gltf-binary'],['stl','model/stl'],['zip','application/zip'],['unity3d','application/vnd.unity']]);
 const miniatureDownloadQueue=[];
+const miniatureParallelDownloads=Number(navigator.deviceMemory)>4?2:1;
+let miniatureDecodeQueue=Promise.resolve();
 let miniatureDownloads=0,miniatureSceneAbort=new AbortController(),miniatureRetryTimer=null,miniatureRetryAt=Infinity;
 function cancelSharedMiniatureLoads(){
  miniatureSceneAbort.abort();
@@ -57,7 +59,7 @@ function queueMiniatureDownload(task){
  });
 }
 function drainMiniatureDownloads(){
- while(miniatureDownloads<2&&miniatureDownloadQueue.length){
+ while(miniatureDownloads<miniatureParallelDownloads&&miniatureDownloadQueue.length){
   const {task,resolve,reject}=miniatureDownloadQueue.shift();
   miniatureDownloads++;
   Promise.resolve().then(task).then(resolve,reject).finally(()=>{
@@ -72,33 +74,43 @@ function sharedMiniatureContext(token){
 function sameMiniatureContext(context){
  return context&&!context.signal.aborted&&roomProfile?.token===context.ticket&&roomState.sceneId===context.scene;
 }
-async function requestSharedMiniature(context,ref,file){
+async function requestSharedMiniature(context,ref,file,readBody){
  if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
  const type=file&&miniatureFileTypes.get(file.name.split('.').pop().toLowerCase());
  if(file&&(!type||!file.size||file.size>miniatureFileLimit))throw Error('Choose a supported miniature no larger than 24 MiB.');
  const endpoint=new URL('/functions/v1/battlemap-miniature',roomApi);
- const response=await fetch(endpoint,{method:file?'PUT':'GET',headers:{
-  apikey:roomKey,'x-room-ticket':context.ticket,'x-scene-id':context.scene,
-  'x-standee-id':context.object,'x-asset-ref':ref,...(file?{'Content-Type':type}:{})
- },body:file,signal:AbortSignal.any([context.signal,AbortSignal.timeout(30000)])});
- if(!response.ok){
-  const result=await response.json().catch(()=>null);
-  throw Object.assign(Error(result?.message||'Shared miniature request failed.'),{status:response.status});
+ const request=new AbortController();
+ const cancel=()=>request.abort();
+ const timer=setTimeout(()=>request.abort(new DOMException('The miniature download or upload timed out.','TimeoutError')),60000);
+ context.signal.addEventListener('abort',cancel,{once:true});
+ try{
+  const response=await fetch(endpoint,{method:file?'PUT':'GET',headers:{
+   apikey:roomKey,'x-room-ticket':context.ticket,'x-scene-id':context.scene,
+   'x-standee-id':context.object,'x-asset-ref':ref,...(file?{'Content-Type':type}:{})
+  },body:file,signal:request.signal});
+  if(!response.ok){
+   const result=await response.json().catch(()=>null);
+   throw Object.assign(Error(result?.message||'Shared miniature request failed.'),{status:response.status});
+  }
+  if(readBody)return await readBody(response);
+ }finally{
+  clearTimeout(timer);
+  context.signal.removeEventListener('abort',cancel);
  }
- return response;
 }
 async function readSharedMiniature(context,ref){
  if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
  const cacheKey=miniaturePrefix+miniatureAccount()+'/shared-file/'+ref;
  const saved=await savedValue(cacheKey,null);
  if(saved?.file instanceof Blob&&saved.file.size<=miniatureFileLimit)return saved.file;
- const response=await requestSharedMiniature(context,ref);
- const ext=[...miniatureFileTypes].find(([,mime])=>mime===response.headers.get('Content-Type')?.split(';')[0])?.[0];
- if(!ext)throw Error('The shared miniature format is unavailable.');
- const blob=await response.blob();
- if(!blob.size||blob.size>miniatureFileLimit)throw Error('The shared miniature has an invalid size.');
- const file=new File([blob],ref+'.'+ext,{type:blob.type});
- if(sameMiniatureContext(context))await storeValue(cacheKey,{file},{skipWorkspace:true});
+ const file=await requestSharedMiniature(context,ref,null,async response=>{
+  const ext=[...miniatureFileTypes].find(([,mime])=>mime===response.headers.get('Content-Type')?.split(';')[0])?.[0];
+  if(!ext)throw Error('The shared miniature format is unavailable.');
+  const blob=await response.blob();
+  if(!blob.size||blob.size>miniatureFileLimit)throw Error('The shared miniature has an invalid size.');
+  return new File([blob],ref+'.'+ext,{type:blob.type});
+ });
+ if(sameMiniatureContext(context))void storeValue(cacheKey,{file},{skipWorkspace:true});
  return file;
 }
 function miniatureDownloadRetry(delay){
@@ -163,12 +175,22 @@ async function migrateLocalMiniatures(){
 function resetMiniatureWorker(message){
  miniatureWorker?.terminate();miniatureWorker=null;
  for(const request of miniatureRequests.values()){
-  clearTimeout(request.timer);
-  request.reject(new Error(message));
+  request.cleanup();
+  request.reject(typeof message==='string'?new Error(message):message);
  }
  miniatureRequests.clear();
 }
-function decodeStudioMiniature(buffer,filename='',stlTarget=60000){
+function decodeStudioMiniature(buffer,filename='',stlTarget=60000,signal){
+ // Start each timeout when its model reaches the worker. A slow first model
+ // must not use up the time allotted to the next one.
+ const job=miniatureDecodeQueue.then(()=>{
+  if(signal?.aborted)throw new DOMException('Scene changed','AbortError');
+  return decodeOneStudioMiniature(buffer,filename,stlTarget,signal);
+ });
+ miniatureDecodeQueue=job.catch(()=>{});
+ return job;
+}
+function decodeOneStudioMiniature(buffer,filename,stlTarget,signal){
  if(!miniatureWorker){
   const url=new URL('./studio-miniature-worker.js',document.baseURI);
   url.searchParams.set('build',el('battlemapBuild').textContent.trim());
@@ -177,7 +199,7 @@ function decodeStudioMiniature(buffer,filename='',stlTarget=60000){
    const request=miniatureRequests.get(data.id);
    if(!request)return;
    miniatureRequests.delete(data.id);
-   clearTimeout(request.timer);
+   request.cleanup();
    if(data.error)request.reject(new Error(data.error));
    else request.resolve(data.asset);
   };
@@ -185,10 +207,13 @@ function decodeStudioMiniature(buffer,filename='',stlTarget=60000){
  }
  return new Promise((resolve,reject)=>{
   const id=++miniatureRequestId;
-  const timer=setTimeout(()=>resetMiniatureWorker('The miniature took too long to read.'),20000);
-  miniatureRequests.set(id,{resolve,reject,timer});
+  const cancel=()=>resetMiniatureWorker(new DOMException('Scene changed','AbortError'));
+  const timer=setTimeout(()=>resetMiniatureWorker(new DOMException('The miniature took too long to decode.','TimeoutError')),90000);
+  const cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);};
+  signal?.addEventListener('abort',cancel,{once:true});
+  miniatureRequests.set(id,{resolve,reject,cleanup});
   try{miniatureWorker.postMessage({id,buffer,stlTarget,expectStl:/\.stl$/i.test(filename),expectUnity:/\.unity3d$/i.test(filename),expectZip:/\.zip$/i.test(filename)},[buffer])}
-  catch(error){clearTimeout(timer);miniatureRequests.delete(id);reject(error)}
+  catch(error){cleanup();miniatureRequests.delete(id);reject(error)}
  });
 }
 function releaseMiniatureBitmaps(asset){
@@ -220,7 +245,7 @@ function loadStudioMiniature(id,settings,token){
   const file=shared?await readSharedMiniature(context,settings.assetRef):saved?.file;
   if(!(file instanceof Blob)||file.size>miniatureFileLimit)throw Error('Miniature file is unavailable.');
   if(shared&&!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
-  const asset=await decodeStudioMiniature(await file.arrayBuffer(),file.name,shared?settings.stlTarget:saved?.stlTarget);
+  const asset=await decodeStudioMiniature(await file.arrayBuffer(),file.name,shared?settings.stlTarget:saved?.stlTarget,context?.signal);
   if(shared&&!sameMiniatureContext(context)){
    releaseMiniatureBitmaps(asset);
    throw new DOMException('Scene changed','AbortError');
@@ -236,7 +261,10 @@ function loadStudioMiniature(id,settings,token){
    const retryable=shared&&failures<4&&(!error.status||error.status>=500||error.status===429);
    miniatureAssets.set(key,{error,failures,retryAt:retryable?Date.now()+delay:Infinity});
    if(retryable)miniatureDownloadRetry(delay);
-   else if(shared)message('A shared miniature is unavailable. Showing its 2D standee.');
+   else if(shared){
+    console.warn('Shared miniature could not load:',error.name,error.status||'',error.message);
+    message('Showing 2D standee. '+error.message);
+   }
   }
   throw error;
  });
