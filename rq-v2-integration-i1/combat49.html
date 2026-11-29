@@ -2024,7 +2024,17 @@ function layoutPixelSpriteStage(){
   }else if(!receding){
    // Wide-enemy contingency: prioritize three readable silhouettes over
    // matching the height of upright heroes. All scaling preserves aspect ratio.
-   const available=width-mid-10;
+   // Reserve clearance from the painted allied formation, including props.
+   const allyRight=Math.max(mid,...factions[0].nodes.map(node=>{
+    const img=node.querySelector('img:not(.merrix-plant-overlay)');
+    const shape=silhouette(img);
+    const left=parseFloat(node.style.left)||0;
+    const w=parseFloat(node.style.width)||0;
+    const right=shape?Math.max(0,...shape.rows.map(row=>row?row[1]+1:0))/shape.w:1;
+    return left+w*right;
+   }));
+   const enemyStart=Math.min(width-20,Math.max(mid+7,allyRight+10));
+   const available=Math.max(1,width-enemyStart-3);
    const maxWidth=available*(storeMode&&count===1?.90:.46); // Lone merchants regain full frontline stature; environmental enemies retain stable three-rank sizing.
    // Apply a single scale factor to the formation. Individual width caps
    // destroyed the intended 100/68/50 rank progression for wide enemies.
@@ -2038,13 +2048,13 @@ function layoutPixelSpriteStage(){
     return wide?Math.max(natural,left.width*.83):natural;
    };
    const makePositions=()=>{
-    positions[count-1]=mid+7;
+    positions[count-1]=enemyStart;
     for(let i=count-2;i>=0;i--)positions[i]=positions[i+1]+spacing(figures[i+1],figures[i]);
    };
    makePositions();
    // Shrink the whole enemy formation if its full painted bounds would
    // extend beyond the right edge. Do not collapse the gaps to zero.
-   const used=Math.max(...figures.map((f,i)=>positions[i]+f.width))-(mid+7);
+   const used=Math.max(...figures.map((f,i)=>positions[i]+f.width))-enemyStart;
    if(used>available){
     const factor=Math.max(.15,available/used);
     figures.forEach(f=>{f.width*=factor;f.height*=factor;});
