@@ -111,6 +111,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
  uniform vec3 light;
  uniform float alphaCutoff;
  uniform float desaturate;
+ uniform vec4 combatTint;
  uniform float sculptShade;
  uniform bool normalPass;
  uniform bool enhancedFinish;
@@ -178,6 +179,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
   if(inspectionIntensity>0.)rgb=mix(rgb,vec3(1.),clamp(inspectionIntensity*.32*lamp*lamp,0.,.65));
   if(sculptShade>0.)rgb+=light*(.10*sculptShade*ndl*ndl*ndl);
   rgb=mix(rgb,vec3(dot(rgb,vec3(.2126,.7152,.0722))),desaturate);
+  rgb=mix(rgb,combatTint.rgb,combatTint.a*(1.-desaturate));
   pixel=vec4(rgb,1.);
  }`);
  gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
@@ -187,7 +189,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
   gl.deleteProgram(program);
   throw new Error(error);
  }
- const uniforms=Object.fromEntries(['albedo','camera','model','baseColor','light','alphaCutoff','desaturate','sculptShade','inspectionDirection','inspectionIntensity','normalPass','enhancedFinish','finishStrength','washTint','dryBrushTint','materialFinish','viewDirection']
+ const uniforms=Object.fromEntries(['albedo','camera','model','baseColor','light','alphaCutoff','desaturate','combatTint','sculptShade','inspectionDirection','inspectionIntensity','normalPass','enhancedFinish','finishStrength','washTint','dryBrushTint','materialFinish','viewDirection']
   .map(name=>[name,gl.getUniformLocation(program,name)]));
  const contourProgram=gl.createProgram();
  const cv=compile(gl.VERTEX_SHADER,`#version 300 es
@@ -397,10 +399,11 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
     const length=Math.hypot(x,y,z)||1;
     gl.uniform3f(uniforms.viewDirection,x/length,y/length,z/length);
    }
-   for(const {resource,transform,light,desaturate,doubleSided,forceOpaque,colors,paint,sculptShade,inspectionDirection,inspectionIntensity,finishes} of instances){
+   for(const {resource,transform,light,desaturate,doubleSided,forceOpaque,colors,paint,sculptShade,inspectionDirection,inspectionIntensity,finishes,combatTint} of instances){
     gl.uniformMatrix4fv(uniforms.model,false,transform);
     gl.uniform3fv(uniforms.light,light);
     gl.uniform1f(uniforms.desaturate,desaturate);
+    gl.uniform4fv(uniforms.combatTint,combatTint||[0,0,0,0]);
     gl.uniform3fv(uniforms.inspectionDirection,inspectionDirection||[0,0,1]);
     gl.uniform1f(uniforms.inspectionIntensity,inspectionIntensity||0);
     gl.uniform1f(uniforms.sculptShade,Math.max(0,Math.min(1,Number(sculptShade)||0)));
