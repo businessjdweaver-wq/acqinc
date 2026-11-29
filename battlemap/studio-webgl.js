@@ -744,7 +744,20 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
  const enhancedFinishes=enhancedMiniatureFinishesEnabled();
  const baseAssets=new Set();
  let bytes=0;
- for(const token of candidates){
+ // Start local model reads in a useful order. The canvas standee is already
+ // drawn as the immediate fallback; these reads upgrade it without holding
+ // up movement or the authoritative fog/collision frame. Put the controlled
+ // actor first, then actors nearest its projected position (or the viewport
+ // center when no actor is controlled), so the first async upgrade is local.
+ const focal=playerCameraCutawayToken()||
+  (playing&&tokens.includes(selected)&&selected?.type==='standee'?selected:null);
+ const focalPoint=focal?point(...basePoint(focal)):null;
+ const centerX=W/2,centerY=H/2;
+ const ordered=[...candidates].map((token,index)=>{
+  const projected=point(...basePoint(token));
+  return {token,index,priority:token===focal?-1:Math.hypot(projected[0]-(focalPoint?.[0]??centerX),projected[1]-(focalPoint?.[1]??centerY))};
+ }).sort((a,b)=>a.priority-b.priority||a.index-b.index);
+ for(const {token} of ordered){
   if(topDown||token.incognito||token.conditions?.some(c=>['dead','invisible'].includes(c))||
    !visiblePiece(token)||standeeObscured(token)||dimensionDoorHidden.has(token.roomId))continue;
   const settings=sceneMiniatureSettings(token);
