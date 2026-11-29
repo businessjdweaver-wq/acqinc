@@ -657,7 +657,7 @@ function drawStandeeMarks(source=faces,reset=true){
   const blood=standeeBloodLevel(p);
   const manual=(p.manualTarget||isPendingAreaTarget(original??p))&&!p.incognito&&!p.conditions?.includes('invisible');
   if(!manual&&!links.length&&!marks.length&&!squad&&!blood&&!p.torch)continue;
-  const [left,right]=f.projected,center=(left[0]+right[0])/2;
+  const [left,right]=f.projected,center=f.miniatureMarkX??(left[0]+right[0])/2;
   const scale=markerScale(f.baseWidth),y=(f.artTop??left[1])-10*scale;
   const icons=[...(manual?[{color:'#d83336',bullseye:true}]:[]),...links,...marks.map(id=>({id,icon:standeeConditions[id],color:conditionColors[id]})),...(squad?[{...squad,squad:true}]:[]),...(blood?[{icon:'♦'.repeat(blood),color:'#9e171b',blood:true}]:[]),...(p.torch?[{torch:true}]:[])];
   ctx.save();
