@@ -762,10 +762,10 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
    !visiblePiece(token)||standeeObscured(token)||dimensionDoorHidden.has(token.roomId))continue;
   const settings=sceneMiniatureSettings(token);
   if(!settings)continue;
-  const key=miniatureAssetKey(settings.id);
+  const key=miniatureAssetKey(settings.id,settings);
   if(!keys.has(key)&&keys.size>=6)continue;
   keys.add(key);
-  const asset=sceneMiniatureAsset(settings.id,key);
+  const asset=sceneMiniatureAsset(settings.id,key,settings,token);
   if(!asset)continue;
   if(!assets.has(asset)&&bytes+asset.byteCost>80*1024*1024)continue;
   let resource;
@@ -797,7 +797,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
    transform:studioMiniatureTransform(asset,point,height,heading+Math.PI/2,base.shape!=='off',settings.rotation)});
  }
  pass.retain(new Set([...assets,...baseAssets]));
- if(miniatureEditor?.id)keys.add(miniatureAssetKey(miniatureEditor.id));
+ if(miniatureEditor?.id)keys.add(miniatureAssetKey(miniatureEditor.id,miniatureEditor));
  collectStudioMiniatures(keys);
  if(performanceDraw){
   performanceDraw.webGLMiniatureInstances=rendered.size;
