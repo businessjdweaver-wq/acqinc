@@ -14457,11 +14457,13 @@ function initiativeFocusButton(name,center){
 }
 function updateInitiativePanel(){
  const entries=initiativeOrder();
- const takingTurns=initiativeEntries.has(activeInitiative);
+ const player=roomProfile?.gm===false;
  el('initiativeRound').textContent=entries.length?'· Round '+roomRound:'';
  const list=el('initiativeList');
  list.replaceChildren();
  for(const [key,{name,total}] of entries){
+  const linkedMembers=tokens.filter(t=>t.initiativeKey===key||t.roomId&&t.roomId===initiativeEntries.get(key)?.roomId);
+  if(player&&(!linkedMembers.length||linkedMembers.every(t=>standeeHidden(t)||standeeObscured(t))))continue;
   const item=document.createElement('li');
   const label=document.createElement('span'),score=document.createElement('strong');
   const members=tokens.filter(t=>t.initiativeKey===key&&!standeeHidden(t)).length;
@@ -14494,7 +14496,9 @@ function updateInitiativePanel(){
     publishInitiative();refresh();
    });
    edit.setAttribute('aria-label','Edit initiative for '+name);
-   item.append(label,edit,link);
+   const clear=catalogButton('×',()=>{remember(true);initiativeEntries.delete(key);if(activeInitiative===key)activeInitiative=null;if(linkingInitiative===key)linkingInitiative=null;if(!initiativeEntries.size)roomRound=1;publishInitiative();refresh()});
+   clear.title='Clear initiative';clear.setAttribute('aria-label','Clear initiative for '+name);
+   item.append(label,edit,link,clear);
    const linked=tokens.filter(t=>t.initiativeKey===key||t===token);
    for(const member of linked){
     const toggle=catalogButton(member.incognito?'Reveal':'Incognito',()=>{
@@ -14506,21 +14510,23 @@ function updateInitiativePanel(){
     if(linked.length>1)toggle.textContent+=' '+libraryName(member);
     item.append(toggle);
    }
-  }else item.append(label,score,link);
-  if(token){
+  }else item.append(label,score);
+  if(token&&(!player||!standeeHidden(token)&&!standeeObscured(token))){
    item.append(initiativeFocusButton(name,()=>roomProfile?.gm===false?focusStandee(token):focusInitiativeStandee(token,true)));
   }
   list.append(item);
  }
- if(!takingTurns)for(const token of tokens){
-  if(baseStandeeRole(token)!=='pc'||roomProfile?.gm===false&&token.incognito||initiativeKeyFor(token)!==undefined)continue;
+ for(const token of tokens){
+  if(token.type!=='standee'||baseStandeeRole(token)!=='pc'||player&&token.incognito||initiativeKeyFor(token)!==undefined)continue;
   const name=libraryName(token),item=document.createElement('li'),label=document.createElement('span');
   label.textContent=name;
-  item.append(label,initiativeFocusButton(name,()=>focusStandee(token,'Focus standee',true)));
+  const score=document.createElement('strong');score.textContent='—';
+  item.append(label,score,initiativeFocusButton(name,()=>focusStandee(token,'Focus standee',true)));
   list.append(item);
  }
  el('initiativeEmpty').hidden=list.childElementCount>0;
- el('initiativeClear').disabled=!entries.length;
+ el('initiativeClear').hidden=player;el('initiativeClear').disabled=!entries.length;
+ el('initiativeRollNpcs').hidden=player;el('initiativeRollNpcs').disabled=!tokens.some(t=>t.type==='standee'&&standeeRole(t)==='enemy'&&!t.conditions?.includes('dead')&&initiativeKeyFor(t)===undefined);
  for(const id of ['initiativePrevious','initiativeNext','initiativePreviousFocus','initiativeNextFocus'])el(id).disabled=!entries.length;
  el('initiativeHint').textContent=linkingInitiative!==null?'Click a standee to link '+initiativeEntries.get(linkingInitiative)?.name+'.':initiativeEntries.has(activeInitiative)?initiativeEntries.get(activeInitiative).name+' is up.':'';
 }
@@ -14529,7 +14535,8 @@ function showInitiative(open){
  el('initiativeToggle').setAttribute('aria-expanded',String(open));queueRecovery();
 }
 el('initiativeToggle').onclick=()=>{if(panelIsDetached('initiative'))detachedPanels.get('initiative').win.focus();else showInitiative(el('initiativePanel').hidden)};
-el('initiativeClear').onclick=()=>{if(roomProfile&&!roomProfile.gm)return;initiativeEntries.clear();activeInitiative=null;linkingInitiative=null;roomRound=1;publishInitiative();refresh()};
+el('initiativeRollNpcs').onclick=()=>{if(roomProfile?.gm===false)return;const pending=tokens.filter(t=>t.type==='standee'&&standeeRole(t)==='enemy'&&!t.conditions?.includes('dead')&&initiativeKeyFor(t)===undefined);if(!pending.length)return;remember(true);for(const token of pending){const modifier=Number.isSafeInteger(token.initiativeModifier)?token.initiativeModifier:0;const roll=chatRoll('1d20'+(modifier>=0?'+':'')+modifier);if(!roll)continue;const key=crypto.randomUUID();token.initiativeKey=key;initiativeEntries.set(key,{name:libraryName(token),total:roll.total,modifier,roomId:token.roomId});}publishInitiative();refresh()};
+el('initiativeClear').onclick=()=>{if(roomProfile&&!roomProfile.gm)return;remember(true);initiativeEntries.clear();activeInitiative=null;linkingInitiative=null;roomRound=1;publishInitiative();refresh()};
 el('initiativePrevious').onclick=()=>moveInitiative(-1);
 el('initiativeNext').onclick=()=>moveInitiative(1);
 el('initiativePreviousFocus').onclick=()=>moveInitiative(-1,true);
