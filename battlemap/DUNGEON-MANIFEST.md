@@ -14,6 +14,8 @@ Entry points have `id`, `name`, and finite Battlemap world coordinates `x`, `y`,
 
 In Battlemap Studio, sign in as a GM and open **Scenes → Dungeon manifest**. Open a JSON file or paste a definition, validate the map references against the current scene catalog, and export the edited file. The route list shows direction and access flags. Choose **Add bundled maps to Scenes** to save all bundled maps together as unpublished copies in a folder named after the dungeon. If that folder already exists, confirm before saving a separate numbered run. Existing scenes and references are left in place. Choose **Open starting map** after saving, or open a map later from Scenes. When viewing a newly imported map, reopen **Scenes** to see its outgoing dungeon routes. Choose an unlocked route to open its destination as GM. The route panel shows destination entry coordinates and leaves the party on its current map. Maps imported before v1.678 can be reimported as fresh copies to include route information.
 
+Under **Scenes → Dungeon runs**, choose **Delete dungeon** and review the list of maps before confirming. Switch away from the run first, and remove its maps from the session queue or unpublish them if needed. Earlier imports with saved route links also appear here. Copies imported before route links were available can be deleted individually from Scenes.
+
 Run the offline structure check from the repository root.
 
 ```sh

@@ -83,12 +83,13 @@
    const {nextDungeonFolder}=window.BattlemapDungeonManifest;
    const chooseFolder=current=>nextDungeonFolder(baseFolder,[...sceneFolders,...current.map(scene=>scene.folder||'')]);
    const additions=new Map();
+   const dungeonRunId=crypto.randomUUID();
    for(const entry of manifest.maps){
     if(!Object.hasOwn(entry,'map'))continue;
     let context='Scene format';
     try{
      const map=parseBattlemapImport(entry.map,value=>{context=value});
-     additions.set(entry.id,{id:crypto.randomUUID(),name:entry.name.trim().slice(0,80),published:false,map});
+     additions.set(entry.id,{id:crypto.randomUUID(),name:entry.name.trim().slice(0,80),published:false,dungeonRunId,map});
     }catch(error){throw Error(entry.name+' — '+context+': '+error.message)}
    }
    if(!additions.size){
@@ -173,4 +174,74 @@ function renderDungeonRoutes(container){
   list.append(row);
  }
  container.append(list);
+}
+
+{
+ const dialog=el('deleteDungeonDialog');
+ const confirmDelete=el('confirmDeleteDungeon');
+ const cancel=el('cancelDeleteDungeon');
+ const status=el('deleteDungeonStatus');
+ let pending=null,deleting=false;
+
+ function dungeonDeleteBlocker(maps){
+  if(maps.some(scene=>scene.published||scene.id===roomState.activeSceneId||scene.id===currentSceneId))
+   return 'Open a different scene, deactivate live maps, and unpublish maps in this run before deleting.';
+  if(maps.some(scene=>nextSessionQueue.includes(scene.id)))
+   return 'Remove this run’s maps from Next session before deleting.';
+  return '';
+ }
+
+ function openDungeonDelete(run){
+  if(!roomProfile?.gm||deleting)return;
+  pending={...run,ticket:roomProfile.token};
+  el('deleteDungeonDescription').textContent='Permanently remove these '+run.maps.length+' maps from Scenes?';
+  el('deleteDungeonMaps').replaceChildren(...run.maps.map(scene=>combatText('li',scene.name)));
+  const blocker=dungeonDeleteBlocker(run.maps);
+  status.textContent=blocker;
+  confirmDelete.disabled=!!blocker;
+  dialog.showModal();
+ }
+
+ window.renderDungeonRuns=()=>{
+  const container=el('dungeonRuns');
+  container.replaceChildren();
+  container.hidden=true;
+  if(!roomProfile?.gm)return;
+  const runs=window.BattlemapDungeonManifest.listDungeonRuns(scenes);
+  if(!runs.length)return;
+  container.hidden=false;
+  container.append(combatText('h3','Dungeon runs'));
+  const list=document.createElement('ul');
+  for(const run of runs){
+   const row=combatText('li',run.label+' · '+run.maps.length+' maps ');
+   const button=catalogButton('Delete dungeon',()=>openDungeonDelete(run));
+   button.setAttribute('aria-label','Delete dungeon '+run.label);
+   row.append(button);list.append(row);
+  }
+  container.append(list);
+ };
+
+ dialog.addEventListener('cancel',event=>{if(deleting)event.preventDefault()});
+ dialog.addEventListener('close',()=>{pending=null});
+ confirmDelete.onclick=async()=>{
+  if(!pending||deleting||!roomProfile?.gm||roomProfile.token!==pending.ticket)return;
+  const request=pending;
+  deleting=confirmDelete.disabled=cancel.disabled=true;
+  try{
+   await changeScenes(current=>{
+    if(!roomProfile?.gm||roomProfile.token!==request.ticket)throw Error('The GM session changed.');
+    const run=window.BattlemapDungeonManifest.listDungeonRuns(current).find(item=>item.id===request.id);
+    const signature=maps=>JSON.stringify(maps.map(scene=>[scene.id,scene.name]).sort());
+    if(!run||signature(run.maps)!==signature(request.maps))
+     throw Error('The dungeon maps changed. Close this dialog and review the run again.');
+    const blocker=dungeonDeleteBlocker(run.maps);
+    if(blocker)throw Error(blocker);
+    const ids=new Set(run.maps.map(scene=>scene.id));
+    return current.filter(scene=>!ids.has(scene.id));
+   },{throwOnError:true});
+   dialog.close();
+   el('sceneStatus').textContent='Deleted '+request.label+' and its '+request.maps.length+' maps from Scenes.';
+  }catch(error){status.textContent=error.message}
+  finally{deleting=confirmDelete.disabled=cancel.disabled=false}
+ };
 }

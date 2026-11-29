@@ -1373,6 +1373,7 @@ async function toggleQueuedScene(id){
 function renderScenes(){
  el("openDungeonManifest").hidden=!roomProfile?.gm;
  renderDungeonRoutes(el("dungeonSceneRoutes"));
+ renderDungeonRuns();
  preloadQueuedScenes();
  const queue=el('nextSessionQueue');
  queue.hidden=!roomProfile?.gm;

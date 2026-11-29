@@ -109,6 +109,46 @@
     return candidate;
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = {validateManifest, routesFromMap, nextDungeonFolder};
-  else window.BattlemapDungeonManifest = {validateManifest, routesFromMap, nextDungeonFolder};
+  function listDungeonRuns(scenes) {
+    const imports = new Map();
+    const legacy = new Map();
+    for (const scene of scenes) {
+      if (scene.dungeonRunId) {
+        if (!imports.has(scene.dungeonRunId)) imports.set(scene.dungeonRunId, []);
+        imports.get(scene.dungeonRunId).push(scene);
+      } else if (Array.isArray(scene.dungeonRoutes)) {
+        legacy.set(scene.id, {scene, neighbors: new Set()});
+      }
+    }
+    for (const node of legacy.values()) {
+      for (const route of node.scene.dungeonRoutes) {
+        const target = legacy.get(route.sceneId);
+        if (!target || target.scene.folder !== node.scene.folder) continue;
+        node.neighbors.add(target.scene.id);
+        target.neighbors.add(node.scene.id);
+      }
+    }
+    const runs = [...imports].map(([id, maps]) => ({id: 'run:' + id, label: maps[0].folder || maps[0].name, maps}));
+    const visited = new Set();
+    const counts = new Map();
+    for (const [id, node] of legacy) {
+      if (visited.has(id)) continue;
+      const reachable = new Set([id]);
+      const maps = [];
+      for (const member of reachable) {
+        visited.add(member);
+        const entry = legacy.get(member);
+        maps.push(entry.scene);
+        for (const neighbor of entry.neighbors) reachable.add(neighbor);
+      }
+      const folder = node.scene.folder || node.scene.name;
+      const number = (counts.get(folder) || 0) + 1;
+      counts.set(folder, number);
+      runs.push({id: 'legacy:' + [...reachable].sort()[0], label: folder + ' · Earlier import ' + number, maps});
+    }
+    return runs;
+  }
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = {validateManifest, routesFromMap, nextDungeonFolder, listDungeonRuns};
+  else window.BattlemapDungeonManifest = {validateManifest, routesFromMap, nextDungeonFolder, listDungeonRuns};
 })();

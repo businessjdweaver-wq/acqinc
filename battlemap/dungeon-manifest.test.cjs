@@ -58,3 +58,18 @@ test('chooses a separate folder for repeat dungeon imports, including nested fol
   assert.equal(nextDungeonFolder('Elven Sanctum', ['Elven Sanctum/Archive', 'Elven Sanctum · Run 2']), 'Elven Sanctum · Run 3');
   assert.equal(nextDungeonFolder('x'.repeat(100), ['x'.repeat(100)]).length, 100);
 });
+
+test('groups tracked and older linked imports without adding referenced standalone maps', () => {
+  const {listDungeonRuns} = require('./studio-dungeon-manifest.js');
+  const scenes = [
+    {id: 'a', folder: 'Sanctum', dungeonRoutes: [{sceneId: 'b'}, {sceneId: 'standalone'}]},
+    {id: 'b', folder: 'Sanctum', dungeonRoutes: []},
+    {id: 'standalone', folder: 'Sanctum'},
+    {id: 'c', folder: 'Moved', dungeonRunId: 'second'},
+    {id: 'd', folder: 'Sanctum', dungeonRunId: 'second'},
+    {id: 'e', folder: 'Sanctum', dungeonRoutes: [{sceneId: 'c'}]},
+  ];
+  assert.deepEqual(listDungeonRuns(scenes).map(run => run.maps.map(scene => scene.id)), [
+    ['c', 'd'], ['a', 'b'], ['e'],
+  ]);
+});
