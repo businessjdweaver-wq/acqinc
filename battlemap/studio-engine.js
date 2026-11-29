@@ -1379,7 +1379,7 @@ function unlitTerrainTint(target,blockers){
 function activeStandeeLook(p){
  return artDraft?.token===p?artDraft.looks[artDraft.index]:p.looks?.[p.activeLook];
 }
-const standeeThicknessOptions=[4,15,30,50,75,100];
+const standeeThicknessOptions=[4,15,25,30,50,75,100];
 function standeeProfileWidth(frontness,p,look){
  const setting=look?.sideThickness;
  const thickness=standeeThicknessOptions.includes(setting)?setting/100:[.08,.1,.15,.3,.5][standeeSizeIndex(p)];
@@ -13909,7 +13909,7 @@ function readLook(){
   }else if(!front&&!back){
    el('artError').textContent='Link a hosted image for this alternate look.';return false;
   }
-  const backFill=el('standeeBackFill').value,sideThickness=Number(el('standeeSideThickness').value);
+  const backFill=el('standeeBackFill').value,sideThickness=roomProfile?.gm===false?Math.max(25,Math.min(75,Number(el('standeeSideThickness').value)||50)):Number(el('standeeSideThickness').value);
  artDraft.looks[artDraft.index]={name,front,back,sameImage:el('sameStandeeImage').checked,backFill,
   backColor:el('standeeBackColor').value,backEnd:el('standeeBackEnd').value,
   ...(sideThickness?{sideThickness}:{})};
@@ -13938,7 +13938,10 @@ function showLook(){
  el('standeeBackFill').value=backFill||'front';
  el('standeeBackColor').value=backColor||'#252d36';
  el('standeeBackEnd').value=backEnd||'#708496';
- el('standeeSideThickness').value=sideThickness??'';
+ const player=roomProfile?.gm===false;
+ const thicknessSelect=el('standeeSideThickness');
+ for(const option of thicknessSelect.options){const n=Number(option.value);option.hidden=option.disabled=player&&(n<25||n>75);}
+ thicknessSelect.value=player?String(sideThickness==null?50:sideThickness<25?25:sideThickness>75?75:sideThickness):sideThickness??'';
  updateStandeeBackFill();
  el('sameStandeeImage').checked=!!sameImage;
  updateSameStandeeImage();
