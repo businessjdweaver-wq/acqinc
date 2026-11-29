@@ -2711,7 +2711,7 @@ let hudToken=null;
 let hudDisplayPreferences={};
 try{hudDisplayPreferences=JSON.parse(localStorage.getItem('battlemap.hudDisplay')||'{}')||{}}catch{}
 function hudDisplayKey(token){return token.roomId||token.trackingId||libraryName(token)}
-function hudDisplays(token,key){return hudDisplayPreferences[hudDisplayKey(token)]?.[key]!==false}
+function hudDisplays(token,key){if(roomProfile?.gm===false)return false;return hudDisplayPreferences[hudDisplayKey(token)]?.[key]!==false}
 function saveHudDisplay(token,display){
  hudDisplayPreferences[hudDisplayKey(token)]=display;
  try{localStorage.setItem('battlemap.hudDisplay',JSON.stringify(hudDisplayPreferences))}catch{}
@@ -3258,7 +3258,7 @@ function openStandeeHud(token,torchOnly=token===hudToken&&hudTorchOnly){
  el('hudDarkvision').value=token.darkvision||60;
  el('hudVision').disabled=el('hudDarkvision').disabled=player&&!ownsRoomStandee(token);
  el('hudVision').onchange();
- for(const checkbox of el('standeeHudForm').querySelectorAll('[data-display]'))checkbox.checked=hudDisplays(token,hudFields[checkbox.dataset.display]);
+ for(const checkbox of el('standeeHudForm').querySelectorAll('[data-display]')){checkbox.closest('label').hidden=player;checkbox.disabled=player;checkbox.checked=hudDisplays(token,hudFields[checkbox.dataset.display]);}
  el('hudTorch').hidden=player&&!ownsRoomStandee(token);
  el('hudTorchColorRow').hidden=el('hudLightSettings').hidden=el('hudTorch').hidden;
  el('hudAuraControls').hidden=el('hudTorch').hidden;
@@ -3338,7 +3338,6 @@ el('standeeHudForm').onsubmit=async e=>{
   if(vision!==standeeVision(token)||vision==='dark'&&range!==token.darkvision)edits.vision={type:vision,range};
   try{
    if(Object.keys(edits).length)await customizeRoomObject(token,'stats',edits);
-   saveHudDisplay(token,display);
    if(hudToken===token)closeStandeeHud();
    draw();
    if(Object.keys(edits).length)await pollRoom();
