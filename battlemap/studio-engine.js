@@ -14005,7 +14005,7 @@ function rollStandeeInitiative(token,modifier){
  const roll=chatRoll('1d20'+(modifier>=0?'+':'')+modifier);
  if(!roll)return;
  if(player){
-  sendSharedChat(playerInitiativeCard(token,roll),'public',roll.total);
+  sendSharedChat(playerInitiativeCard(token,roll),'public',roll.total,token);
   showRolls(true);
   return;
  }
