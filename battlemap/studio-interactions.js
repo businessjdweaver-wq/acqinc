@@ -1736,7 +1736,8 @@ function placeArea(x,y){
   message('Move the pointer to set the size and direction, then click to confirm. Escape cancels.');draw();return;
  }
  if(conePointAim()&&coneAimPoint(x,y).every((v,i)=>v===areaOrigin[i])){message('Choose an end point different from the origin.');return}
- const placed=makeArea(x,y);
+ const placed={...makeArea(x,y),origin:[...areaOrigin]};
+ if(roomProfile?.gm===false)console.info('[Area elevation] confirmed',placed.shape,[...placed.origin]);
  addPlacedArea(placed);
  if(roomProfile?.gm!==false&&coneCaster&&tokens.includes(coneCaster)&&['cone','cone3d'].includes(placed.shape)){
   placed.anchorId=coneCaster.trackingId??=crypto.randomUUID();
@@ -1761,8 +1762,11 @@ async function changePlayerArea(action,area){
  if(playerAreaBusy||roomState.paused)return false;
  playerAreaBusy=true;
  try{
-  await customizeRoomObject(area,action,action==='area_delete'?null:area);
+  const payload=action==='area_delete'?null:{...area,origin:[...area.origin]};
+  if(payload)console.info('[Area elevation] submitted',action,area.roomId,payload.origin);
+  await customizeRoomObject(area,action,payload);
   await pollRoom();
+  if(payload){const synced=areas.find(a=>a.roomId===area.roomId);console.info('[Area elevation] synchronized',area.roomId,synced?.origin);if(synced&&Math.abs(synced.origin[2]-payload.origin[2])>1e-6){console.warn('[Area elevation] mismatch',payload.origin,synced.origin);message('Template elevation mismatch: submitted '+Math.round(payload.origin[2]*5)+' ft, received '+Math.round(synced.origin[2]*5)+' ft.');}}
   return true;
  }catch(error){message(error.message);return false}
  finally{playerAreaBusy=false}
@@ -1787,7 +1791,7 @@ function isPendingAreaTarget(token){
 }
 function addPlacedArea(area){
  if(roomProfile?.gm===false){
-  const draft={...area,roomId:crypto.randomUUID()};
+  const draft={...area,origin:[...area.origin],roomId:crypto.randomUUID()};
   armAreaSpell(draft);
   changePlayerArea('area_create',draft).then(saved=>{
    if(pendingAreaSpell?.area!==draft)return;
