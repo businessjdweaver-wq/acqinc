@@ -8,6 +8,8 @@
 
  // Each entry is one mastery rank. The combat adapter supplies board legality,
  // mutations, targeting, and the Captain's fire-siphon animation.
+ const stationaryFireLimit=8;
+ const openingEnergy=Object.freeze([7,0,0,0,6,0,6]);
  const kits=Object.freeze({
   raider:Object.freeze([
    Object.freeze([
@@ -48,19 +50,19 @@
   captain:Object.freeze([
    Object.freeze([
     Object.freeze({name:'Scorched Earth',color:0,cost:7,effect:'ashen-scorched-earth',damage:8,perFire:2,cap:22}),
-    Object.freeze({name:'Fan the Flames',color:1,cost:10,effect:'ashen-fan-flames',count:1,maxFires:8}),
+    Object.freeze({name:'Fan the Flames',color:1,cost:10,effect:'ashen-fan-flames',count:1,maxFires:stationaryFireLimit}),
     Object.freeze({name:'Ashen Resolve',color:6,cost:7,effect:'ashen-resolve',heal:8,perFire:2,cap:22})]),
    Object.freeze([
     Object.freeze({name:'Scorched Earth',color:0,cost:7,effect:'ashen-scorched-earth',damage:10,perFire:2,cap:24}),
-    Object.freeze({name:'Fan the Flames',color:1,cost:10,effect:'ashen-fan-flames',count:2,maxFires:8}),
+    Object.freeze({name:'Fan the Flames',color:1,cost:10,effect:'ashen-fan-flames',count:2,maxFires:stationaryFireLimit}),
     Object.freeze({name:'Ashen Resolve',color:6,cost:7,effect:'ashen-resolve',heal:10,perFire:2,cap:24})]),
    Object.freeze([
     Object.freeze({name:'Scorched Earth',color:0,cost:7,effect:'ashen-scorched-earth',damage:12,perFire:2,cap:26}),
-    Object.freeze({name:'Fan the Flames',color:1,cost:10,effect:'ashen-fan-flames',count:2,maxFires:8}),
+    Object.freeze({name:'Fan the Flames',color:1,cost:10,effect:'ashen-fan-flames',count:2,maxFires:stationaryFireLimit}),
     Object.freeze({name:'Ashen Resolve',color:6,cost:7,effect:'ashen-resolve',heal:12,perFire:2,cap:26})]),
    Object.freeze([
     Object.freeze({name:'Scorched Earth',color:0,cost:7,effect:'ashen-scorched-earth',damage:14,perFire:2,cap:28}),
-    Object.freeze({name:'Fan the Flames',color:1,cost:10,effect:'ashen-fan-flames',count:3,maxFires:8}),
+    Object.freeze({name:'Fan the Flames',color:1,cost:10,effect:'ashen-fan-flames',count:3,maxFires:stationaryFireLimit}),
     Object.freeze({name:'Ashen Resolve',color:6,cost:7,effect:'ashen-resolve',heal:14,perFire:2,cap:28})])
   ])
  });
@@ -157,5 +159,5 @@
   return Object.freeze(handlers);
  }
  function actorTarget(actor){return actor||null;}
- return Object.freeze({kits,powersFor,createHandlers});
+ return Object.freeze({kits,powersFor,createHandlers,stationaryFireLimit,openingEnergy});
 });
