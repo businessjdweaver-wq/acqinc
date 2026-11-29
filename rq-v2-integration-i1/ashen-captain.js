@@ -14,19 +14,19 @@
    Object.freeze([
     Object.freeze({name:'Rising Embers',color:2,cost:5,effect:'ashen-rise'}),
     Object.freeze({name:'Sweeping Smoke',color:4,cost:6,effect:'ashen-sweep',shift:1}),
-    Object.freeze({name:'Ignite the Ruins',color:0,cost:6,effect:'ashen-ignite',count:1,damage:12})]),
+    Object.freeze({name:'Ignite the Ruins',color:1,cost:6,effect:'ashen-ignite',count:1,damage:12})]),
    Object.freeze([
     Object.freeze({name:'Rising Embers',color:2,cost:5,effect:'ashen-rise'}),
     Object.freeze({name:'Sweeping Smoke',color:4,cost:6,effect:'ashen-sweep',shift:1}),
-    Object.freeze({name:'Ignite the Ruins',color:0,cost:6,effect:'ashen-ignite',count:2,damage:16})]),
+    Object.freeze({name:'Ignite the Ruins',color:1,cost:6,effect:'ashen-ignite',count:2,damage:16})]),
    Object.freeze([
     Object.freeze({name:'Rising Embers',color:2,cost:5,effect:'ashen-rise'}),
     Object.freeze({name:'Sweeping Smoke',color:4,cost:6,effect:'ashen-sweep',shift:1}),
-    Object.freeze({name:'Ignite the Ruins',color:0,cost:6,effect:'ashen-ignite',count:2,damage:16})]),
+    Object.freeze({name:'Ignite the Ruins',color:1,cost:6,effect:'ashen-ignite',count:2,damage:16})]),
    Object.freeze([
     Object.freeze({name:'Rising Embers',color:2,cost:5,effect:'ashen-rise'}),
     Object.freeze({name:'Sweeping Smoke',color:4,cost:6,effect:'ashen-sweep',shift:2}),
-    Object.freeze({name:'Ignite the Ruins',color:0,cost:6,effect:'ashen-ignite',count:3,damage:24})])
+    Object.freeze({name:'Ignite the Ruins',color:1,cost:6,effect:'ashen-ignite',count:3,damage:24})])
   ]),
   reinforcement:Object.freeze([
    Object.freeze([
