@@ -1403,7 +1403,6 @@ function renderArchivedScenes(){
 }
 function renderScenes(){
  el("openDungeonManifest").hidden=!roomProfile?.gm;
- renderDungeonRoutes(el("dungeonSceneRoutes"));
  renderDungeonRuns();
  renderArchivedScenes();
  preloadQueuedScenes();

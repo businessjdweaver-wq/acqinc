@@ -149,33 +149,6 @@
  };
 }
 
-function renderDungeonRoutes(container){
- container.replaceChildren();
- container.hidden=true;
- if(!roomProfile?.gm)return;
- const scene=scenes.find(item=>item.id===currentSceneId);
- if(!Array.isArray(scene?.dungeonRoutes)||!scene.dungeonRoutes.length)return;
- container.hidden=false;
- const heading=document.createElement('h3');
- heading.textContent='Dungeon routes from '+scene.name;
- container.append(heading);
- const list=document.createElement('ul');
- for(const route of scene.dungeonRoutes){
-  const target=scenes.find(item=>item.id===route.sceneId);
-  const row=document.createElement('li');
-  const button=catalogButton(route.name+' → '+(target?.name??'Unavailable map'),()=>{
-   if(roomProfile?.gm&&target&&!target.archived&&!route.locked)void startRoomScene('open',target);
-  });
-  button.disabled=route.locked||!target||target.archived;
-  row.append(button);
-  const {name,x,y,z}=route.entry;
-  const availability=target?.archived?' · Archived':route.locked?' · Locked':route.gmOnly?' · GM only':'';
-  row.append(' '+name+' ('+x+', '+y+', '+z+')'+availability);
-  list.append(row);
- }
- container.append(list);
-}
-
 {
  const dialog=el('deleteDungeonDialog');
  const confirmDelete=el('confirmDeleteDungeon');
@@ -215,15 +188,26 @@ function renderDungeonRoutes(container){
    const details=document.createElement('details');
    const summary=combatText('summary',run.label+' · '+run.maps.length+' '+(run.maps.length===1?'map':'maps'));
    details.append(summary);
-   const maps=document.createElement('ul');
-   for(const scene of run.maps){
-    const row=document.createElement('li');
-    const label=scene.name+(scene.archived?' · Archived':scene.id===currentSceneId?' · Viewing':'');
-    row.append(combatText('span',label));
-    if(!scene.archived)row.append(catalogButton('Open',()=>startRoomScene('open',scene)));
-    maps.append(row);
+   const paths=document.createElement('ul');
+   const displayed=new Set();
+   const catalog=new Map(scenes.map(scene=>[scene.id,scene]));
+   for(const source of run.maps){
+    for(const route of source.dungeonRoutes??[]){
+     const directions=[source.id,route.sceneId];
+     const reverse=catalog.get(route.sceneId)?.dungeonRoutes?.some(link=>link.id===route.id&&link.sceneId===source.id);
+     if(reverse)directions.sort();
+     const key=JSON.stringify([route.id,...directions]);
+     if(displayed.has(key))continue;
+     displayed.add(key);
+     const target=catalog.get(route.sceneId);
+     const flags=[route.locked?'Locked':'',route.gmOnly?'GM only':'',target?.archived?'Archived destination':''].filter(Boolean);
+     const description=source.name+(reverse?' ↔ ':' → ')+(target?.name??'Unavailable map');
+     const row=combatText('li',route.name+' · '+description+(flags.length?' · '+flags.join(', '):''));
+     paths.append(row);
+    }
    }
-   details.append(maps,catalogButton('Delete dungeon',()=>openDungeonDelete(run)));
+   details.append(paths.children.length?paths:combatText('p','No saved paths for this run.'));
+   details.append(catalogButton('Delete dungeon',()=>openDungeonDelete(run)));
    container.append(details);
   }
  };
