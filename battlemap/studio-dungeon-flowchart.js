@@ -1,7 +1,10 @@
 "use strict";
 
+let dungeonFlowchartWindow=null;
+
 function showDungeonFlowchart(run){
  if(!roomProfile?.gm)return;
+ if(dungeonFlowchartWindow&&!dungeonFlowchartWindow.closed){dungeonFlowchartWindow.focus();return;}
  const dialog=el('dungeonFlowchartDialog'),graph=el('dungeonFlowchartGraph');
  const canvas=el('dungeonFlowchartEdges'),paths=el('dungeonFlowchartPaths'),status=el('dungeonFlowchartStatus');
  const ticket=roomProfile.token;
@@ -49,7 +52,7 @@ function showDungeonFlowchart(run){
   status.textContent='';
   try{
    if(operation==='activate'&&!scene.published){
-    if(!confirm('Publish '+scene.name+' and make it the live scene for players?'))return;
+    if(!dialog.ownerDocument.defaultView.confirm('Publish '+scene.name+' and make it the live scene for players?'))return;
     await changeScenes(current=>{
      const latest=current.find(item=>item.id===id);
      if(!latest||latest.archived||roomProfile?.token!==ticket)throw Error('This scene is no longer available.');
@@ -69,7 +72,19 @@ function showDungeonFlowchart(run){
     el('mode').checked=false;
     el('mode').onchange();
    }
-   dialog.close();
+   if(dungeonFlowchartWindow&&!dungeonFlowchartWindow.closed){
+    for(const [sceneId,card] of cards){
+     const record=scenes.find(item=>item.id===sceneId);
+     if(!record)continue;
+     const live=roomState.activeSceneId===sceneId;
+     card.querySelector('small').textContent=record.archived?'Archived':live?'Live':record.published?'Published':'Unpublished';
+     const button=card.querySelector('[data-activate]');
+     button.disabled=!!record.archived||live;
+     button.textContent=record.published?'Activate for players':'Publish & activate';
+    }
+    status.textContent=operation==='activate'?scene.name+' is live.':'Opened '+scene.name+' in Battlemap Studio.';
+    if(operation==='open')window.focus();
+   }else dialog.close();
   }catch(error){status.textContent=error.message}
   finally{busy=graph.inert=false}
  }
@@ -91,6 +106,11 @@ function showDungeonFlowchart(run){
    edit.disabled=!!scene.archived;
    activate.disabled=!!scene.archived||active;
    card.append(edit,activate);
+   const standees=scene.id===currentSceneId&&roomDraftAttached?tokens:scene.map?.tokens??[];
+   const ids=new Set(standees.map(token=>token.roomId));
+   const players=(roomState.profiles??[]).filter(profile=>profile.characters?.some(character=>ids.has(character.id)));
+   if(players.length)card.append(combatText('p','Assigned players: '+players.map(profile=>profile.name).join(', ')));
+
    cards.set(scene.id,card);
    row.append(card);
   }
@@ -107,11 +127,14 @@ function showDungeonFlowchart(run){
  dialog.showModal();
 
  function drawEdges(){
-  const bounds=graph.getBoundingClientRect(),scale=window.devicePixelRatio||1;
-  canvas.width=Math.ceil(bounds.width*scale);
-  canvas.height=Math.ceil(bounds.height*scale);
+  const bounds=graph.getBoundingClientRect(),scale=graph.ownerDocument.defaultView.devicePixelRatio||1;
+  const width=Math.ceil(bounds.width*scale),height=Math.ceil(bounds.height*scale);
+  if(!width||!height)return;
+  if(canvas.width!==width)canvas.width=width;
+  if(canvas.height!==height)canvas.height=height;
   const context=canvas.getContext('2d');
-  context.scale(scale,scale);
+  context.setTransform(scale,0,0,scale,0,0);
+  context.clearRect(0,0,bounds.width,bounds.height);
   context.lineWidth=2;
   function center(card){
    const rect=card.getBoundingClientRect();
@@ -143,7 +166,80 @@ function showDungeonFlowchart(run){
    if(reverse)arrow(x1,y1,angle+Math.PI);
   }
  }
- const observer=new ResizeObserver(drawEdges);
+ let observer=new ResizeObserver(drawEdges);
  observer.observe(graph);
- dialog.addEventListener('close',()=>observer.disconnect(),{once:true});
+ const pop=el('dungeonFlowchartPopout'),close=el('dungeonFlowchartClose'),playersButton=el('dungeonFlowchartPlayers');
+ const home=dialog.parentNode;
+ function closeChart(){
+  if(busy)return;
+  if(dungeonFlowchartWindow&&!dungeonFlowchartWindow.closed)dungeonFlowchartWindow.close();
+  else dialog.close();
+ }
+ close.onclick=closeChart;
+ playersButton.onclick=()=>{
+  if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
+  closeChart();
+  if(el('sceneDialog').open)el('sceneDialog').close();
+  window.focus();
+  if(playing){
+   el('mode').checked=false;
+   el('mode').onchange();
+  }
+  el('userAccounts').click();
+ };
+ pop.onclick=()=>{
+  if(busy)return;
+  if(dungeonFlowchartWindow&&!dungeonFlowchartWindow.closed){
+   const win=dungeonFlowchartWindow;
+   win.addEventListener('pagehide',()=>{
+    if(!dialog.isConnected||dialog.ownerDocument!==document)return;
+    dialog.showModal();
+    observer=new ResizeObserver(drawEdges);
+    observer.observe(graph);
+    window.focus();
+   },{once:true});
+   win.close();
+   return;
+  }
+  const win=window.open('','_blank','popup,width=800,height=780');
+  if(!win){status.textContent='Allow pop-ups for Battlemap Studio to detach the flowchart.';return}
+  dungeonFlowchartWindow=win;
+  const doc=win.document;
+  doc.title=run.label+' · Dungeon flowchart';
+  doc.documentElement.lang='en';
+  const viewport=doc.createElement('meta');
+  viewport.name='viewport';
+  viewport.content='width=device-width, initial-scale=1';
+  doc.head.append(viewport);
+  for(const source of document.querySelectorAll('link[rel~="stylesheet"]')){
+   const style=doc.createElement('link');
+   style.rel='stylesheet';
+   style.href=source.href;
+   doc.head.append(style);
+  }
+  doc.body.classList.add('dungeon-flowchart-popup');
+  dialog.close();
+  doc.body.append(dialog);
+  dialog.setAttribute('open','');
+  pop.textContent='Return to main window';
+  observer.disconnect();
+  observer=new win.ResizeObserver(drawEdges);
+  observer.observe(graph);
+  function restore(){
+   if(dungeonFlowchartWindow!==win)return;
+   dungeonFlowchartWindow=null;
+   observer.disconnect();
+   dialog.removeAttribute('open');
+   home.append(dialog);
+   pop.textContent='Pop out';
+   window.removeEventListener('pagehide',closePopup);
+  }
+  function closePopup(){win.close()}
+  win.addEventListener('pagehide',restore,{once:true});
+  window.addEventListener('pagehide',closePopup,{once:true});
+  win.focus();
+ };
+ dialog.onclose=()=>{
+  if(!dungeonFlowchartWindow&&!dialog.open)observer.disconnect();
+ };
 }
