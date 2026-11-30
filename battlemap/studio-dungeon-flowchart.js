@@ -53,7 +53,7 @@ function showDungeonFlowchart(run){
   button.disabled=!!scene.archived||live;
   button.textContent=scene.published?'Activate for players':'Publish & activate';
   const standees=scene.id===currentSceneId&&roomDraftAttached?tokens:scene.map?.tokens??[];
-  const ids=new Set(standees.map(token=>token.roomId));
+  const ids=new Set(standees.filter(token=>!token.dungeonInactive).map(token=>token.roomId));
   const players=(roomState.profiles??[]).filter(profile=>profile.characters?.some(character=>ids.has(character.id)));
   const roster=card.querySelector('[data-roster]');
   roster.textContent=players.length?'Assigned players: '+players.map(profile=>profile.name).join(', '):'';
@@ -88,6 +88,7 @@ function showDungeonFlowchart(run){
       (refreshed?'':' Reopen the flowchart to refresh the scene roster.');
     return;
    }
+   selection.hidden=true;
    const preview=await roomRpc('dungeon_activate',args);
    selection.replaceChildren();
    const group=document.createElement('fieldset');
