@@ -884,6 +884,21 @@ function saveWorkspaceItem(key,value,reportError=false){
  });
  workspaceQueue=save.catch(()=>false);return save;
 }
+async function refreshSceneCatalog(){
+ if(!roomProfile?.gm||savingScenes)return true;
+ const ticket=roomProfile.token,previous=scenes;
+ try{
+  const remote=await roomRpc('workspace',{ticket});
+  const item=remote?.[scenesKey];
+  if(roomProfile?.token!==ticket||scenes!==previous||savingScenes)return true;
+  if(!Array.isArray(item?.value)||!Number.isSafeInteger(item.version))return false;
+  if(item.version>=(workspaceVersions.get(scenesKey)??0)){
+   scenes=item.value;
+   workspaceVersions.set(scenesKey,item.version);
+  }
+  return true;
+ }catch{return false}
+}
 function queueWorkspacePreferences(){
  if(!roomProfile?.gm)return;
  clearTimeout(preferenceTimer);

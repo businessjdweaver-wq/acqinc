@@ -211,14 +211,21 @@ function renderDungeonRoutes(container){
   if(!runs.length)return;
   container.hidden=false;
   container.append(combatText('h3','Dungeon runs'));
-  const list=document.createElement('ul');
   for(const run of runs){
-   const row=combatText('li',run.label+' · '+run.maps.length+' maps ');
-   const button=catalogButton('Delete dungeon',()=>openDungeonDelete(run));
-   button.setAttribute('aria-label','Delete dungeon '+run.label);
-   row.append(button);list.append(row);
+   const details=document.createElement('details');
+   const summary=combatText('summary',run.label+' · '+run.maps.length+' '+(run.maps.length===1?'map':'maps'));
+   details.append(summary);
+   const maps=document.createElement('ul');
+   for(const scene of run.maps){
+    const row=document.createElement('li');
+    const label=scene.name+(scene.id===currentSceneId?' · Viewing':'');
+    row.append(combatText('span',label));
+    row.append(catalogButton('Open',()=>startRoomScene('open',scene)));
+    maps.append(row);
+   }
+   details.append(maps,catalogButton('Delete dungeon',()=>openDungeonDelete(run)));
+   container.append(details);
   }
-  container.append(list);
  };
 
  dialog.addEventListener('cancel',event=>{if(deleting)event.preventDefault()});

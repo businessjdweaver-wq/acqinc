@@ -1487,6 +1487,10 @@ el('sceneStatus').before(resizeSceneButton);
 el('scenes').onclick=async()=>{
  if(roomProfile&&!roomProfile.gm)return;
  await workspaceLoad;
+ const sceneStatus=el('sceneStatus');
+ const refreshError='Could not refresh the shared catalog. Showing the last loaded scenes.';
+ if(!await refreshSceneCatalog())sceneStatus.textContent=refreshError;
+ else if(sceneStatus.textContent===refreshError)sceneStatus.textContent='';
  void saveRecovery();
  el('sceneSource').onchange();
  renderScenes();if(!el('sceneDialog').open)el('sceneDialog').showModal();
