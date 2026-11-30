@@ -106,6 +106,8 @@
    const sceneIds=new Map(manifest.maps.map(entry=>[entry.id,additions.get(entry.id)?.id??entry.sceneId]));
    for(const [mapId,scene] of additions){
     scene.dungeonRoutes=window.BattlemapDungeonManifest.routesFromMap(manifest,mapId,sceneIds);
+    const map=manifest.maps.find(entry=>entry.id===mapId);
+    scene.dungeonArrival=map.entries.find(entry=>manifest.start.mapId===mapId&&manifest.start.entryId===entry.id)??map.entries[0];
    }
    await changeScenes(current=>{
     if(!roomProfile?.gm||roomProfile.token!==ticket)throw Error('The GM session changed.');

@@ -42,51 +42,103 @@ function showDungeonFlowchart(run){
   }
  }
  const cards=new Map();
+ const selection=el('dungeonTravelSelection');
+ selection.hidden=true;
  let busy=false;
- async function act(id,operation){
+
+ function updateCard(scene,card){
+  const live=roomState.activeSceneId===scene.id;
+  card.querySelector('small').textContent=scene.archived?'Archived':live?'Live':scene.published?'Published':'Unpublished';
+  const button=card.querySelector('[data-activate]');
+  button.disabled=!!scene.archived||live;
+  button.textContent=scene.published?'Activate for players':'Publish & activate';
+  const standees=scene.id===currentSceneId&&roomDraftAttached?tokens:scene.map?.tokens??[];
+  const ids=new Set(standees.map(token=>token.roomId));
+  const players=(roomState.profiles??[]).filter(profile=>profile.characters?.some(character=>ids.has(character.id)));
+  const roster=card.querySelector('[data-roster]');
+  roster.textContent=players.length?'Assigned players: '+players.map(profile=>profile.name).join(', '):'';
+  roster.hidden=!players.length;
+ }
+
+ async function travelRequest(id,confirmation){
   if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
-  let scene=scenes.find(item=>item.id===id);
+  const scene=scenes.find(item=>item.id===id);
   if(!scene||scene.archived)return;
-  busy=true;
-  graph.inert=true;
+  busy=graph.inert=selection.inert=true;
   status.textContent='';
   try{
-   if(operation==='activate'&&!scene.published){
-    if(!dialog.ownerDocument.defaultView.confirm('Publish '+scene.name+' and make it the live scene for players?'))return;
-    await changeScenes(current=>{
-     const latest=current.find(item=>item.id===id);
-     if(!latest||latest.archived||roomProfile?.token!==ticket)throw Error('This scene is no longer available.');
-     return current.map(item=>item===latest?{...item,published:true}:item);
-    },{throwOnError:true});
-    scene=scenes.find(item=>item.id===id);
-    if(!scene||roomProfile?.token!==ticket)return;
-    const updatedCard=cards.get(id);
-    updatedCard.querySelector('small').textContent='Published';
-    updatedCard.querySelector('[data-activate]').textContent='Activate for players';
-   }
-   if(!await startRoomScene(operation,scene)){
-    status.textContent=el('sceneStatus').textContent||'Could not switch scenes.';
-    return;
-   }
-   if(operation==='open'&&playing){
-    el('mode').checked=false;
-    el('mode').onchange();
-   }
-   if(dungeonFlowchartWindow&&!dungeonFlowchartWindow.closed){
+   await outboundRoom;
+   await privateCombatWrite;
+   await flushRoomPatch();
+   if(roomPatchBusy||roomPatchPending||savingScenes)throw Error('Wait for scene edits to finish syncing.');
+   const args={ticket,destination_id:id};
+   if(confirmation){
+    await roomRpc('dungeon_activate',{...args,...confirmation});
+    selection.hidden=true;
+    if(roomPollTask)await roomPollTask;
+    const refreshed=await refreshSceneCatalog();
+    viewRoomScene(id);
+    await pollRoom();
     for(const [sceneId,card] of cards){
      const record=scenes.find(item=>item.id===sceneId);
-     if(!record)continue;
-     const live=roomState.activeSceneId===sceneId;
-     card.querySelector('small').textContent=record.archived?'Archived':live?'Live':record.published?'Published':'Unpublished';
-     const button=card.querySelector('[data-activate]');
-     button.disabled=!!record.archived||live;
-     button.textContent=record.published?'Activate for players':'Publish & activate';
+     if(record)updateCard(record,card);
     }
-    status.textContent=operation==='activate'?scene.name+' is live.':'Opened '+scene.name+' in Battlemap Studio.';
-    if(operation==='open')window.focus();
+    const count=confirmation.selected_ids.length;
+    status.textContent=scene.name+' is live. '+count+' '+(count===1?'character moved.':'characters moved.')+
+      (refreshed?'':' Reopen the flowchart to refresh the scene roster.');
+    return;
+   }
+   const preview=await roomRpc('dungeon_activate',args);
+   selection.replaceChildren();
+   const group=document.createElement('fieldset');
+   group.append(combatText('legend','Move characters to '+scene.name));
+   if(!preview.characters.length)group.append(combatText('p','No transferable characters in the live scene.'));
+   const inputs=[];
+   for(const character of preview.characters){
+    const label=document.createElement('label'),input=document.createElement('input');
+    input.type='checkbox';
+    input.checked=true;
+    input.value=character.id;
+    label.append(input,character.name);
+    group.append(label);
+    inputs.push(input);
+   }
+   const submit=combatText('button',scene.published?'Activate and move selected':'Publish, activate and move selected');
+   submit.type='submit';
+   group.append(submit,catalogButton('Cancel',()=>{selection.hidden=true}));
+   selection.append(group);
+   selection.onsubmit=event=>{
+    event.preventDefault();
+    void travelRequest(id,{
+     selected_ids:inputs.filter(input=>input.checked).map(input=>input.value),
+     expected_source:preview.sourceId,expected_revision:preview.revision,publish_destination:!scene.published
+    });
+   };
+   selection.hidden=false;
+   selection.scrollIntoView({block:'nearest'});
+  }catch(error){
+   selection.hidden=true;
+   status.textContent=error.message;
+  }finally{busy=graph.inert=selection.inert=false}
+ }
+
+ async function edit(id){
+  if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
+  const scene=scenes.find(item=>item.id===id);
+  if(!scene||scene.archived)return;
+  busy=graph.inert=true;
+  selection.hidden=true;
+  try{
+   if(!await startRoomScene('open',scene)){
+    status.textContent=el('sceneStatus').textContent||'Could not open the scene.';
+    return;
+   }
+   if(playing){el('mode').checked=false;el('mode').onchange()}
+   if(dungeonFlowchartWindow&&!dungeonFlowchartWindow.closed){
+    status.textContent='Opened '+scene.name+' in Battlemap Studio.';
+    window.focus();
    }else dialog.close();
-  }catch(error){status.textContent=error.message}
-  finally{busy=graph.inert=false}
+  }finally{busy=graph.inert=false}
  }
  graph.replaceChildren(canvas);
  paths.replaceChildren();
@@ -96,21 +148,15 @@ function showDungeonFlowchart(run){
   for(const scene of layer){
    const card=document.createElement('div');
    card.className='dungeon-flowchart-card';
-   const active=scene.id===roomState.activeSceneId;
-   card.append(combatText('strong',scene.name));
-   const state=scene.archived?'Archived':active?'Live':scene.published?'Published':'Unpublished';
-   card.append(combatText('small',state));
-   const edit=catalogButton('Edit scene',()=>act(scene.id,'open'));
-   const activate=catalogButton(scene.published?'Activate for players':'Publish & activate',()=>act(scene.id,'activate'));
+   card.append(combatText('strong',scene.name),document.createElement('small'));
+   const editButton=catalogButton('Edit scene',()=>edit(scene.id));
+   const activate=catalogButton('Activate for players',()=>travelRequest(scene.id));
    activate.dataset.activate='';
-   edit.disabled=!!scene.archived;
-   activate.disabled=!!scene.archived||active;
-   card.append(edit,activate);
-   const standees=scene.id===currentSceneId&&roomDraftAttached?tokens:scene.map?.tokens??[];
-   const ids=new Set(standees.map(token=>token.roomId));
-   const players=(roomState.profiles??[]).filter(profile=>profile.characters?.some(character=>ids.has(character.id)));
-   if(players.length)card.append(combatText('p','Assigned players: '+players.map(profile=>profile.name).join(', ')));
-
+   editButton.disabled=!!scene.archived;
+   const roster=document.createElement('p');
+   roster.dataset.roster='';
+   card.append(editButton,activate,roster);
+   updateCard(scene,card);
    cards.set(scene.id,card);
    row.append(card);
   }

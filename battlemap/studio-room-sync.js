@@ -35,6 +35,7 @@ async function roomRpc(name,args,accessToken){
  if(!response.ok){
   console.error('Battlemap room request failed',name,response.status,data?.code);
   if(response.status===401)throw roomProblem('Session authentication failed.','authentication');
+  if(name==='dungeon_activate'&&data?.code==='P0001'&&typeof data.message==='string')throw roomProblem(data.message,'request');
   if(response.status===403||data?.code==='42501')throw roomProblem('This account does not have permission for that update.','authorization');
   if(data?.code==='57014'||data?.code==='55P03'||response.status===504)throw roomProblem('The database timed out while processing the update.','timeout',true);
   if(data?.code==='40001'||data?.code==='40P01'||response.status===409)throw roomProblem('The scene changed while processing the update.','conflict',true);
