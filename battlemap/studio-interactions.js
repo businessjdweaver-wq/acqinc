@@ -1370,10 +1370,42 @@ async function toggleQueuedScene(id){
  }catch(error){el('sceneStatus').textContent=error.message}
  finally{savingSessionQueue=false}
 }
+function canArchiveScene(scene){
+ return !scene.published&&scene.id!==roomState.activeSceneId&&scene.id!==currentSceneId&&!nextSessionQueue.includes(scene.id);
+}
+async function setSceneArchived(id,archived){
+ const ticket=roomProfile?.token;
+ if(!roomProfile?.gm||!ticket)return;
+ try{
+  let name;
+  await changeScenes(current=>{
+   if(!roomProfile?.gm||roomProfile.token!==ticket)throw Error('The GM session changed.');
+   const scene=current.find(item=>item.id===id);
+   if(!scene)throw Error('This scene is no longer in the catalog.');
+   if(archived&&!canArchiveScene(scene))throw Error('Switch away from the scene, unpublish it, and remove it from Next session before archiving.');
+   name=scene.name;
+   return current.map(item=>item===scene?{...item,archived}:item);
+  },{throwOnError:true});
+  el('sceneStatus').textContent=(archived?'Archived ':'Restored ')+name+'.';
+ }catch(error){el('sceneStatus').textContent=error.message}
+}
+function renderArchivedScenes(){
+ const details=el('archivedScenes'),list=el('archivedSceneList');
+ list.replaceChildren();
+ const archived=roomProfile?.gm?scenes.filter(scene=>scene.archived):[];
+ details.hidden=!archived.length;
+ el('archivedSceneCount').textContent='Archived scenes ('+archived.length+')';
+ for(const scene of archived){
+  const row=combatText('li',scene.folder?scene.folder+' / '+scene.name:scene.name);
+  row.append(catalogButton('Restore',()=>setSceneArchived(scene.id,false)));
+  list.append(row);
+ }
+}
 function renderScenes(){
  el("openDungeonManifest").hidden=!roomProfile?.gm;
  renderDungeonRoutes(el("dungeonSceneRoutes"));
  renderDungeonRuns();
+ renderArchivedScenes();
  preloadQueuedScenes();
  const queue=el('nextSessionQueue');
  queue.hidden=!roomProfile?.gm;
@@ -1383,14 +1415,14 @@ function renderScenes(){
   const list=document.createElement('ol');
   for(const id of nextSessionQueue){
    const scene=scenes.find(item=>item.id===id);
-   if(!scene)continue;
+   if(!scene||scene.archived)continue;
    const row=combatText('li',scene.name+' ');
    row.append(catalogButton('Open',()=>startRoomScene('open',scene)),catalogButton('Remove',()=>toggleQueuedScene(id)));
    list.append(row);
   }
   queue.append(list.children.length?list:combatText('p','Queue scenes from the list below.'));
  }
- catalogFolders(el('sceneList'),el('sceneFolders'),scenes,scene=>{
+ catalogFolders(el('sceneList'),el('sceneFolders'),scenes.filter(scene=>!scene.archived),scene=>{
   const row=document.createElement('div'),name=document.createElement('strong');
   const save=catalogButton('Save',async()=>{
    if(currentSceneId!==scene.id||savingScenes)return;
@@ -1414,6 +1446,10 @@ function renderScenes(){
   heading.append(name,status);
   actions.append(catalogButton('Open',()=>roomProfile?.gm?startRoomScene('open',scene):loadSavedScene(scene)));
   if(roomProfile?.gm){
+   const archive=catalogButton('Archive',()=>setSceneArchived(scene.id,true));
+   archive.disabled=!canArchiveScene(scene);
+   if(archive.disabled)archive.title='Switch away, unpublish, and remove from Next session before archiving.';
+   actions.append(archive);
    if(!nextSessionQueue.includes(scene.id))actions.append(catalogButton('Queue for next session',()=>toggleQueuedScene(scene.id)));
    if(!active)actions.append(catalogButton(scene.published?'Unpublish':'Publish',async()=>{
     if(savingScenes)return;

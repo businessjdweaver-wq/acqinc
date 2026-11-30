@@ -164,12 +164,12 @@ function renderDungeonRoutes(container){
   const target=scenes.find(item=>item.id===route.sceneId);
   const row=document.createElement('li');
   const button=catalogButton(route.name+' → '+(target?.name??'Unavailable map'),()=>{
-   if(roomProfile?.gm&&target&&!route.locked)void startRoomScene('open',target);
+   if(roomProfile?.gm&&target&&!target.archived&&!route.locked)void startRoomScene('open',target);
   });
-  button.disabled=route.locked||!target;
+  button.disabled=route.locked||!target||target.archived;
   row.append(button);
   const {name,x,y,z}=route.entry;
-  const availability=route.locked?' · Locked':route.gmOnly?' · GM only':'';
+  const availability=target?.archived?' · Archived':route.locked?' · Locked':route.gmOnly?' · GM only':'';
   row.append(' '+name+' ('+x+', '+y+', '+z+')'+availability);
   list.append(row);
  }
@@ -218,9 +218,9 @@ function renderDungeonRoutes(container){
    const maps=document.createElement('ul');
    for(const scene of run.maps){
     const row=document.createElement('li');
-    const label=scene.name+(scene.id===currentSceneId?' · Viewing':'');
+    const label=scene.name+(scene.archived?' · Archived':scene.id===currentSceneId?' · Viewing':'');
     row.append(combatText('span',label));
-    row.append(catalogButton('Open',()=>startRoomScene('open',scene)));
+    if(!scene.archived)row.append(catalogButton('Open',()=>startRoomScene('open',scene)));
     maps.append(row);
    }
    details.append(maps,catalogButton('Delete dungeon',()=>openDungeonDelete(run)));

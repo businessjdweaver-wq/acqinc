@@ -1099,6 +1099,10 @@ function viewRoomScene(sceneId){
 }
 async function startRoomScene(operation,scene){
  if(!roomProfile?.gm||startingRoomScene)return false;
+ if(scene?.archived||scenes.find(item=>item.id===scene?.id)?.archived){
+  message('Restore this scene from the archive before opening it.');
+  return false;
+ }
  if(!scene){el('sceneDialog').showModal();return false}
  startingRoomScene=true;
  try{
