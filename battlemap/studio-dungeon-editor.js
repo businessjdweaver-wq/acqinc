@@ -188,25 +188,7 @@
    const details=document.createElement('details');
    const summary=combatText('summary',run.label+' · '+run.maps.length+' '+(run.maps.length===1?'map':'maps'));
    details.append(summary);
-   const paths=document.createElement('ul');
-   const displayed=new Set();
-   const catalog=new Map(scenes.map(scene=>[scene.id,scene]));
-   for(const source of run.maps){
-    for(const route of source.dungeonRoutes??[]){
-     const directions=[source.id,route.sceneId];
-     const reverse=catalog.get(route.sceneId)?.dungeonRoutes?.some(link=>link.id===route.id&&link.sceneId===source.id);
-     if(reverse)directions.sort();
-     const key=JSON.stringify([route.id,...directions]);
-     if(displayed.has(key))continue;
-     displayed.add(key);
-     const target=catalog.get(route.sceneId);
-     const flags=[route.locked?'Locked':'',route.gmOnly?'GM only':'',target?.archived?'Archived destination':''].filter(Boolean);
-     const description=source.name+(reverse?' ↔ ':' → ')+(target?.name??'Unavailable map');
-     const row=combatText('li',route.name+' · '+description+(flags.length?' · '+flags.join(', '):''));
-     paths.append(row);
-    }
-   }
-   details.append(paths.children.length?paths:combatText('p','No saved paths for this run.'));
+   details.append(catalogButton('Open flowchart',()=>showDungeonFlowchart(run)));
    details.append(catalogButton('Delete dungeon',()=>openDungeonDelete(run)));
    container.append(details);
   }
