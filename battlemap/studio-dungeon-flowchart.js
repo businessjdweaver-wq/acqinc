@@ -93,7 +93,7 @@ function showDungeonFlowchart(run){
    selection.replaceChildren();
    const group=document.createElement('fieldset');
    group.append(combatText('legend','Move characters to '+scene.name));
-   if(!preview.characters.length)group.append(combatText('p','No transferable characters in the live scene.'));
+   if(!preview.characters.length)group.append(combatText('p','No characters will transfer. You can still activate this map.'));
    const inputs=[];
    for(const character of preview.characters){
     const label=document.createElement('label'),input=document.createElement('input');
@@ -104,11 +104,11 @@ function showDungeonFlowchart(run){
     group.append(label);
     inputs.push(input);
    }
-   const submit=combatText('button',scene.published?'Activate and move selected':'Publish, activate and move selected');
-   submit.type='submit';
+   const submit=combatText('button',preview.characters.length?(scene.published?'Activate and move selected':'Publish, activate and move selected'):(scene.published?'Activate map':'Publish & activate map'));
+   submit.type='button';
    group.append(submit,catalogButton('Cancel',()=>{selection.hidden=true}));
    selection.append(group);
-   selection.onsubmit=event=>{
+   submit.onclick=event=>{
     event.preventDefault();
     void travelRequest(id,{
      selected_ids:inputs.filter(input=>input.checked).map(input=>input.value),
