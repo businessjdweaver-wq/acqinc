@@ -879,6 +879,10 @@ function workspacePreferences(){return {...preferences,dmLaptopPlay,terrainLocke
 function saveWorkspaceItem(key,value,reportError=false){
  if(!roomProfile?.gm)return Promise.resolve(true);
  const ticket=roomProfile.token,data=structuredClone(value);
+ // Temporary payload reduction: retain model references, omit bulk triangle paint from saved scene catalogs.
+ if(key===scenesKey&&Array.isArray(data))for(const scene of data)for(const token of scene?.map?.tokens||[]){
+  if(token?.miniature&&typeof token.miniature==='object')delete token.miniature.paint;
+ }
  const save=workspaceQueue.then(async()=>{
   await workspaceLoad;
   if(roomProfile?.token!==ticket||!workspaceVersions.has(key))return false;
