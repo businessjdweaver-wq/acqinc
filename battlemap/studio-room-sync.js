@@ -250,7 +250,7 @@ function roomSnapshot(){
   const shared={...t,baseRole:baseStandeeRole(t),role:standeeRole(t),woundSeverity:standeeBloodLevel(t)};
   if(Object.hasOwn(t,'miniature')){
    shared.miniature=StudioMiniatureScene.serialize(t.miniature,t.miniature?.assetRef);
-   // Keep model references and base settings, but omit bulk triangle paint from live state.
+   // Shared paint is stored independently; retain paintRef, never inline triangle paint.
    if(shared.miniature)delete shared.miniature.paint;
   }
   delete shared.plannerMonster;delete shared.plannerCombat;delete shared.ddbMonsterSource;
@@ -879,7 +879,7 @@ function workspacePreferences(){return {...preferences,dmLaptopPlay,terrainLocke
 function saveWorkspaceItem(key,value,reportError=false){
  if(!roomProfile?.gm)return Promise.resolve(true);
  const ticket=roomProfile.token,data=structuredClone(value);
- // Temporary payload reduction: retain model references, omit bulk triangle paint from saved scene catalogs.
+ // Scene catalogs retain model and paint references, never inline triangle paint.
  if(key===scenesKey&&Array.isArray(data))for(const scene of data)for(const token of scene?.map?.tokens||[]){
   if(token?.miniature&&typeof token.miniature==='object')delete token.miniature.paint;
  }
