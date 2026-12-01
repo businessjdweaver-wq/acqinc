@@ -1208,9 +1208,13 @@ async function flushSceneAutosave(){
   const map=structuredClone({pieces,tokens,areas,view:savePanelView()});
   const old=JSON.stringify(scene.map),next=JSON.stringify(map);
   if(old===next)return true;
-  const updated=scenes.map(item=>item.id===id?{...item,map}:item);
-  const ok=await changeScenes(updated);
-  if(!ok){message('Scene autosave failed. Your changes remain in session recovery.');return false}
+  try{
+   await changeScenes(latest=>latest.map(item=>item.id===id?{...item,map}:item),{throwOnError:true});
+  }catch(error){
+   console.error('Scene catalog autosave failed',error);
+   message('Scene autosave failed: '+(error?.message||String(error))+'. Your changes remain in session recovery.');
+   return false;
+  }
   return true;
  }finally{
   sceneAutosaveBusy=false;
