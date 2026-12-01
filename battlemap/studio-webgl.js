@@ -799,7 +799,20 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   if(topDown||token.incognito||invisibleEnemyForPlayer(token)||token.conditions?.includes('dead')||
    !visiblePiece(token)||standeeObscured(token)||dimensionDoorHidden.has(token.roomId))continue;
   const settings=sceneMiniatureSettings(token);
-  if(!settings)continue;
+  if(!settings){
+   const look=activeStandeeLook(token);
+   if(!look?.base)continue;
+   const base=miniatureBaseSettings({base:look.base});
+   if(base.shape==='off')continue;
+   const position=basePoint(token);
+   const ambient=showLighting?ambientAt(position,blockers):{level:5};
+   const intensity=ambient?.level==null?.35:.35+.13*ambient.level;
+   const heading=defaultFacingHeading-(trackingFacing(token)??0)*Math.PI/180;
+   const baseAsset=studioMiniatureBaseAsset(base.shape,base.pattern,base.ringCount,base.ringWidth);
+   baseAssets.add(baseAsset);
+   instances.push({...studioMiniatureBaseInstance(pass,baseAsset,base,position,token.size,heading,[intensity,intensity,intensity],0),opacity:token.conditions?.includes('invisible')?.48:1});
+   continue;
+  }
   const key=miniatureAssetKey(settings.id,settings);
   if(!keys.has(key)&&keys.size>=6)continue;
   keys.add(key);
