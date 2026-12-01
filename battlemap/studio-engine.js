@@ -1570,6 +1570,7 @@ function paintFlatStandee(f){
 function paintStandee(f){
  const p=f.p,[a,b,c]=f.projected,x=(a[0]+b[0])/2,y=c[1],w=b[0]-a[0];
  const obscured=standeeObscured(p),targeted=!obscured&&standeeIsTargeted(p);
+ if(!f.nativeBase){
  const baseLook=activeStandeeLook(p);
  const customBase=!obscured&&baseLook?.base?miniatureBaseSettings({base:baseLook.base}):null;
  const custom=customBase&&customBase.shape!=='off';
@@ -1588,6 +1589,7 @@ function paintStandee(f){
   basePath();
  }else{basePath();ctx.fillStyle=obscured?'#080808':targeted?'#ad4540':p.color;ctx.fill();}
  ctx.strokeStyle=f.preview?((carry?validCarryDestination():valid(p))?'#c6eb87':'#ff8478'):playStandeeGroup.has(p)?'#d18f37':p===selected?'#fff2ba':'#19211a';ctx.lineWidth=2;ctx.stroke();ctx.lineWidth=1;
+ }
  const look=artDraft?.token===p?artDraft.looks[artDraft.index]:p.looks?.[p.activeLook];
  const defaults=defaultStandeeLook(p);
  const front=look?.front||p.src||defaults.front;
