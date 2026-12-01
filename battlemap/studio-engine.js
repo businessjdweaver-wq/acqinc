@@ -955,11 +955,12 @@ const standeeSizes=[
  {id:'small',name:'Small',footprint:1,scale:.73},
  {id:'medium',name:'Medium',footprint:1,scale:1},
  {id:'large',name:'Large',footprint:2,scale:1},
- {id:'huge',name:'Huge',footprint:3,scale:1}
+ {id:'huge',name:'Huge',footprint:3,scale:1},
+ ...Array.from({length:9},(_,i)=>({id:i===0?'gargantuan':'gargantuan-'+(i+4),name:'Gargantuan',footprint:i+4,scale:1}))
 ];
 function standeeSizeIndex(p){
  const i=standeeSizes.findIndex(size=>size.id===p.sizeCategory&&size.footprint===p.size);
- return i>=0?i:Math.max(2,Math.min(4,(p.size||1)+1));
+ return i>=0?i:Math.max(2,Math.min(standeeSizes.length-1,(Number.isInteger(p.size)?p.size:1)+1));
 }
 function standeeScale(p){return standeeSizes[standeeSizeIndex(p)].scale}
 function standeeGridPixelSize(){
@@ -1446,7 +1447,7 @@ function activeStandeeLook(p){
 const standeeThicknessOptions=[4,15,25,30,50,75,100];
 function standeeProfileWidth(frontness,p,look){
  const setting=look?.sideThickness;
- const thickness=standeeThicknessOptions.includes(setting)?setting/100:[.08,.1,.15,.3,.5][standeeSizeIndex(p)];
+ const thickness=standeeThicknessOptions.includes(setting)?setting/100:[.08,.1,.15,.3,.5][Math.min(4,standeeSizeIndex(p))];
  return Math.hypot(frontness,thickness*Math.sqrt(Math.max(0,1-frontness*frontness)));
 }
 const standeeBackSurfaces=new WeakMap();
@@ -13751,7 +13752,7 @@ function parseBattlemapImport(raw,setContext=()=>{}){
   if(!Array.isArray(data.tokens)||data.tokens.length>500)throw Error('Expected a tokens array with at most 500 entries.');
   for(const [i,t] of data.tokens.entries()){
    setContext('Standee #'+(i+1)+' ('+(t?.name??'unnamed')+' at '+[t?.x,t?.y,t?.z].join(', ')+')');
-   if(!t||t.type!=='standee'||typeof t.name!=='string'||typeof t.icon!=='string'||!/^#[a-f0-9]{6}$/i.test(t.color)||![1,2,3].includes(t.size)||![t.x*4,t.y*4,t.z*4].every(Number.isInteger)||t.src!==undefined&&(typeof t.src!=='string'||t.src.length>2000000||!/^data:image\/(webp|png);base64,[a-z0-9+/=]+$/i.test(t.src)))throw Error('Invalid standee type, name, icon, color, size, coordinates or embedded art.');
+   if(!t||t.type!=='standee'||typeof t.name!=='string'||typeof t.icon!=='string'||!/^#[a-f0-9]{6}$/i.test(t.color)||(!Number.isInteger(t.size)||t.size<1||t.size>12)||![t.x*4,t.y*4,t.z*4].every(Number.isInteger)||t.src!==undefined&&(typeof t.src!=='string'||t.src.length>2000000||!/^data:image\/(webp|png);base64,[a-z0-9+/=]+$/i.test(t.src)))throw Error('Invalid standee type, name, icon, color, size, coordinates or embedded art.');
    if(!valid(t,[...incoming,...importedTokens],null,incomingAreas,false,floorAdjusted))throw Error('Placement is out of bounds, unsupported or overlaps terrain or another standee.');
    if(t.initiativeKey!==undefined&&typeof t.initiativeKey!=='string')throw Error('Invalid initiativeKey.');
    if(t.facing!==undefined&&(!Number.isInteger(t.facing)||t.facing<0||t.facing>359))throw Error('Invalid facing (integer 0–359).');
