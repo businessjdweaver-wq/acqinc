@@ -615,12 +615,14 @@ async function saveMiniatureEditor(token){
    await requestSharedMiniature(context,ref,saved.file);
   }
   if(!sameMiniatureContext(context)||miniatureEditor!==draft)throw Error('The scene changed during miniature save.');
-  // Keep inline paint until remote hydration is verified.
+  // Upload paint before publishing its reference.
   if(Object.keys(settings.paint).length){
    settings.paintRef=await uploadSharedMiniaturePaint(context,settings.paint);
    if(!sameMiniatureContext(context)||miniatureEditor!==draft)throw Error('The scene changed during paint upload.');
   }
   const value=StudioMiniatureScene.serialize(settings,ref);
+  // Shared appearances carry paint by reference; local editor settings retain the dictionary.
+  delete value.paint;
   if(roomProfile?.gm===false){
    await roomRpc('miniature_appearance',{ticket:context.ticket,requested_scene:context.scene,object_id:context.object,value,expected_revision:roomRevision});
    await pollRoom();
