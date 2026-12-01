@@ -1157,7 +1157,7 @@ async function startRoom(){
  if(saved?.token)enterRoom(saved);else pollRoom();
  let lastCheck=0;
  setInterval(()=>{
-  const now=Date.now(),delay=roomProfile?5000:12000;
+  const now=Date.now(),delay=roomProfile?(realtimeReady&&!roomFailureCount?15000:5000):12000;
   if((!document.hidden||roomProfile?.gm)&&now-lastCheck>=delay){lastCheck=now;pollRoom()}
  },1000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkRoomIdle();keepGmSessionAlive();pollRoom()}});
