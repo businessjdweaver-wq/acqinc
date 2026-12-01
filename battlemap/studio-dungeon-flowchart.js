@@ -81,6 +81,11 @@ function showDungeonFlowchart(run){
     await roomRpc('dungeon_activate',{...args,...confirmation});
     selection.hidden=true;
     if(roomPollTask)await roomPollTask;
+    // Refresh the two records changed by this transaction before attaching the destination.
+    const affected=[...new Set([confirmation.expected_source,id].filter(Boolean))];
+    const records=await Promise.all(affected.map(requested_scene=>roomRpc('saved_scene',{ticket,operation:'load',requested_scene})));
+    const replacements=new Map(records.map(record=>[record.scene.id,record.scene]));
+    scenes=scenes.map(item=>replacements.get(item.id)??item);
     const refreshed=await refreshSceneCatalog();
     viewRoomScene(id);
     await pollRoom();
