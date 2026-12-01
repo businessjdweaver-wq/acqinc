@@ -3800,23 +3800,26 @@ function clearAshenFire(tile){
  tile.v=noMatchRefillColor(tile.r,tile.c)??tile.v;
  paint(tile);
 }
-function ashenCanRise(tile){
- return !!(tile?.ashenMobileFire&&!tile.locked&&(tile.r===0||ashenOrdinaryTile(tiles[(tile.r-1)*8+tile.c])||(()=>{const q=tiles[(tile.r-1)*8+tile.c];return q?.special==='attack'&&!q.locked&&!isAshenFire(q)&&!q.towerBrazier&&!q.groveRoot;})()));
+function ashenRiseDestination(tile){
+ if(!tile?.ashenMobileFire||tile.locked)return null;
+ let row=tile.r-1;
+ while(row>=0&&tiles[row*8+tile.c]?.ashenStationaryFire)row--;
+ if(row<0)return {exit:true};
+ const q=tiles[row*8+tile.c];
+ if(ashenOrdinaryTile(q)||(q?.special==='attack'&&!q.locked&&!isAshenFire(q)&&!q.towerBrazier&&!q.groveRoot))return {tile:q};
+ return null;
 }
+function ashenCanRise(tile){return !!ashenRiseDestination(tile);}
 async function moveAshenFire(tile){
- if(ended||!ashenCanRise(tile))return false;
- if(tile.r>0){
-  // Use the same upward board swap as Pip's rat, preserving the underlying tile.
-  const from=tile.r*8+tile.c,to=from-8,above=tiles[to];
-  [tile.r,above.r]=[above.r,tile.r];
-  tiles[from]=above;tiles[to]=tile;
-  place(tile);place(above);
-  scrambleAroundRat(tile);paint(above);paint(tile);
-  await wait(160);
+ if(ended)return false;
+ const destination=ashenRiseDestination(tile);if(!destination)return false;
+ if(destination.tile){
+  const above=destination.tile,from=tile.r*8+tile.c,to=above.r*8+above.c;
+  [tile.r,above.r]=[above.r,tile.r];tiles[from]=above;tiles[to]=tile;
+  place(tile);place(above);scrambleAroundRat(tile);paint(above);paint(tile);await wait(160);
  }
- if(tile.r===0&&!ended){
-  const damage=tile.ashenMobileFire;
-  clearAshenFire(tile);
+ if((destination.exit||tile.r===0)&&!ended){
+  const damage=tile.ashenMobileFire;clearAshenFire(tile);
   say('A mobile fire reaches the top for '+damage+' front-rank damage.');
   damageParty(damage,{singleTarget:true});
  }
