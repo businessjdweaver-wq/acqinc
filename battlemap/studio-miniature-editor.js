@@ -316,9 +316,29 @@ function normalizedSharedMiniature(settings){
  normalizedSharedMiniatures.set(settings,normalized);
  return normalized;
 }
+const sharedPaintLoads=new WeakMap();
+function hydrateSharedMiniaturePaint(settings,token){
+ if(!settings?.paintRef)return Promise.resolve(settings?.paint||{});
+ const context=sharedMiniatureContext(token);
+ if(!context)return Promise.reject(Error('Paint room context unavailable.'));
+ const existing=sharedPaintLoads.get(settings);
+ if(existing&&existing.context.ticket===context.ticket&&existing.context.scene===context.scene&&existing.context.signal===context.signal)return existing.promise;
+ const promise=queueMiniatureDownload(()=>readSharedMiniaturePaint(context,settings.paintRef)).then(paint=>{
+  if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
+  settings.paint=paint;
+  draw('Miniature paint loaded');
+  return paint;
+ }).catch(error=>{
+  sharedPaintLoads.delete(settings);
+  throw error;
+ });
+ sharedPaintLoads.set(settings,{context,promise});
+ return promise;
+}
 function sceneMiniatureSettings(token){
  if(Object.hasOwn(token,'miniature')){
   const settings=normalizedSharedMiniature(token.miniature);
+  if(settings?.enabled&&settings.paintRef&&!sharedPaintLoads.has(settings))void hydrateSharedMiniaturePaint(settings,token).catch(error=>console.warn('Miniature paint unavailable:',error.message));
   return settings?.enabled?settings:null;
  }
  const key=miniatureAssignmentKey(token);
@@ -455,6 +475,8 @@ async function openMiniatureEditor(token){
   if(miniatureEditor!==draft)return;
   const select=el('miniatureLibrary');
   select.replaceChildren(new Option('Choose a saved miniature',''),...library.map(({name,id})=>new Option(name,id)));
+  if(settings?.paintRef)await hydrateSharedMiniaturePaint(settings,token);
+  if(miniatureEditor!==draft)return;
   draft.initial=settings;
   draft.paint={...(settings?.paint||{})};draft.paintUndo=[];draft.paintRedo=[];
   setMiniatureFinishControls(settings?.finishes);
