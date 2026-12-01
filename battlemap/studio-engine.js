@@ -37,7 +37,34 @@ let tokens=[
  {type:'standee',name:'Adventurer',icon:'⚔',color:'#e0b36a',x:22,y:19,z:4,size:1},
  {type:'standee',name:'Goblin',icon:'◆',color:'#a4bf72',x:22,y:19,z:0,size:1}
 ];
-const history=[], redoHistory=[], artCache=new Map(), textures=new Map();
+const history=[], redoHistory=[], artCache=new Map(), textures=new Map(), naturalTextures=new Map();
+const naturalTerrainMaterials={
+ earth:'#766047',roots:'#594532',moss:'#536d48',rock:'#77776a',fungal:'#725477',masonry:'#62615c'
+};
+function naturalTerrainSettings(piece){
+ const value=piece?.terrainNatural;
+ if(!value||!Object.hasOwn(naturalTerrainMaterials,value.material))return null;
+ return {
+  material:value.material,
+  color:/^#[0-9a-f]{6}$/i.test(value.color||'')?value.color:naturalTerrainMaterials[value.material],
+  textureScale:Number.isFinite(value.textureScale)?Math.max(.5,Math.min(3,value.textureScale)):1,
+  variation:Number.isFinite(value.variation)?Math.max(0,Math.min(100,value.variation)):15
+ };
+}
+function naturalTerrainSideColor(piece,defaultColor,edge=0){
+ const settings=naturalTerrainSettings(piece);
+ if(!settings)return defaultColor;
+ let hash=2166136261;
+ for(const character of `${piece.x},${piece.y},${piece.z},${edge},${settings.variation}`){
+  hash=Math.imul(hash^character.charCodeAt(0),16777619);
+ }
+ const amount=settings.variation/100*.18,brightness=1-amount+(hash>>>0)/4294967295*amount*2;
+ const channels=settings.color.match(/[a-f\d]{2}/gi).map(channel=>Math.min(255,Math.round(parseInt(channel,16)*brightness)));
+ return '#'+channels.map(channel=>channel.toString(16).padStart(2,'0')).join('');
+}
+function naturalTerrainTop(face){
+ return !!face?.p?.terrainNatural&&face.z!==null&&(face.volumeTop||face.edge===4);
+}
 let playing=false, measuring=false, route=null, carry=null;
 let gmIgnoreLighting=true;
 let gmVisionArmed=false,gmVisionStandee=null,playCombatStandee=null,playCombatStats=null;
@@ -191,9 +218,9 @@ function resizedStandeePosition(token,position,occupied){
  }
  return null;
 }
-function preservesSupport(next){
- if(!selected||selected.type==='standee')return true;
- const terrain=pieces.filter(p=>p!==selected);
+function preservesSupport(next,previous=selected){
+ if(!previous||previous.type==='standee')return true;
+ const terrain=pieces.filter(p=>p!==previous);
  if(next)terrain.push(next);
  return tokens.every(t=>supported(t,terrain)||!supported(t,pieces))&&
   areas.every(a=>a.shape!=='difficult'||validDifficultTerrain(a,terrain)||!validDifficultTerrain(a,pieces));
@@ -396,12 +423,14 @@ function face(points,fill,p,z,preview){
  faces.push({projected,world:points,fill,p,z,preview,depth:projected.reduce((a,v)=>a+v[2],0)/projected.length});
 }
 function top(x,y,z,fill,p,preview){face([[x,y,z],[x+1,y,z],[x+1,y+1,z],[x,y+1,z]],fill,p,z,preview)}
-function texture(fill,material,isTop){
- const key=fill+material+isTop;
- if(textures.has(key))return textures.get(key);
+function texture(fill,material,isTop,natural=null){
+ const key=fill+material+isTop+(natural?JSON.stringify({kind:natural.material,textureScale:natural.textureScale}):'');
+ const cache=natural?naturalTextures:textures;
+ if(cache.has(key))return cache.get(key);
  const tile=document.createElement('canvas');tile.width=192;tile.height=192;
  const g=tile.getContext('2d'),n=192;
  let seed=67;
+ if(natural)for(const character of `${material},${fill},${natural.textureScale}`)seed=Math.imul(seed^character.charCodeAt(0),16777619)>>>0;
  function rand(){seed=(seed*16807)%2147483647;return seed/2147483647}
  function line(points,ink,width=1){
   g.beginPath();
@@ -411,7 +440,12 @@ function texture(fill,material,isTop){
  const water=material.startsWith('flow')||material==='fountain-pool';
  const wood=material==='bridge'||material==='crate';
  const grass=material==='terrace'&&isTop;
- g.fillStyle=water?'#c5cbc0':isTop?'#e7d8b7':'#c9b694';g.fillRect(0,0,n,n);
+ g.fillStyle=natural?fill:water?'#c5cbc0':isTop?'#e7d8b7':'#c9b694';g.fillRect(0,0,n,n);
+ if(natural){
+  const scale=natural.textureScale??1;
+  g.translate(n*(1-scale)/2,n*(1-scale)/2);g.scale(scale,scale);
+ }
+
  for(let i=0;i<(isTop?240:570);i++){
   g.fillStyle=i%3?'#493a2829':'#493a2859';
   g.fillRect(rand()*n,rand()*n,.6+rand()*2,.6+rand()*1.4);
@@ -437,6 +471,35 @@ function texture(fill,material,isTop){
     line([[x,j],[x+16,j+rand()*3],[x+39,j]],'#59432d73',.8);
    }
   }
+ }else if(natural?.material==='earth'){
+  for(let row=18;row<n;row+=31){
+   const offset=rand()*24;
+   line([[0,row+offset],[43,row+offset-3],[88,row+offset+2],[137,row+offset-2],[n,row+offset]],'#392c2285',1+rand()*1.4);
+   for(let i=0;i<12;i++){
+    const x=rand()*n,y=row+rand()*19,r=.5+rand()*1.7;
+    g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=i%2?'#d3b88b70':'#382c226e';g.fill();
+   }
+  }
+ }else if(natural?.material==='roots'){
+  for(let i=0;i<20;i++){
+   const x=rand()*n,width=1+rand()*5;
+   line([[x,0],[x+(rand()-.5)*30,n*.45],[x+(rand()-.5)*50,n]],'#34291fb0',width);
+  }
+ }else if(natural?.material==='moss'){
+  for(let i=0;i<340;i++){
+   const x=rand()*n,y=rand()*n,r=1+rand()*5;
+   g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=i%3?'#b5c18a70':'#293e2a80';g.fill();
+  }
+ }else if(natural?.material==='fungal'){
+  for(let i=0;i<32;i++){
+   const x=rand()*n,y=rand()*n;
+   line([[x,y],[x+(rand()-.5)*14,y+n*.3],[x+(rand()-.5)*28,y+n*.65],[x+(rand()-.5)*36,n]],'#d9bbd990',1+rand()*2);
+  }
+ }else if(natural?.material==='rock'){
+  for(let i=0;i<42;i++){
+   const x=rand()*n,y=rand()*n,w=5+rand()*25,h=3+rand()*15;
+   line([[x,y],[x+w*.35,y-h],[x+w,y-h*.4],[x+w*.65,y+h],[x,y]],'#ddd8c455',1+rand()*1.5);
+  }
  }else if(grass){
   for(let i=0;i<38;i++){
    const x=rand()*n,y=rand()*n,h=2+rand()*7;
@@ -457,7 +520,8 @@ function texture(fill,material,isTop){
    line([[x,y],[x+2,(y+end)/2],[x-2,end]],'#4e3e2c9e',1.4);
   }
  }
- textures.set(key,tile);return tile;
+ if(natural&&naturalTextures.size>=64)naturalTextures.delete(naturalTextures.keys().next().value);
+ cache.set(key,tile);return tile;
 }
 function mapImage(image,quad){
  if(!performanceDraw?.collectPaintBreakdown)return mapImageImpl(image,quad);
@@ -1998,7 +2062,9 @@ function drawShapedVolume(p,preview,fill,side){
   const projected=turnTerrainPoints(poly,p).map(v=>point(...v));
   const winding=projected.reduce((sum,[x,y],i)=>{const [u,v]=projected[(i+1)%poly.length];return sum+x*v-y*u},0);
   if(winding<=1e-5)return;
-  face(poly,color,p,z,preview);Object.assign(faces.at(-1),{edge,shaped:true});
+  const natural=edge===4?null:naturalTerrainSettings(p);
+  face(poly,natural?naturalTerrainSideColor(p,color,edge):color,p,z,preview);
+  Object.assign(faces.at(-1),{edge,shaped:true,...(natural?{naturalTerrain:natural}:{})});
  };
  if(p.form==='cylinder'&&(p.treeHoleRadius??0)>0){
   const outer=top,radius=Math.min(p.treeHoleRadius,Math.min(w,d)*.46),cx=p.x+w/2,cy=p.y+d/2;
@@ -2014,7 +2080,7 @@ function drawShapedVolume(p,preview,fill,side){
   const j=(i+1)%top.length;
   emit([bottom[i],bottom[j],top[j],top[i]],p.form==='cylinder'?shadeTreeColor(side,.78+.18*Math.cos((i+.5)*2*Math.PI/top.length)):side,p.form==='cylinder'?i%4:([2,1,3,0][(i+p.r)%4]));
  }
- if(p.form==='cylinder'&&p.platformRailings!==false){
+ if(p.form==='cylinder'&&p.platformRailings!==false&&!(p.terrainNatural&&p.terrainNatural.material)){
   const radiusX=w*.47,radiusY=d*.47,postColor=p.railingColor||'#62452e',railColor=p.railingColor||'#745339';
   const at=(i,z)=>{const a=i*2*Math.PI/24;return [p.x+w/2+Math.cos(a)*radiusX,p.y+d/2+Math.sin(a)*radiusY,z]};
   for(let i=0;i<24;i++){
@@ -2038,8 +2104,9 @@ function drawTerrainVolume(p,preview,fill,side){
  const cameraAngle=angle+(p.terrainYaw??0)*Math.PI/180,cos=Math.cos(cameraAngle),sin=Math.sin(cameraAngle);
  for(const [from,to,visibility,edge] of [[a,e,-sin,0],[b,c,sin,1],[a,b,-cos,2],[e,c,cos,3]]){
   if(visibility<=1e-6)continue;
-  face([[...from,z],[...to,z],[...to,top],[...from,top]],side,p,null,preview);
-  faces.at(-1).edge=edge;
+  const natural=naturalTerrainSettings(p),color=natural?naturalTerrainSideColor(p,side,edge):side;
+  face([[...from,z],[...to,z],[...to,top],[...from,top]],color,p,null,preview);
+  Object.assign(faces.at(-1),{edge,...(natural?{naturalTerrain:natural}:{})});
  }
 }
 function drawVolumeGrid(f,paths){
@@ -8525,6 +8592,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    continue;
   }
   const outline=(f.p&&(f.p===selected||group.has(f.p)))?'#9a511e':!f.p?(gridVisible()&&gridOpacity()>0?gridStrokeColor():null):f.z===null?'#4837255c':'#5847359c';
+  const naturalSide=f.naturalTerrain&&f.z===null;
   if(f.sceneryArt){
    if(lightOrbit||!showTerrainTextures){polygon(f.projected,f.fill||'#746853',null);shadeTerrain(f);continue}
    const art=getArt(f.sceneryArt);if(art.naturalWidth)mapImage(art,f.projected);
@@ -8563,10 +8631,16 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    shadeTerrain(f);
    continue;
   }
-  const themed=theme&&!f.preview&&!['stream','waterfall','fountain'].includes(f.p.type);
+  const themed=!naturalSide&&theme&&!f.preview&&!['stream','waterfall','fountain'].includes(f.p.type);
   const siding=themed&&theme.sidePattern==='barn'&&f.z===null&&barnWall(f.p);
-  const groundTop=f.z!==null&&f.p.groundSurface&&!f.preview;
+  const groundTop=f.z!==null&&f.p.groundSurface&&!f.preview,naturalVolumeTop=naturalTerrainTop(f)&&!f.preview;
   if(groundTop)polygon(f.projected,theme?.ground||'#e2d4b5',outline);
+  else if(naturalSide&&(quality===0||!showTerrainTextures))polygon(f.projected,f.fill,outline);
+  else if(naturalSide){
+   const surface=measurePaint('materialTexture',()=>texture(f.fill,'natural-'+f.naturalTerrain.material,false,f.naturalTerrain));
+   if(flatTerrainTextures)polygon(f.projected,averageTerrainColor(surface),null);else mapImage(surface,f.projected);
+   ctx.beginPath();f.projected.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.strokeStyle=outline;ctx.stroke();
+  }
   else if(themed)polygon(f.projected,f.z===null?(siding?theme.wall:theme.side):theme.top,outline);
   else if(f.cut&&!f.preview)polygon(f.projected,'hsl(38 33% '+(67+13*f.shade)+'%)',null);
   else if(f.preview||!f.p)polygon(f.projected,f.fill,outline);
@@ -8586,7 +8660,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   if(showTerrainTextures&&!f.preview)drawImportedTexture(f.p.surfaceTextures?.[f.edge??4],sceneStyle,f,flatTerrainTextures);
   if(showTerrainTextures&&!f.preview)paintTerrainPatterns(f.p.patterns?.[f.edge??4],f);
   const roomFloor=floorRooms.length&&paintRoomFloor(f,floorRooms,showTerrainTextures,flatTerrainTextures);
-  if(groundTop||roomFloor)paintFloorImageOnFace(floorImage,f);
+  if(groundTop||roomFloor||naturalVolumeTop)paintFloorImageOnFace(floorImage,f);
   if(tracedFloorRooms.length)paintRoomFloor(f,tracedFloorRooms,showTerrainTextures,flatTerrainTextures);
   if(topDown&&movementTerrainBlock(f.p)){
    const height=dimensions(f.p)[2];
@@ -10130,6 +10204,7 @@ function openTerrainContext(piece,x,y){
  if(piece.curvedStair&&piece.stairGroup&&!playing&&!terrainLocked)
   menu.append(catalogButton('Transform staircase footprint / height…',()=>{close();editCurvedStairFootprint(piece)}));
  if(piece.type==='column'||piece.type==='ropeBridge')menu.append(catalogButton('Edit component',()=>{close();openFormationEditor(piece)}));
+ if(canEditNaturalTerrain(piece))menu.append(catalogButton('Natural raised terrain…',()=>{close();openNaturalTerrainEditor(piece)}));
  if(piece.type==='volume'&&!playing&&!terrainLocked)menu.append(catalogButton('Set base elevation… ('+Number((piece.z*5).toFixed(2))+' ft)',()=>{
   close();
   const answer=prompt('Set the bottom elevation of this block in feet (0–'+Number(((maxHeight-dimensions(piece)[2])*5).toFixed(2))+').',String(Number((piece.z*5).toFixed(2))));
@@ -13646,6 +13721,10 @@ function parseBattlemapImport(raw,setContext=()=>{}){
   if(p?.type==='column'&&p.terrainShape?.componentKind==='ropeLadder'){const q=p.terrainShape;if(!Array.isArray(q.ladderBottom)||!Array.isArray(q.ladderTop)||q.ladderBottom.length!==3||q.ladderTop.length!==3||![...q.ladderBottom,...q.ladderTop].every(v=>Number.isFinite(v)&&Number.isInteger(v*4))||q.ladderBottom.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||q.ladderTop.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||5*Math.hypot(q.ladderTop[0]-q.ladderBottom[0],q.ladderTop[1]-q.ladderBottom[1],q.ladderTop[2]-q.ladderBottom[2])<1.25||5*Math.hypot(q.ladderTop[0]-q.ladderBottom[0],q.ladderTop[1]-q.ladderBottom[1],q.ladderTop[2]-q.ladderBottom[2])>200||q.rungSpacing!==undefined&&(q.rungSpacing<.25||q.rungSpacing>2)||q.ropeThickness!==undefined&&(q.ropeThickness<.01||q.ropeThickness>.1))throw Error('Invalid rope ladder: ladderBottom and ladderTop are quarter-unit XYZ arrays; height is at most 200 ft, rungSpacing .25–2 squares and ropeThickness .01–.1.');}
   if(p?.type==='ropeBridge'&&(!Array.isArray(p.start)||!Array.isArray(p.end)||p.start.length!==3||p.end.length!==3||![...p.start,...p.end].every(v=>Number.isFinite(v)&&Number.isInteger(v*4))||p.start.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||p.end.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||5*Math.hypot(p.end[0]-p.start[0],p.end[1]-p.start[1],p.end[2]-p.start[2])<5||5*Math.hypot(p.end[0]-p.start[0],p.end[1]-p.start[1],p.end[2]-p.start[2])>150||!Number.isFinite(p.width)||p.width<.4||p.width>3||!Number.isFinite(p.sag)||p.sag<0||p.sag>2||p.sag>Math.min(p.start[2],p.end[2])||!Number.isFinite(p.plankSpacing)||p.plankSpacing<.08||p.plankSpacing>.5||!Number.isFinite(p.plankThickness)||p.plankThickness<.02||p.plankThickness>.18||!Number.isFinite(p.ropeThickness)||p.ropeThickness<.01||p.ropeThickness>.1||p.railHeight!==undefined&&(!Number.isFinite(p.railHeight)||p.railHeight<.1||p.railHeight>1)||p.handrails!==undefined&&typeof p.handrails!=='boolean'||['timberColor','ropeColor'].some(k=>p[k]!==undefined&&!/^#[0-9a-f]{6}$/i.test(p[k]))))throw Error('Invalid rope bridge: endpoints use quarter-unit coordinates, length is 5–150 ft, width .4–3 squares, sag 0–2 squares, plank spacing .08–.5, plank thickness .02–.18, rope thickness .01–.1.');
   if(p?.type==='volume'&&p.extents!==undefined&&(!Array.isArray(p.extents)||p.extents.length!==3||p.extents.some(n=>(!p.curvedStair&&!Number.isInteger(n*4))||n<.001||n>100)))throw Error('extents '+JSON.stringify(p.extents)+' must contain three dimensions, each a multiple of 0.25 from 0.25 to 100.');
+  if(p?.terrainNatural!==undefined){
+   const natural=p.terrainNatural;
+   if(p.type!=='volume'||p.stairTread||!natural||typeof natural!=='object'||!Object.hasOwn(naturalTerrainMaterials,natural.material)||natural.color!==undefined&&natural.color!==null&&!/^#[0-9a-f]{6}$/i.test(natural.color)||natural.textureScale!==undefined&&(!Number.isFinite(natural.textureScale)||natural.textureScale<.5||natural.textureScale>3)||natural.variation!==undefined&&(!Number.isFinite(natural.variation)||natural.variation<0||natural.variation>100))throw Error('Invalid natural terrain material settings.');
+  }
   if(!p||!Object.prototype.hasOwnProperty.call(types,p.type))throw Error('Unknown terrain type.');
   if(!(p.type==='column'?(p.freePlacement===true?[p.x,p.y].every(Number.isFinite):[p.x,p.y].every(v=>Number.isFinite(v)&&Number.isInteger(v-.25)))&&Number.isInteger(p.floorAdjusted===true?p.z*4:p.z):p.type==='ropeBridge'?[p.x*4,p.y*4,p.z*4].every(Number.isInteger):(p.type==='volume'?[p.x*4,p.y*4,p.z*4]:[p.x,p.y,p.floorAdjusted===true?p.z*4:p.z]).every(p.curvedStair?Number.isFinite:Number.isInteger))||![p.x,p.y,p.z].every(Number.isFinite))throw Error('Invalid coordinates: volumes use quarter units, columns use integer + 0.25 for x/y and integer z, other terrain uses integers.');
   if(![0,1,2,3].includes(p.r))throw Error('Rotation r must be 0, 1, 2 or 3.');
@@ -13664,7 +13743,7 @@ function parseBattlemapImport(raw,setContext=()=>{}){
   if(p.platformRailings!==undefined&&(type!=='volume'||p.form!=='cylinder'||typeof p.platformRailings!=='boolean'))throw Error('platformRailings must be a boolean on a cylinder volume.');
   if(p.railingColor!==undefined&&(type!=='volume'||p.form!=='cylinder'||!/^#[0-9a-f]{6}$/i.test(p.railingColor)))throw Error('railingColor must be a hex color on a cylinder volume.');
   if(p.corners!==undefined&&(!Array.isArray(p.corners)||p.corners.length!==4||p.corners.some(pair=>!Array.isArray(pair)||pair.length!==2||pair.some(v=>!Number.isFinite(v)||v<0||v>1))))throw Error('Invalid corners.');
-  incoming.push({type,x,y,z,r,...(type==='ropeBridge'?{...(p.biological===true?{biological:true}:{}),start:p.start,end:p.end,width:p.width,sag:p.sag,plankSpacing:p.plankSpacing,plankThickness:p.plankThickness,ropeThickness:p.ropeThickness,handrails:p.handrails!==false,railHeight:p.railHeight??.38,timberColor:p.timberColor??'#a77b4c',ropeColor:p.ropeColor??'#513b2b'}:{}),...(Number.isFinite(p.terrainYaw)&&p.terrainYaw>=0&&p.terrainYaw<360?{terrainYaw:p.terrainYaw}:{}),...(p.floorAdjusted===true?{floorAdjusted:true}:{}),...(p.wallOverlap===true&&wallVolume(p)?{wallOverlap:true}:{}),...(type==='volume'&&p.openingCut===true?{openingCut:true}:{}),...(type==='volume'&&(p.groundSurface===true||p.floorAdjusted===true&&p.z>0)?{groundSurface:true}:{}),...(type==='volume'&&p.form==='cylinder'?{treeHoleRadius:p.treeHoleRadius??0,platformRailings:p.platformRailings!==false,...(p.railingColor?{railingColor:p.railingColor}:{})}:{}),stairTread:type==='volume'&&p.stairTread===true,curvedStair:p.curvedStair===true,stairGroup:typeof p.stairGroup==='string'?p.stairGroup:undefined,terrainShape:type==='column'&&p.terrainShape?cleanFormationSettings(p.terrainShape):undefined,form:p.form,vertices:p.form==='polygon'?p.vertices:undefined,corners:p.corners,extents:type==='volume'?p.extents:undefined,cut:cut&&{kind:cut.kind,depth:cut.depth},cuts,wash,opaquePaint,surfaceTextures,patterns:Array.isArray(p.patterns)?p.patterns.slice(0,5).map(value=>Array.isArray(value)?value.filter(layer=>layer&&typeof layer.kind==='string'&&Number.isFinite(layer.seed)).slice(0,12):typeof value==='string'?value:null):undefined,plainFaces:Array.isArray(p.plainFaces)?p.plainFaces.slice(0,5).map(Boolean):undefined,art:sceneryPiece(p)?p.art:undefined});
+  incoming.push({type,x,y,z,r,...(type==='ropeBridge'?{...(p.biological===true?{biological:true}:{}),start:p.start,end:p.end,width:p.width,sag:p.sag,plankSpacing:p.plankSpacing,plankThickness:p.plankThickness,ropeThickness:p.ropeThickness,handrails:p.handrails!==false,railHeight:p.railHeight??.38,timberColor:p.timberColor??'#a77b4c',ropeColor:p.ropeColor??'#513b2b'}:{}),...(Number.isFinite(p.terrainYaw)&&p.terrainYaw>=0&&p.terrainYaw<360?{terrainYaw:p.terrainYaw}:{}),...(p.floorAdjusted===true?{floorAdjusted:true}:{}),...(p.wallOverlap===true&&wallVolume(p)?{wallOverlap:true}:{}),...(type==='volume'&&p.openingCut===true?{openingCut:true}:{}),...(type==='volume'&&(p.groundSurface===true||p.floorAdjusted===true&&p.z>0)?{groundSurface:true}:{}),...(type==='volume'&&p.form==='cylinder'?{treeHoleRadius:p.treeHoleRadius??0,platformRailings:p.platformRailings!==false,...(p.railingColor?{railingColor:p.railingColor}:{})}:{}),...(p.terrainNatural?{terrainNatural:{material:p.terrainNatural.material,...(p.terrainNatural.color?{color:p.terrainNatural.color}:{}),textureScale:p.terrainNatural.textureScale??1,variation:p.terrainNatural.variation??15}}:{}),stairTread:type==='volume'&&p.stairTread===true,curvedStair:p.curvedStair===true,stairGroup:typeof p.stairGroup==='string'?p.stairGroup:undefined,terrainShape:type==='column'&&p.terrainShape?cleanFormationSettings(p.terrainShape):undefined,form:p.form,vertices:p.form==='polygon'?p.vertices:undefined,corners:p.corners,extents:type==='volume'?p.extents:undefined,cut:cut&&{kind:cut.kind,depth:cut.depth},cuts,wash,opaquePaint,surfaceTextures,patterns:Array.isArray(p.patterns)?p.patterns.slice(0,5).map(value=>Array.isArray(value)?value.filter(layer=>layer&&typeof layer.kind==='string'&&Number.isFinite(layer.seed)).slice(0,12):typeof value==='string'?value:null):undefined,plainFaces:Array.isArray(p.plainFaces)?p.plainFaces.slice(0,5).map(Boolean):undefined,art:sceneryPiece(p)?p.art:undefined});
  }
  setContext('Standees');
  const importedTokens=[];
