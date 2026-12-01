@@ -90,9 +90,10 @@
    'ashen-ignite':{
     select:actor=>mobile().length<8&&ordinary().some(tile=>tile.r>=6)?actorTarget(actor):null,
     apply:(_actor,p)=>{
-     const candidates=ordinary().filter(tile=>tile.r>=6).sort((a,b)=>b.r-a.r);
+     const candidates=ordinary().filter(tile=>tile.r>=6);
      let created=0;
-     for(const tile of pick(candidates,Math.min(p.count,8-mobile().length))){
+     const chosen=[];for(let row=7;row>=6&&chosen.length<Math.min(p.count,8-mobile().length);row--){const pool=candidates.filter(t=>t.r===row);while(pool.length&&chosen.length<Math.min(p.count,8-mobile().length)){chosen.push(pool.splice(ctx.random?ctx.random(pool.length):Math.floor(Math.random()*pool.length),1)[0]);}}
+     for(const tile of chosen){
       if(!ctx.ashenOrdinaryTile?.(tile))continue;
       if(ctx.placeAshenFire?.(tile,'mobile',p.damage))created++;
      }
