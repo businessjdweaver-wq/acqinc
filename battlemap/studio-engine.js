@@ -10306,7 +10306,7 @@ canvas.onpointerdown=e=>{
   }
  }
  dismissStatus();
- if(!phoneLayout.matches&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&!cameraFocusHeld&&[0,1,2].includes(e.button)){
+ if(e.pointerType!=='touch'&&!phoneLayout.matches&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&!cameraFocusHeld&&[0,1,2].includes(e.button)){
   const [x,y]=coords(e);
   downFace=hit(x,y,null,false,null,true);
   if(unoccupiedCameraSpace(x,y,downFace)){startTerrainCamera(e,x,y);return}
@@ -10429,7 +10429,7 @@ canvas.onpointerdown=e=>{
   }
  }
  if(roomProfile&&!roomProfile.gm&&(roomState.paused||f?.p?.type==='standee'&&!carry&&!ownsRoomStandee(f.p))){
-  if(phoneLayout.matches&&e.pointerType!=='mouse'){selected=f?.p??null;closeStandeeHud();refresh();return}
+  if(e.pointerType==='touch'||phoneLayout.matches&&e.pointerType!=='mouse'){selected=f?.p??null;closeStandeeHud();refresh();return}
   if(f?.p?.type==='standee'){startTerrainCamera(e,x,y,false);return}
   cameraViewportPivot=null;drag={x,y,angle,tilt,pivot:cameraOrbitPoint(x,y)};
   armBoardPing(drag,f);
@@ -10492,7 +10492,7 @@ canvas.onpointerdown=e=>{
    drawStandeeNames();return;
   }
   gmVisionStandee=null;
-  if(phoneLayout.matches){selected=f?.p??null;closeStandeeHud();refresh();return}
+  if(phoneLayout.matches||e.pointerType==='touch'){selected=f?.p??null;closeStandeeHud();refresh();return}
   if(selected?.type!=='standee')selected=null;closeStandeeHud();cameraViewportPivot=null;drag={x,y,angle,tilt,pivot:cameraOrbitPoint(x,y)};
   armBoardPing(drag,f);refresh();return;
  }
@@ -10521,7 +10521,7 @@ canvas.onpointerdown=e=>{
   const [dx,dy]=selected.type==='standee'?standeeGridOffset(selected,a,b):[Math.max(0,Math.min(w-1,Math.floor(a)-selected.x)),Math.max(0,Math.min(d-1,Math.floor(b)-selected.y))];
   drag={piece:selected,members:group.has(selected)&&group.size>1?[...group]:null,x,y,grabPlane,dx,dy};
   if(isFurniture(selected))drag.freeFurnitureGrab=[a-selected.x,b-selected.y];
- }else if(!phoneLayout.matches){
+ }else if(!phoneLayout.matches&&e.pointerType!=='touch'){
   cameraViewportPivot=null;
   drag={x,y,angle,tilt,pivot:cameraOrbitPoint(x,y)};
  }
@@ -10532,17 +10532,19 @@ let phonePress=null,phoneMenuClickUntil=0;
 const cameraMap=canvas.parentElement;
 const mapTouches=new Map();
 let mapGesture=null;
+let touchTapCandidate=null,lastStandeeTap=null,touchCombatDblSuppressUntil=0;
 function pinchSpan(){
  const [a,b]=mapTouches.values();
  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,distance:Math.hypot(a.x-b.x,a.y-b.y)};
 }
 cameraMap.addEventListener('pointerdown',e=>{
- if(!phoneLayout.matches||e.pointerType!=='touch'||e.target!==canvas)return;
+ if(e.pointerType!=='touch'||e.target!==canvas)return;
  const [x,y]=coords(e);
  const idle=!(carry||spellPlacement||visionTool||tool||tokenTool||brush||areaMode||measuring||repeatSource||cutter||facingTarget||journalPlacing);
  const face=hit(x,y,null,false,null,true);
  mapTouches.set(e.pointerId,{x,y,canPan:idle&&(!face?.p||playing&&face.p.type!=='standee'&&!face.fixtureFace)});
  if(mapTouches.size<2&&!mapGesture)return;
+ touchTapCandidate=null;lastStandeeTap=null;
  clearTimeout(phonePress?.timer);phonePress=null;
  clearTimeout(drag?.pingTimer);drag=null;
  mapGesture={type:'pinch',span:pinchSpan()};
@@ -10582,8 +10584,55 @@ for(const name of ['pointerup','pointercancel','lostpointercapture'])cameraMap.a
  e.preventDefault();e.stopImmediatePropagation();
 },true);
 
+// Recognize tablet/phone standee double taps without relying on Safari's synthetic dblclick.
+// Preserve the existing desktop dblclick handler and its player ownership rules.
 cameraMap.addEventListener('pointerdown',e=>{
- if(!phoneLayout.matches||e.pointerType==='mouse'||e.button!==0||
+ if(e.pointerType!=='touch'||e.target!==canvas||e.button!==0)return;
+ touchTapCandidate=null;
+ if(!playing||carry||mapGesture||measuring||areaMode||facingTarget||visionTool||
+    spellPlacement||pendingPolymorph||playerScenePaused())return;
+ const token=hit(...coords(e))?.p;
+ if(token?.type!=='standee')return;
+ touchTapCandidate={pointerId:e.pointerId,token,clientX:e.clientX,clientY:e.clientY,started:performance.now()};
+},true);
+cameraMap.addEventListener('pointermove',e=>{
+ const tap=touchTapCandidate;
+ if(tap?.pointerId!==e.pointerId)return;
+ if(Math.hypot(e.clientX-tap.clientX,e.clientY-tap.clientY)>12){
+  touchTapCandidate=null;lastStandeeTap=null;
+ }
+},true);
+cameraMap.addEventListener('pointercancel',e=>{
+ if(touchTapCandidate?.pointerId===e.pointerId){touchTapCandidate=null;lastStandeeTap=null}
+},true);
+cameraMap.addEventListener('pointerup',e=>{
+ const tap=touchTapCandidate;
+ if(e.pointerType!=='touch'||tap?.pointerId!==e.pointerId)return;
+ touchTapCandidate=null;
+ const now=performance.now();
+ if(mapGesture||phonePress?.opened||now-tap.started>500||
+    Math.hypot(e.clientX-tap.clientX,e.clientY-tap.clientY)>12){
+  lastStandeeTap=null;return;
+ }
+ const token=hit(...coords(e))?.p;
+ if(token!==tap.token){lastStandeeTap=null;return}
+ const prior=lastStandeeTap;
+ lastStandeeTap={token,clientX:e.clientX,clientY:e.clientY,at:now};
+ if(!prior||prior.token!==token||now-prior.at>400||
+    Math.hypot(e.clientX-prior.clientX,e.clientY-prior.clientY)>28)return;
+ lastStandeeTap=null;
+ clearTimeout(phonePress?.timer);phonePress=null;
+ clearTimeout(drag?.pingTimer);drag=null;
+ // Use the exact same combat opening / access checks as a desktop dblclick.
+ if(openCombatOnStandeeDoubleClick(e)){
+  touchCombatDblSuppressUntil=now+650;
+  phoneMenuClickUntil=now+650;
+  e.preventDefault();e.stopImmediatePropagation();
+ }
+},true);
+
+cameraMap.addEventListener('pointerdown',e=>{
+ if((!phoneLayout.matches&&e.pointerType!=='touch')||e.pointerType==='mouse'||e.button!==0||
   !(e.target===canvas||e.target.closest('[data-map-handle]')))return;
  if(e.target===canvas&&(carry||spellPlacement||visionTool||tool||tokenTool||brush||areaMode||measuring))return;
  if(phonePress){clearTimeout(phonePress.timer);phonePress=null;return}
@@ -10612,7 +10661,7 @@ cameraMap.addEventListener('click',e=>{
  }
 },true);
 cameraMap.addEventListener('contextmenu',e=>{
- if(phoneLayout.matches&&phonePress&&e.isTrusted){e.preventDefault();e.stopImmediatePropagation()}
+ if(phonePress&&e.isTrusted){e.preventDefault();e.stopImmediatePropagation()}
 },true);
 
 let isoLocked=phoneLayout.matches,cameraFocusHeld=false,cameraFocusUsed=false;
@@ -11019,20 +11068,25 @@ canvas.onpointercancel=()=>{
  if(drag?.pan&&!carry){finishCameraPan();return}
  drag=null;ghost=null;if(carry){route=carry.previousRoute;carry=null}refresh();
 };
-canvas.ondblclick=e=>{
- if(statusAt(e)||playerScenePaused())return;
- if(!playing||carry||measuring||areaMode||facingTarget||visionTool||spellPlacement||pendingPolymorph||e.shiftKey||e.ctrlKey||e.metaKey)return;
+function openCombatOnStandeeDoubleClick(e){
+ if(statusAt(e)||playerScenePaused())return false;
+ if(!playing||carry||measuring||areaMode||facingTarget||visionTool||spellPlacement||pendingPolymorph||e.shiftKey||e.ctrlKey||e.metaKey)return false;
  const standee=hit(...coords(e))?.p;
- if(standee?.type!=='standee')return;
+ if(standee?.type!=='standee')return false;
  const path=carry?.previousRoute||route;
- if(roomProfile?.gm!==false){openPlayCombat(standee);return}
- if(!ownsRoomStandee(standee))return;
+ if(roomProfile?.gm!==false){openPlayCombat(standee);return true}
+ if(!ownsRoomStandee(standee))return false;
  if(path?.standee===standee){
   carry=null;route=null;drag=null;ghost=null;
   message('Path cleared.');refresh();
-  return;
+  return true;
  }
  void openOwnedStandeeCombat(standee);
+ return true;
+}
+canvas.ondblclick=e=>{
+ if(e.isTrusted&&performance.now()<touchCombatDblSuppressUntil)return;
+ openCombatOnStandeeDoubleClick(e);
 };
 function change(delta){
  if(playing||!selected||terrainLocked&&selected.type!=='standee')return;
