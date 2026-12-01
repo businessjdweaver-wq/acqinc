@@ -3576,12 +3576,14 @@ async function plannerMonsters(sessionId){
   for(const node of blocks?.nodes||[]){
    if(node.type!=='encounter')continue;
    for(const monster of node.fields?.monsters||[]){
-    if(!monster.monster_id||!monster.snapshot)continue;
-    const key=JSON.stringify([node.id,monster.monster_id]);
+    const importedId=monster._encounterImportId;
+    const monsterId=importedId?'import:'+JSON.stringify([monster._encounterImportKey||'',importedId]):monster.monster_id;
+    if(!monsterId||!monster.snapshot)continue;
+    const key=JSON.stringify([node.id,monsterId]);
     if(seen.has(key))continue;
     seen.add(key);
-    result.push({link:{sessionId,nodeId:node.id,monsterId:monster.monster_id},
-     label:label+' · '+(node.title||'Encounter')+' · '+(monster.snapshot.name||'Monster'),row:monster.snapshot});
+    result.push({link:{sessionId,nodeId:node.id,monsterId},
+     label:label+' · '+(node.title||'Encounter')+' · '+(monster.nameOverride||monster.snapshot.name||'Monster'),row:monster.snapshot});
    }
   }
  }
