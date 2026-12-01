@@ -429,15 +429,7 @@ async function openMiniatureEditor(token){
   draft.initial=settings;
   draft.paint={...(settings?.paint||{})};draft.paintUndo=[];draft.paintRedo=[];
   setMiniatureFinishControls(settings?.finishes);
-  if(settings?.id){
-   draft.id=settings.id;
-   select.value=settings.id;
-   el('miniatureMode').value=settings.enabled?'3d':'2d';
-   el('miniatureScale').value=String(settings.scale*100);
- el('miniatureScaleMode').value=settings.scaleMode==='footprint'?'footprint':'height';
-   el('miniatureFacing').value=String(settings.facing);
-   ['X','Y','Z'].forEach((a,i)=>el('miniatureRotation'+a).value=String(settings.rotation?.[i]??0));
-   const base=miniatureBaseSettings(settings);
+   const base=miniatureBaseSettings(settings?.enabled?settings:{base:token.looks?.[token.activeLook??0]?.base??settings?.base});
    el('miniatureBaseShape').value=base.shape;
    el('miniatureBasePattern').value=base.pattern;
    el('miniatureBaseSize').value=String(base.size*100);
@@ -446,6 +438,15 @@ async function openMiniatureEditor(token){
     el('miniatureBaseRingCount').value=String(base.ringCount);
  el('miniatureBaseRingWidth').value=String(Math.round(base.ringWidth*100));
     base.ringColors.forEach((c,i)=>el('miniatureBaseRing'+i).value=c);
+
+  if(settings?.id){
+   draft.id=settings.id;
+   select.value=settings.id;
+   el('miniatureMode').value=settings.enabled?'3d':'2d';
+   el('miniatureScale').value=String(settings.scale*100);
+ el('miniatureScaleMode').value=settings.scaleMode==='footprint'?'footprint':'height';
+   el('miniatureFacing').value=String(settings.facing);
+   ['X','Y','Z'].forEach((a,i)=>el('miniatureRotation'+a).value=String(settings.rotation?.[i]??0));
    el('miniatureDoubleSided').checked=settings.doubleSided!==false;
    el('miniatureForceOpaque').checked=settings.forceOpaque!==false;
  el('miniatureSculptShade').value=String(Math.round((settings.sculptShade??.65)*100));el('miniatureEdgeWidth').value=String(settings.edgeWidth??0);el('miniatureEdgeSensitivity').value=String(Math.round((settings.edgeSensitivity??.65)*100));el('miniatureEdgeSmoothing').value=String(Math.round((settings.edgeSmoothing??.6)*100));el('miniatureEdgeStyle').value=settings.edgeStyle||'geometric';el('miniatureEdgeColor').value=settings.edgeColor||'#202020';
@@ -519,6 +520,10 @@ async function saveMiniatureEditor(token){
  if(draft?.token!==token)return;
  if(draft.saving)throw Error('The miniature is already being saved.');
  const enabled=el('miniatureMode').value==='3d';
+ if(!enabled&&artDraft?.token===token){
+  const look=artDraft.looks[artDraft.index];
+  look.base=miniatureBaseFromControls();
+ }
  if(!enabled&&!draft.initial)return;
  if(draft.busy)throw Error('Wait for the miniature to finish loading.');
  if(enabled&&(!draft.id||!draft.asset))throw Error('Choose a valid 3D miniature.');
