@@ -5043,3 +5043,97 @@ if(window.BattlemapMapComposerEditor){
   }
  }});
 }
+
+let naturalTerrainTarget=null;
+const naturalTerrainDialog=el('naturalTerrainDialog');
+const naturalTerrainFootprint=el('naturalTerrainFootprint');
+const naturalTerrainVertices=el('naturalTerrainVertices');
+const naturalTerrainError=el('naturalTerrainError');
+const naturalTerrainMaterial=el('naturalTerrainMaterial');
+const naturalTerrainCustomColor=el('naturalTerrainCustomColor');
+const naturalTerrainColor=el('naturalTerrainColor');
+const naturalTerrainScale=el('naturalTerrainScale');
+const naturalTerrainVariation=el('naturalTerrainVariation');
+
+function canEditNaturalTerrain(piece){
+ return piece?.type==='volume'&&!piece.stairTread&&!piece.groundSurface&&
+  pieces.includes(piece)&&!playing&&!terrainLocked&&roomProfile?.gm!==false;
+}
+function updateNaturalTerrainControls(){
+ const isPolygon=naturalTerrainFootprint.value==='polygon';
+ el('naturalTerrainPolygonFields').hidden=!isPolygon;
+ naturalTerrainVertices.disabled=!isPolygon;
+ naturalTerrainError.hidden=true;
+ const hasMaterial=Boolean(naturalTerrainMaterial.value);
+ naturalTerrainCustomColor.disabled=!hasMaterial;
+ naturalTerrainColor.disabled=!hasMaterial||!naturalTerrainCustomColor.checked;
+ naturalTerrainScale.disabled=!hasMaterial;
+ naturalTerrainVariation.disabled=!hasMaterial;
+}
+function openNaturalTerrainEditor(piece){
+ if(!canEditNaturalTerrain(piece)||naturalTerrainDialog.open)return;
+ naturalTerrainTarget=piece;
+ const settings=piece.terrainNatural;
+ naturalTerrainFootprint.value='';
+ naturalTerrainVertices.value=JSON.stringify(piece.vertices??[[.2,0],[.72,0],[1,.32],[.85,.87],[.38,1],[0,.7],[0,.25]]);
+ naturalTerrainMaterial.value=settings?.material??'';
+ naturalTerrainCustomColor.checked=Boolean(settings?.color);
+ naturalTerrainColor.value=settings?.color??'#786046';
+ naturalTerrainScale.value=settings?.textureScale??1;
+ naturalTerrainVariation.value=settings?.variation??15;
+ updateNaturalTerrainControls();
+ naturalTerrainDialog.showModal();
+}
+naturalTerrainFootprint.onchange=updateNaturalTerrainControls;
+naturalTerrainMaterial.onchange=updateNaturalTerrainControls;
+naturalTerrainCustomColor.onchange=updateNaturalTerrainControls;
+el('naturalTerrainCancel').onclick=()=>naturalTerrainDialog.close();
+naturalTerrainDialog.onclose=()=>{if(!naturalTerrainDialog.open)naturalTerrainTarget=null};
+el('naturalTerrainForm').onsubmit=event=>{
+ event.preventDefault();
+ const piece=naturalTerrainTarget;
+ if(!canEditNaturalTerrain(piece)){naturalTerrainDialog.close();return}
+ const material=naturalTerrainMaterial.value,footprint=naturalTerrainFootprint.value;
+ const next={...piece};
+ if(footprint){
+  let vertices;
+  if(footprint==='ellipse')vertices=Array.from({length:16},(_,index)=>{
+   const angle=index*Math.PI/8;
+   return [.5+.5*Math.cos(angle),.5+.5*Math.sin(angle)];
+  });
+  if(footprint==='polygon'){
+   try{vertices=JSON.parse(naturalTerrainVertices.value)}catch{vertices=null}
+   if(!validPolygon(vertices)){
+    naturalTerrainError.textContent='Enter 3–16 clockwise vertices that form a convex polygon.';
+    naturalTerrainError.hidden=false;
+    naturalTerrainVertices.focus();
+    return;
+   }
+  }
+  next.form=vertices?'polygon':undefined;
+  next.vertices=vertices;
+  delete next.corners;
+  delete next.treeHoleRadius;
+  delete next.platformRailings;
+  delete next.railingColor;
+  if(!valid(next,[...pieces,...tokens],piece)||!preservesSupport(next,piece)){
+   naturalTerrainError.textContent='This footprint overlaps other terrain or removes support.';
+   naturalTerrainError.hidden=false;
+   return;
+  }
+ }
+ if(material){
+  next.terrainNatural={
+   material,textureScale:naturalTerrainScale.valueAsNumber,variation:naturalTerrainVariation.valueAsNumber,
+   ...(naturalTerrainCustomColor.checked?{color:naturalTerrainColor.value}:{})
+  };
+ }else delete next.terrainNatural;
+ remember();
+ for(const key of ['corners','treeHoleRadius','platformRailings','railingColor','terrainNatural']){
+  if(!Object.hasOwn(next,key))delete piece[key];
+ }
+ Object.assign(piece,next);
+ naturalTerrainDialog.close();
+ refresh();
+ message('Natural raised terrain updated.');
+};

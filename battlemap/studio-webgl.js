@@ -485,6 +485,7 @@ function studioWebGLBaseColor(face,theme){
  if(!p)return theme?.ground||face.fill||'#e2d4b5';
  const paint=p.opaquePaint?.[face.edge??4]||p.wash?.[face.edge??4];
  if(paint)return paint;
+ if(face.naturalTerrain&&face.z===null)return face.fill;
  if(face.ropeBridge&&p.biological)return face.ropeNonOpaque?'#732437':'#a95767';
  if(face.doorFace||face.fixtureFace||face.pathWall||face.sceneryArt)return face.fill;
  if(face.flatColumn)return theme?.column||face.fill;
@@ -545,6 +546,15 @@ function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
    image=imported;
    const repeat=Number(style.textureRepeat);
    if(repeat>=.5&&repeat<=12)period=repeat;
+  }else if(face.naturalTerrain&&face.z===null){
+   const [start,end,,upper]=world;
+   const dx=end[0]-start[0],dy=end[1]-start[1],lengthSquared=dx*dx+dy*dy;
+   const height=(upper?.[2]??start[2])-start[2];
+   const image=texture(face.fill,'natural-'+face.naturalTerrain.material,false,face.naturalTerrain);
+   return {image,uv:([x,y,z])=>[
+    lengthSquared?((x-start[0])*dx+(y-start[1])*dy)/lengthSquared:0,
+    height?(z-start[2])/height:0
+   ]};
   }else{
    const themed=p?.plainFaces?.[edge]?null:basePattern;
    const pattern=theme?.formation==='boulder'&&p&&themed?[{kind:themed,seed:terrainThemeSeed(p)}]:themed;
@@ -569,7 +579,7 @@ function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
 function studioWebGLMapsFloorImage(face){
  if(face.perimeterOnly||overviewMasksFloor(face)||!face.world?.length)return false;
  if(!face.p)return !face.rememberedFog;
- return !!face.p.groundSurface&&face.z!==null&&
+ return (face.p.groundSurface||face.p.terrainNatural&&(face.volumeTop||face.edge===4))&&face.z!==null&&
   face.world.every(vertex=>Math.abs(vertex[2]-face.world[0][2])<1e-7);
 }
 function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
