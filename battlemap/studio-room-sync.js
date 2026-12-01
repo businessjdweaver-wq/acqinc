@@ -690,7 +690,7 @@ async function syncRoomOnce(){
    delete lobby.scene;
    roomState=lobby;
    const profiles=roomState.profiles||[];
-   roomOptions(el('roomProfile'),profiles.map(p=>p.name).filter(n=>!['gm1000','gm2000'].includes(n.toLowerCase())));
+   roomOptions(el('roomProfile'),profiles.map(p=>p?.name).filter(n=>typeof n==='string'&&n.trim()&&!['gm1000','gm2000'].includes(n.toLowerCase())));
    updateCharacterChoices();el('roomLobbyStatus').textContent=sessionStorage.getItem('battlemap.signOutNotice')||'';
    roomFailureCount=0;roomRetryAt=0;roomConnection('Connected');return true;
   }
