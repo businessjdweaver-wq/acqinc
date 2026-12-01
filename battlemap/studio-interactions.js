@@ -1209,7 +1209,33 @@ async function flushSceneAutosave(){
   const old=JSON.stringify(scene.map),next=JSON.stringify(map);
   if(old===next)return true;
   try{
-   await changeScenes(latest=>latest.map(item=>item.id===id?{...item,map}:item),{throwOnError:true});
+   while(savingScenes)await new Promise(resolve=>setTimeout(resolve,25));
+   savingScenes=true;
+   try{
+    await workspaceQueue;
+    const ticket=roomProfile?.token;
+    if(!ticket)throw Error('GM session unavailable.');
+    const remote=await roomRpc('saved_scene',{ticket,operation:'load',requested_scene:id});
+    const clean=value=>{
+     const copy=structuredClone(value);
+     for(const token of copy?.map?.tokens||[])if(token?.miniature)delete token.miniature.paint;
+     return copy;
+    };
+    if(roomProfile?.token!==ticket||currentSceneId!==id)throw Error('Scene changed during autosave.');
+    if(!remote.scene||!Number.isSafeInteger(remote.revision))throw Error('Saved scene unavailable.');
+    if(JSON.stringify(clean(remote.scene))!==JSON.stringify(clean(scene))){
+     // JSONB can reorder object keys; compare recursively with sorted keys.
+     const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+     if(JSON.stringify(canonical(clean(remote.scene)))!==JSON.stringify(canonical(clean(scene))))throw Error('Scene changed on another device. Reload before saving.');
+    }
+    const result=await roomRpc('saved_scene',{ticket,operation:'save',requested_scene:id,payload:clean({...scene,map}),expected_revision:remote.revision});
+    if(!Number.isSafeInteger(result.catalogVersion))throw Error('Scene save returned no catalog version.');
+    // Do not advance the catalog CAS over unrelated edits by another GM.
+    if(result.catalogVersion===workspaceVersions.get(scenesKey)+1)workspaceVersions.set(scenesKey,result.catalogVersion);
+    scenes=scenes.map(item=>item.id===id?{...item,map}:item);
+    if(el('sceneDialog').open)renderScenes();
+    await storeValue(scenesKey,scenes,{skipWorkspace:true});
+   }finally{savingScenes=false}
   }catch(error){
    console.error('Scene catalog autosave failed',error);
    message('Scene autosave failed: '+(error?.message||String(error))+'. Your changes remain in session recovery.');
