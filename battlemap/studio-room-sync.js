@@ -248,7 +248,11 @@ function roomSnapshot(){
  for(const list of [pieces,areas]){const seen=new Set();for(const item of list){if(!item.roomId||seen.has(item.roomId))item.roomId=crypto.randomUUID();seen.add(item.roomId)}}
  return structuredClone({pieces,areas:areas.filter(a=>a.shape!=='journal'&&!(a.shape==='light'&&a.secret)),tokens:tokens.map(t=>{
   const shared={...t,baseRole:baseStandeeRole(t),role:standeeRole(t),woundSeverity:standeeBloodLevel(t)};
-  if(Object.hasOwn(t,'miniature'))shared.miniature=StudioMiniatureScene.serialize(t.miniature,t.miniature?.assetRef);
+  if(Object.hasOwn(t,'miniature')){
+   shared.miniature=StudioMiniatureScene.serialize(t.miniature,t.miniature?.assetRef);
+   // Keep model references and base settings, but omit bulk triangle paint from live state.
+   if(shared.miniature)delete shared.miniature.paint;
+  }
   delete shared.plannerMonster;delete shared.plannerCombat;delete shared.ddbMonsterSource;
   return shared;
  })});
