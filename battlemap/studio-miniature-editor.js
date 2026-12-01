@@ -74,10 +74,10 @@ function sharedMiniatureContext(token){
 function sameMiniatureContext(context){
  return context&&!context.signal.aborted&&roomProfile?.token===context.ticket&&roomState.sceneId===context.scene;
 }
-async function requestSharedMiniature(context,ref,file,readBody){
+async function requestSharedMiniature(context,ref,file,readBody,kind='model'){
  if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
- const type=file&&miniatureFileTypes.get(file.name.split('.').pop().toLowerCase());
- if(file&&(!type||!file.size||file.size>miniatureFileLimit))throw Error('Choose a supported miniature no larger than 24 MiB.');
+ const type=file&&(kind==='paint'?'application/octet-stream':miniatureFileTypes.get(file.name.split('.').pop().toLowerCase()));
+ if(file&&(!type||!file.size||file.size>(kind==='paint'?8388608:miniatureFileLimit)))throw Error(kind==='paint'?'Paint exceeds 8 MiB.':'Choose a supported miniature no larger than 24 MiB.');
  const endpoint=new URL('/functions/v1/battlemap-miniature',roomApi);
  const request=new AbortController();
  const cancel=()=>request.abort();
@@ -86,7 +86,7 @@ async function requestSharedMiniature(context,ref,file,readBody){
  try{
   const response=await fetch(endpoint,{method:file?'PUT':'GET',headers:{
    apikey:roomKey,'x-room-ticket':context.ticket,'x-scene-id':context.scene,
-   'x-standee-id':context.object,'x-asset-ref':ref,...(file?{'Content-Type':type}:{})
+   'x-standee-id':context.object,'x-asset-ref':ref,'x-asset-kind':kind,...(file?{'Content-Type':type}:{})
   },body:file,signal:request.signal});
   if(!response.ok){
    const result=await response.json().catch(()=>null);
@@ -97,6 +97,14 @@ async function requestSharedMiniature(context,ref,file,readBody){
   clearTimeout(timer);
   context.signal.removeEventListener('abort',cancel);
  }
+}
+async function uploadSharedMiniaturePaint(context,paint){
+ const bytes=StudioMiniaturePaint.encode(paint);
+ if(bytes.length===4)return null;
+ const digest=await crypto.subtle.digest('SHA-256',bytes);
+ const ref=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+ await requestSharedMiniature(context,ref,new Blob([bytes],{type:'application/octet-stream'}),null,'paint');
+ return ref;
 }
 async function readSharedMiniature(context,ref){
  if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
