@@ -106,6 +106,27 @@ async function uploadSharedMiniaturePaint(context,paint){
  await requestSharedMiniature(context,ref,new Blob([bytes],{type:'application/octet-stream'}),null,'paint');
  return ref;
 }
+async function readSharedMiniaturePaint(context,ref){
+ if(!sameMiniatureContext(context)||!/^[a-f0-9]{64}$/.test(ref))throw Error('Invalid paint context or reference.');
+ const cacheKey=miniaturePrefix+miniatureAccount()+'/shared-paint/'+ref;
+ async function verify(blob){
+  if(!(blob instanceof Blob)||blob.size<4||blob.size>8388608)throw Error('Invalid paint asset size.');
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  if(Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')!==ref)throw Error('Paint checksum mismatch.');
+  return StudioMiniaturePaint.decode(bytes);
+ }
+ const cached=await savedValue(cacheKey,null);
+ if(cached?.file){try{const paint=await verify(cached.file);if(sameMiniatureContext(context))return paint;}catch{}}
+ const blob=await requestSharedMiniature(context,ref,null,async response=>{
+  if(response.headers.get('Content-Type')?.split(';')[0]!=='application/octet-stream')throw Error('Invalid paint format.');
+  return response.blob();
+ },'paint');
+ const paint=await verify(blob);
+ if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
+ void storeValue(cacheKey,{file:blob},{skipWorkspace:true});
+ return paint;
+}
 async function readSharedMiniature(context,ref){
  if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
  const cacheKey=miniaturePrefix+miniatureAccount()+'/shared-file/'+ref;
