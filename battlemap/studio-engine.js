@@ -1589,7 +1589,10 @@ function paintStandee(f){
   const aw=art.naturalWidth*fit*(w/f.baseWidth),ah=art.naturalHeight*fit;
   f.artTop=y-ah;
   const surface=useBackFill?standeeBackSurface(art,look):art;
+  ctx.save();
+  if(f.frontness<0&&(useBackFill||art===frontArt)){ctx.translate(2*x,0);ctx.scale(-1,1)}
   ctx.drawImage(obscured||targeted?tintedStandeeArt(surface,obscured):bloodTintedArt(surface,standeeBloodLevel(p)),x-aw/2,y-ah,aw,ah);
+  ctx.restore();
  }else{
   if(obscured){ctx.fillStyle='#080808';ctx.fillRect(a[0],a[1],w,y-a[1]);return}
   ctx.fillStyle=targeted?'#783c36':'#242d26';ctx.beginPath();ctx.rect(a[0],a[1],w,y-a[1]);ctx.fill();ctx.strokeStyle=p.color;ctx.stroke();
