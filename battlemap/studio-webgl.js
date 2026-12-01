@@ -726,7 +726,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  const {allowed,focalOverlay}=studioWebGLStandeeOverlay(visibleTokens,playerCameraCutawayToken(),preview,carry?.piece);
  studioWebGLOverlayTokens=new Set(preview?[...allowed,preview]:allowed);
  try{
- const {instances,rendered,markAnchors}=frame.pendingTerrain?{instances:[],rendered:new Set(),markAnchors:new Map()}:studioWebGLMiniatures(studioWebGLOverlayTokens,frame);
+ const {instances,rendered,markAnchors,nativeBases}=frame.pendingTerrain?{instances:[],rendered:new Set(),markAnchors:new Map(),nativeBases:new Set()}:studioWebGLMiniatures(studioWebGLOverlayTokens,frame);
  if(!retainTerrain||instances.length||studioWebGLHadMiniatures){
   studioWebGLDrawTerrain(appearance,projector,instances);
   studioWebGLHadMiniatures=!!instances.length;
@@ -758,7 +758,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
    if(f.p.conditions?.includes('invisible'))ctx.globalAlpha*=.48;
    drawFacingArrow(f);
   }
-  else paintBattlefieldStandee(f,false,blockers);
+  else {f.nativeBase=nativeBases.has(f.p);paintBattlefieldStandee(f,false,blockers);}
   ctx.restore();
  }
  for(const token of allowed){
@@ -777,7 +777,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
 function redrawStudioMiniatureGeometry(){draw('Miniature finish geometry ready')}
 let studioWebGLHadMiniatures=false;
 function studioWebGLMiniatures(candidates,{showLighting,blockers}){
- const assets=new Set(),keys=new Set(),rendered=new Set(),instances=[],markAnchors=new Map();
+ const assets=new Set(),keys=new Set(),rendered=new Set(),instances=[],markAnchors=new Map(),nativeBases=new Set();
  const pass=studioWebGL.miniaturePass;
  const enhancedFinishes=enhancedMiniatureFinishesEnabled();
  const baseAssets=new Set();
@@ -785,7 +785,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
  if(!preferences.miniatures3d){
   pass.retain(new Set());
   collectStudioMiniatures(miniatureEditor?.id?new Set([miniatureAssetKey(miniatureEditor.id,miniatureEditor)]):new Set());
-  return {instances,rendered,markAnchors};
+  return {instances,rendered,markAnchors,nativeBases};
  }
  // Start local model reads in a useful order. The canvas standee is already
  // drawn as the immediate fallback; these reads upgrade it without holding
@@ -811,6 +811,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
    const baseAsset=studioMiniatureBaseAsset(base.shape,base.pattern,base.ringCount,base.ringWidth);
    baseAssets.add(baseAsset);
    instances.push({...studioMiniatureBaseInstance(pass,baseAsset,base,position,token.size,heading,[intensity,intensity,intensity],0),opacity:token.conditions?.includes('invisible')?.48:1});
+   nativeBases.add(token);
    continue;
   }
   const key=miniatureAssetKey(settings.id,settings);
@@ -859,7 +860,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   performanceDraw.webGLMiniatureAssets=assets.size;
   performanceDraw.webGLMiniatureBytes=bytes;
  }
- return {instances,rendered,markAnchors};
+ return {instances,rendered,markAnchors,nativeBases};
 }
 function orderStudioWebGLMiniatureCandidates(candidates,focal,project,center){
  const focalPoint=focal?project(focal):null;
