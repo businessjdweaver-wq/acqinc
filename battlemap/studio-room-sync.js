@@ -23,7 +23,7 @@ async function roomRpc(name,args,accessToken){
  if(sceneAction&&!Object.hasOwn(args,'requested_scene')){
   args={...args,requested_scene:name==='sync'?requestedRoomScene:roomState.sceneId};
  }
- const rpcBase=sceneAction?roomApi.replace(/room_$/,'scene_'):roomApi;
+ const rpcBase=name==='saved_scene'?roomApi.replace(/room_$/,''):sceneAction?roomApi.replace(/room_$/,'scene_'):roomApi;
  let response;
  try{
   response=await fetch(rpcBase+name,{method:'POST',headers:{apikey:roomKey,'Content-Type':'application/json',...(accessToken?{Authorization:'Bearer '+accessToken}:{})},body:JSON.stringify(args),signal:AbortSignal.timeout(name==='workspace'?20000:12000)});
