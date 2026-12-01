@@ -3,7 +3,7 @@
 (function(root){
  'use strict';
  const appearanceKeys=[
-  'enabled','scale','scaleMode','facing','rotation','base','paint','stlTarget',
+  'enabled','scale','scaleMode','facing','rotation','base','paint','paintRef','stlTarget',
   'edgeStyle','edgeSmoothing','edgeSensitivity','edgeWidth','edgeColor',
   'sculptShade','doubleSided','forceOpaque','finishes'
  ];
