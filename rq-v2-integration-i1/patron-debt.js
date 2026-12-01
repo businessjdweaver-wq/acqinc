@@ -11,7 +11,7 @@ const BARGAIN=Object.freeze([
 ]);
 function levelConfig(level){return BARGAIN[Math.max(0,Math.min(3,Math.floor(Number(level)||1)-1))];}
 function attach(tile,owner,level,extraCountdown=0,fortified=false,team){
- if(!tile||tile.patronDebt||tile.effectFortified) return false;
+ if(!eligibleTiles([tile]).length) return false;
  const cfg=levelConfig(level);
  tile.patronDebt={owner,...(team?{team}:{}),remaining:cfg.countdown+Math.max(0,extraCountdown),damage:cfg.damage,fortified:!!fortified,hitsRemaining:fortified?2:1};if(fortified)tile.effectFortified=true;
  return true;
@@ -28,7 +28,7 @@ function advance(tiles,damageOwner){
 }
 function endEncounter(tiles,damageOwner){let damage=0;for(const tile of tiles){if(tile?.patronDebt?.fortified){const debt=tile.patronDebt;damage+=debt.damage;damageOwner(debt.owner,debt.damage);}}clear(tiles);return damage;}
 function clear(tiles){let count=0;for(const tile of tiles){if(tile?.patronDebt){if(tile.patronDebt.fortified)tile.effectFortified=false;delete tile.patronDebt;count++;}}return count;}
-function eligibleTiles(tiles){return tiles.filter(t=>t&&!t.patronDebt&&!t.effectFortified&&!t.locked&&!t.lumberFire&&!t.groveRoot&&!t.towerBrazier);}
+function eligibleTiles(tiles){return tiles.filter(t=>t&&!t.special&&!t.patronDebt&&!t.effectFortified&&!t.fortifyLayers&&!t.locked&&!t.lumberFire&&!t.ashenMobileFire&&!t.ashenStationaryFire&&!t.groveRoot&&!t.towerBrazier);}
 function canInvoke(tiles,level){return eligibleTiles(tiles).length>=levelConfig(level).counters;}
 function invoke({tiles,owner,level,random=Math.random}){
  const cfg=levelConfig(level),eligible=eligibleTiles(tiles);
