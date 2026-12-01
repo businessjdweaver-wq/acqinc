@@ -322,14 +322,17 @@ function hydrateSharedMiniaturePaint(settings,token){
  const context=sharedMiniatureContext(token);
  if(!context)return Promise.reject(Error('Paint room context unavailable.'));
  const existing=sharedPaintLoads.get(settings);
- if(existing&&existing.context.ticket===context.ticket&&existing.context.scene===context.scene&&existing.context.signal===context.signal)return existing.promise;
+ if(existing&&existing.context.ticket===context.ticket&&existing.context.scene===context.scene&&existing.context.signal===context.signal&&(!existing.retryAt||existing.retryAt>Date.now()))return existing.promise;
  const promise=queueMiniatureDownload(()=>readSharedMiniaturePaint(context,settings.paintRef)).then(paint=>{
   if(!sameMiniatureContext(context))throw new DOMException('Scene changed','AbortError');
   settings.paint=paint;
   draw('Miniature paint loaded');
   return paint;
  }).catch(error=>{
-  sharedPaintLoads.delete(settings);
+  if(sharedPaintLoads.get(settings)?.promise===promise){
+   sharedPaintLoads.set(settings,{context,promise,retryAt:Date.now()+15000});
+   if(sameMiniatureContext(context))miniatureDownloadRetry(15000);
+  }
   throw error;
  });
  sharedPaintLoads.set(settings,{context,promise});
@@ -338,7 +341,7 @@ function hydrateSharedMiniaturePaint(settings,token){
 function sceneMiniatureSettings(token){
  if(Object.hasOwn(token,'miniature')){
   const settings=normalizedSharedMiniature(token.miniature);
-  if(settings?.enabled&&settings.paintRef&&!sharedPaintLoads.has(settings))void hydrateSharedMiniaturePaint(settings,token).catch(error=>console.warn('Miniature paint unavailable:',error.message));
+  if(settings?.enabled&&settings.paintRef&&(!sharedPaintLoads.has(settings)||sharedPaintLoads.get(settings).retryAt<=Date.now()))void hydrateSharedMiniaturePaint(settings,token).catch(error=>console.warn('Miniature paint unavailable:',error.message));
   return settings?.enabled?settings:null;
  }
  const key=miniatureAssignmentKey(token);
