@@ -2,7 +2,7 @@ const maxBytes = 24 * 1024 * 1024;
 const origin = "https://businessjdweaver-wq.github.io";
 const cors = {
   "Access-Control-Allow-Origin": origin,
-  "Access-Control-Allow-Headers": "apikey, authorization, content-type, x-room-ticket, x-scene-id, x-standee-id, x-asset-ref",
+  "Access-Control-Allow-Headers": "apikey, authorization, content-type, x-room-ticket, x-scene-id, x-standee-id, x-asset-ref, x-asset-kind",
   "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
   "Access-Control-Expose-Headers": "Content-Type",
   "Cache-Control": "private, no-store",
@@ -31,8 +31,8 @@ function validFormat(type: string, bytes: Uint8Array): boolean {
   }
 }
 
-async function boundedBody(request: Request): Promise<Uint8Array | null> {
-  if (!request.body || Number(request.headers.get("content-length")) > maxBytes) return null;
+async function boundedBody(request: Request, limit = maxBytes): Promise<Uint8Array | null> {
+  if (!request.body || Number(request.headers.get("content-length")) > limit) return null;
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
@@ -40,7 +40,7 @@ async function boundedBody(request: Request): Promise<Uint8Array | null> {
     const next = await reader.read();
     if (next.done) break;
     length += next.value.byteLength;
-    if (length > maxBytes) {
+    if (length > limit) {
       await reader.cancel();
       return null;
     }
@@ -68,13 +68,16 @@ Deno.serve(async (request: Request) => {
         !scene || scene.length > 120 || (standee && standee.length > 120) || !ref || !/^[a-f0-9]{64}$/.test(ref)) {
       return reply(400, "Invalid miniature request.");
     }
+    const kind = request.headers.get("x-asset-kind") || "model";
+    if (kind !== "model" && kind !== "paint") return reply(400, "Invalid asset kind.");
+    const paint = kind === "paint";
     const url = Deno.env.get("SUPABASE_URL"), key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !key) return reply(503, "Miniature storage is unavailable.");
     const serverHeaders = { apikey: key, Authorization: "Bearer " + key };
     const authorize = async (operation: string) => {
-      const response = await fetch(url + "/rest/v1/rpc/battlemap_miniature_storage", {
+      const response = await fetch(url + "/rest/v1/rpc/" + (paint ? "battlemap_paint_storage" : "battlemap_miniature_storage"), {
         method: "POST", headers: { ...serverHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ ticket, requested_scene: scene, object_id: standee, asset_ref: ref, operation }),
+        body: JSON.stringify({ ticket, requested_scene: scene, object_id: standee, [paint ? "paint_ref" : "asset_ref"]: ref, operation }),
         signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) throw Error("Miniature authorization unavailable");
@@ -85,21 +88,21 @@ Deno.serve(async (request: Request) => {
       return reply(403, "This room ticket cannot access the miniature.");
     }
     const object = url + "/storage/v1/object/";
-    const path = "battlemap-miniatures/" + ref;
+    const path = (paint ? "battlemap-miniature-paint/" : "battlemap-miniatures/") + ref;
     if (download) {
       const stored = await fetch(object + "authenticated/" + path, {
         headers: serverHeaders, signal: AbortSignal.timeout(20000),
       });
       if (stored.status === 404 || stored.status === 400) return reply(404, "The shared miniature is missing.");
       const type = stored.headers.get("Content-Type")?.split(";")[0];
-      if (!stored.ok || !type || !mime.has(type)) return reply(502, "Miniature storage is unavailable.");
+      if (!stored.ok || !type || !(paint ? type === "application/octet-stream" : mime.has(type))) return reply(502, "Miniature storage is unavailable.");
       return new Response(stored.body, { headers: { ...cors, "Content-Type": type } });
     }
     const type = request.headers.get("Content-Type") || "";
-    if (!mime.has(type)) return reply(415, "Unsupported miniature format.");
-    const bytes = await boundedBody(request);
-    if (!bytes) return reply(413, "Choose a model no larger than 24 MiB.");
-    if (!validFormat(type, bytes)) return reply(422, "The miniature file does not match its format.");
+    if (!(paint ? type === "application/octet-stream" : mime.has(type))) return reply(415, "Unsupported miniature format.");
+    const bytes = await boundedBody(request, paint ? 8388608 : maxBytes);
+    if (!bytes) return reply(413, paint ? "Paint exceeds 8 MiB." : "Choose a model no larger than 24 MiB.");
+    if (paint ? bytes.length < 5 || new TextDecoder().decode(bytes.subarray(0,4)) !== "BMP1" : !validFormat(type, bytes)) return reply(422, "The miniature file does not match its format.");
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     const hash = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
     if (hash !== ref) return reply(422, "The miniature checksum does not match.");
