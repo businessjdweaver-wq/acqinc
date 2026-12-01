@@ -569,6 +569,11 @@ async function saveMiniatureEditor(token){
    await requestSharedMiniature(context,ref,saved.file);
   }
   if(!sameMiniatureContext(context)||miniatureEditor!==draft)throw Error('The scene changed during miniature save.');
+  // Keep inline paint until remote hydration is verified.
+  if(Object.keys(settings.paint).length){
+   settings.paintRef=await uploadSharedMiniaturePaint(context,settings.paint);
+   if(!sameMiniatureContext(context)||miniatureEditor!==draft)throw Error('The scene changed during paint upload.');
+  }
   const value=StudioMiniatureScene.serialize(settings,ref);
   if(roomProfile?.gm===false){
    await roomRpc('miniature_appearance',{ticket:context.ticket,requested_scene:context.scene,object_id:context.object,value,expected_revision:roomRevision});
