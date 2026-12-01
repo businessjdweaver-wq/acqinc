@@ -73,6 +73,11 @@ function showDungeonFlowchart(run){
    if(roomPatchBusy||roomPatchPending||savingScenes)throw Error('Wait for scene edits to finish syncing.');
    const args={ticket,destination_id:id};
    if(confirmation){
+    if(!await flushSceneAutosave())throw Error('Save the current scene before transferring characters.');
+    // Autosave may have changed the encounter revision; obtain a fresh preview.
+    const latest=await roomRpc('dungeon_activate',args);
+    if(latest.sourceId!==confirmation.expected_source||latest.revision!==confirmation.expected_revision)throw Error('The live scene changed. Review the character list again.');
+    clearTimeout(sceneAutosaveTimer);sceneAutosaveTimer=null;
     await roomRpc('dungeon_activate',{...args,...confirmation});
     selection.hidden=true;
     if(roomPollTask)await roomPollTask;
