@@ -1524,8 +1524,9 @@ function paintFlatStandee(f){
  const {p,dead}=f,[x,y,r]=f.flat;
  const obscured=standeeObscured(p);
  const settings=!obscured&&!dead&&!p.incognito&&!p.conditions?.includes('invisible')?sceneMiniatureSettings(p):null;
- const base=settings?miniatureBaseSettings(settings):null;
- if(base?.shape!=='off'&&base?.ringCount){
+ const look=activeStandeeLook(p);
+ const base=!obscured&&!dead&&!p.incognito&&!p.conditions?.includes('invisible')&&(settings||look?.base)?miniatureBaseSettings(settings||{base:look.base}):null;
+ if(base&&base.shape!=='off'){
   const radius=Math.max(r,standeeGridPixelSize()*p.size*.425*base.size);
   ctx.save();
   const fill=(factor,color)=>{
@@ -1537,10 +1538,10 @@ function paintFlatStandee(f){
   };
   fill(1,base.rimColor);
   for(let i=0;i<base.ringCount;i++)fill(.94-base.ringWidth*i/base.ringCount,base.ringColors[i]);
-  fill(.94-base.ringWidth,base.color);
+  fill(.94-(base.ringCount?base.ringWidth:0),base.color);
   ctx.restore();
  }
- const artRadius=base?.shape!=='off'&&base?.ringCount?Math.max(r,standeeGridPixelSize()*p.size*.425*base.size)*(.94-base.ringWidth):r;
+ const artRadius=base&&base.shape!=='off'?Math.max(r,standeeGridPixelSize()*p.size*.425*base.size)*(.94-(base.ringCount?base.ringWidth:0)):r;
  ctx.save();
  ctx.beginPath();ctx.arc(x,y,artRadius,0,Math.PI*2);
  ctx.fillStyle=obscured?'#080808':dead?'#985d57':p.color;ctx.fill();
