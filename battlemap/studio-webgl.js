@@ -73,7 +73,7 @@ function createStudioWebGL(onContextLost) {
   if(materialIndex>=0.){
    vec4 art=texture(terrainTextures,vec3(materialUV,materialIndex));
    if(materialCutout>.5&&materialCutout<1.5&&art.a<.15)discard;
-   vec3 materialColor=art.rgb;
+   vec3 materialColor=art.rgb*tint;
    if(materialCutout>1.5){
     float luminance=dot(art.rgb,vec3(.2126,.7152,.0722));
     materialColor=clamp(tint*(.45+.85*luminance),0.,1.);
@@ -610,10 +610,11 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
   const tint=f.rememberedFog?'#222936b0':!f.fogOverview&&showLighting&&f.world&&(!overviewFog||f.overviewLit)
    ?roomLighting(surfaceLightPoint(fogFaceCenter(f.world),f.surfaceLightOffset),blockers,true):null;
   const shaded=tint?blendStudioWebGLColor(color,studioWebGLColor(tint)):color.slice(0,3);
+  const textureLight=tint?blendStudioWebGLColor([1,1,1],studioWebGLColor(tint)):[1,1,1];
   const grid=!overviewMasksFloor(f)&&gridVisible()&&(!f.p||f.volumeTop&&!f.p.terrainYaw||heldGridSurface(f))?gridOpacity():0;
   if(f.world){
    const material=f.fogOverview?null:studioWebGLMaterial(f,appearance,style,theme,floorRooms);
-   surfaces.push({world:f.world,color:shaded,grid,material,face:f,
+   surfaces.push({world:f.world,color:material&&!material.tintLuminance&&!studioWebGLMapsFloorImage(f)?textureLight:shaded,grid,material,face:f,
     floorSurface:studioWebGLMapsFloorImage(f),ghostTerrain,key:JSON.stringify([!!f.rememberedFog,f.fogOverview,f.world])});
   }else{
    // Match the Standard renderer's camera-facing foliage patch. Crossed
@@ -627,7 +628,10 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
    const material=preferences.graphicsQuality!==3?{image:foliageTexture(f.canopy,f.leafColor),cutout:true,
     uv:([u,v,w])=>{const dx=u-x,dy=v-y,dz=w-z;return [.5+(dx*right[0]+dy*right[1]+dz*right[2])/width,
      .5-(dx*up[0]+dy*up[1]+dz*up[2])/height]}}:null;
-   surfaces.push({world,material,face:f,color:studioWebGLColor(f.leafColor||'#52683a').slice(0,3),grid:0,ghostTerrain,key:null});
+   const leafTint=showLighting&&!f.fogOverview?roomLighting(f.lightSample,blockers,true):null;
+   const leafBase=studioWebGLColor(f.leafColor||'#52683a').slice(0,3);
+   const leafColor=leafTint?blendStudioWebGLColor(material?[1,1,1]:leafBase,studioWebGLColor(leafTint)):(material?[1,1,1]:leafBase);
+   surfaces.push({world,material,face:f,color:leafColor,grid:0,ghostTerrain,key:null});
   }
  }
  // All faces used by movement, occlusion and fog have already been captured.
