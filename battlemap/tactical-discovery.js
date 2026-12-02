@@ -68,7 +68,8 @@ function tacticalReadDiscovery(){
    const topology=tacticalTopologyVersion();
    if(saved.topology!==topology)return;
    const cells=[...new Set([...(current?.topology===topology?current.cells:[]),...saved.cells])];
-   tacticalDiscoveryCache={key,value:{v:tacticalDiscoveryVersion,topology,cells}};
+   const walls={...(saved.walls||{}),...(current?.topology===topology?current.walls||{}:{})};
+   tacticalDiscoveryCache={key,value:{v:tacticalDiscoveryVersion,topology,cells,walls}};
    tacticalMapRender();
   });
  }
@@ -84,7 +85,7 @@ function tacticalKnownAt(point){
  const state=tacticalReadDiscovery();
  return state.topology===tacticalTopologyVersion()&&state.cells.includes(cell);
 }
-function tacticalRecordExplored(points,blockers=visionBlockers(),visibilityVerified=false){
+function tacticalRecordExplored(points,blockers=visionBlockers(),visibilityVerified=false,wallUpdates={}){
  const key=tacticalDiscoveryKey();
  // GM preview and unauthenticated clients must not add to player memory.
  if(!key||roomProfile?.gm!==false||!Array.isArray(points))return 0;
@@ -104,8 +105,9 @@ function tacticalRecordExplored(points,blockers=visionBlockers(),visibilityVerif
   known.add(cell);added++;
   if(known.size>=12000)break;
  }
- if(added||old.topology!==topology){
-  const value={v:tacticalDiscoveryVersion,topology,cells:[...known]};
+ const walls={...(old.topology===topology?old.walls||{}:{}),...wallUpdates};
+ if(added||Object.keys(wallUpdates).length||old.topology!==topology){
+  const value={v:tacticalDiscoveryVersion,topology,cells:[...known],walls};
   tacticalDiscoveryCache={key,value};tacticalLastRecorded={key,value};
   void tacticalDatabaseSave(key,value);
   try{localStorage.setItem(key,JSON.stringify(value));tacticalStorageError=''}
@@ -140,7 +142,7 @@ let tacticalScanTimer=null,tacticalScanSignature='',tacticalScanStatus='Waiting 
 function tacticalScheduleScan(){
  if(roomProfile?.gm!==false||!(requestedRoomScene||roomState?.sceneId)){tacticalScanStatus='No player scene selected';return;}
  const observers=visionObservers(tokens).filter(t=>ownsRoomStandee(t)&&!t.incognito&&!t.conditions?.includes('dead')&&(!t.conditions?.includes('blinded')||t.blindsight>0));
- const centers=[...observers.map(basePoint),...spellEyes()];
+ const centers=[...observers.map(standeeVisionBase),...spellEyes()];
  // Sample only short, continuous standee movements. Large jumps (including
  // teleportation and scene changes) must never reveal the intervening route.
  const epoch=[requestedRoomScene||roomState.sceneId,tacticalFogRevision(),tacticalTopologyVersion()].join('|');
@@ -165,7 +167,7 @@ function tacticalScheduleScan(){
  });
  tacticalPreviousCenters=nextCenters;
  // Keep teleport markers until the corresponding standee position changes.
- const signature=[requestedRoomScene||roomState.sceneId,tacticalFogRevision(),tacticalTopologyVersion(),...centers.map(p=>p.join(',')),...observers.map(t=>[t.roomId,t.vision,t.darkvision,t.torch,t.torchBright,t.torchDim].join(':'))].join('|');
+ const signature=[requestedRoomScene||roomState.sceneId,tacticalFogRevision(),tacticalTopologyVersion(),...centers.map(p=>p.join(',')),...observers.map(t=>[t.roomId,t.vision,t.darkvision,t.torch,t.torchBright,t.torchDim].join(':')),JSON.stringify(areas.filter(a=>a.shape==='opening')),JSON.stringify(sceneWallPaths().map(w=>w.openings))].join('|');
  if(signature===tacticalScanSignature&&tacticalReadDiscovery().topology===tacticalTopologyVersion())return;
  tacticalScanStatus=centers.length?'Scanning '+centers.length+' vision source(s)':'No controlled vision sources';
  tacticalScanSignature=signature;
@@ -195,7 +197,8 @@ function tacticalScheduleScan(){
    }
    const candidates=[...unique.values()].filter(p=>playerCanSeePoint(p,blockers));
    tacticalScanStatus='Sources '+centers.length+' · samples '+samples.length+' · new candidates '+unique.size+' · visible '+candidates.length;
-   const added=tacticalRecordExplored(candidates,blockers,true);
+   const wallUpdates=tacticalObserveWalls(centers,blockers,knownState,topology);
+   const added=tacticalRecordExplored(candidates,blockers,true,wallUpdates);
    tacticalScanStatus+=' · added '+added+' · stored '+tacticalMapCells().length;
    tacticalMapRender();
   }catch(error){tacticalScanStatus='Scan error: '+error.message;console.warn('Tactical discovery scan failed',error)}
@@ -212,6 +215,49 @@ function tacticalMapCells(){
  // A topology mismatch must never expose previously discovered rooms.
  return [];
 }
+// Discover short boundary segments only from a directly visible adjacent sample.
+function tacticalObserveWalls(centers,blockers,state,topology){
+ const updates={},known=state.topology===topology?state.walls||{}:{};
+ const emit=(a,b,z,kind,offset=.06)=>{
+  const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  if(length<.001)return;
+  const nx=-(b[1]-a[1])/length,ny=(b[0]-a[0])/length;
+  const count=Math.ceil(length);
+  for(let i=0;i<count;i++){
+   const p=wallLerp(a,b,i/count),q=wallLerp(a,b,(i+1)/count),m=wallLerp(p,q,.5);
+   for(const level of new Set(centers.map(c=>Math.floor(c[2])))){
+    if(Math.abs(level-z)> .99||!centers.some(c=>Math.floor(c[2])===level&&Math.hypot(c[0]-m[0],c[1]-m[1])<=12))continue;
+    const key=[level,...p,...q].map(v=>Math.round(v*1000)/1000).join(',');
+    if(known[key]?.kind===kind)continue;
+    if(Object.keys(known).length+Object.keys(updates).length>=12000&&!known[key])continue;
+    if(![-1,1].some(side=>playerCanSeePoint([m[0]+nx*offset*side,m[1]+ny*offset*side,level],blockers)))continue;
+    updates[key]={a:p,b:q,level,kind};
+   }
+  }
+ };
+ for(const piece of windowApertureTerrain()){
+  if(!(piece.type==='wall'||wallVolume(piece))||piece.groundSurface||dimensions(piece)[2]<.65)continue;
+  const poly=terrainFootprint(piece);
+  for(let i=0;i<poly.length;i++)emit(poly[i],poly[(i+1)%poly.length],piece.z,'wall');
+ }
+ for(const wall of sceneWallPaths()){
+  const compiled=compileWallPath(wall);
+  const cuts=[...compiled.samples.filter(v=>!compiled.openings.some(o=>v.s>o.start&&v.s<o.end)),...compiled.openings.flatMap(o=>[{s:o.start,p:o.a},{s:o.end,p:o.b}])].sort((a,b)=>a.s-b.s);
+  for(let i=1;i<cuts.length;i++){
+   const a=cuts[i-1],b=cuts[i],opening=compiled.openings.find(o=>(a.s+b.s)/2>o.start&&(a.s+b.s)/2<o.end)?.opening;
+   const kind=!opening||opening.secret?'wall':opening.kind==='Window'?'window':opening.open?'open':'door';
+   emit(a.p,b.p,wall.z,kind,wall.thickness/2+.06);
+  }
+ }
+ for(const opening of areas){
+  if(opening.shape!=='opening'||!['Door','Window'].includes(opening.kind))continue;
+  const [x,y,z]=opening.origin,half=(opening.doorWidth??1)/2;
+  const a=opening.angle===0?[x+.5-half,y+.5]:[x+.5,y+.5-half];
+  const b=opening.angle===0?[x+.5+half,y+.5]:[x+.5,y+.5+half];
+  emit(a,b,z,opening.secret?'wall':opening.kind==='Window'?'window':opening.open?'open':'door',.08);
+ }
+ return updates;
+}
 function tacticalMapMarkup(){
  return '<!doctype html><html><head><meta charset="utf-8"><title>Tactical map</title><style>body{margin:0;background:#171c1a;color:#eee;font:14px system-ui}header{padding:10px;display:flex;justify-content:space-between;align-items:center}canvas{display:block;width:100%;height:calc(100vh - 52px);background:#101412}button{cursor:pointer}</style></head><body><header><strong>Tactical map · explored squares only</strong><span id="count"></span></header><canvas id="tacticalCanvas"></canvas></body></html>';
 }
@@ -221,7 +267,7 @@ function tacticalDrawCanvas(canvas,label){
  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
  const ctx=canvas.getContext('2d');ctx.clearRect(0,0,width,height);
  const cells=tacticalMapCells().map(key=>key.split(',').map(Number)).filter(p=>p.length===3&&p.every(Number.isFinite));
- const owned=tokens.filter(t=>ownsRoomStandee(t)&&!t.incognito).map(t=>basePoint(t)).filter(p=>p.every(Number.isFinite));
+ const owned=tokens.filter(t=>ownsRoomStandee(t)&&!t.incognito).map(t=>standeeVisionBase(t)).filter(p=>p.every(Number.isFinite));
  const floor=owned.length?Math.floor(owned[0][2]):cells.length?cells[0][2]:0;
  const visible=cells.filter(p=>p[2]===floor);
  const notes=visiblePlayerNotes(true).filter(note=>Math.floor(note.origin[2])===floor);
@@ -235,6 +281,16 @@ function tacticalDrawCanvas(canvas,label){
  tacticalMapViews.set(canvas,{ox,oy,minX,minY,scale,floor,markers,scene:tacticalDiscoveryKey()});
  ctx.fillStyle='#526f68';
  for(const [x,y] of visible)ctx.fillRect(ox+(x-minX)*scale+.7,oy+(y-minY)*scale+.7,Math.max(1,scale-1.4),Math.max(1,scale-1.4));
+ const state=tacticalReadDiscovery();
+ if(state.topology===tacticalTopologyVersion())for(const wall of Object.values(state.walls||{})){
+  if(wall.level!==floor)continue;
+  ctx.strokeStyle=({wall:'#c4bba6',door:'#bd9155',open:'#bd9155',window:'#82b6cb'})[wall.kind]||'#c4bba6';
+  ctx.lineWidth=Math.max(1.4,Math.min(3,scale*.22));
+  ctx.setLineDash(wall.kind==='open'?[2,3]:[]);
+  ctx.beginPath();ctx.moveTo(ox+(wall.a[0]-minX)*scale,oy+(wall.a[1]-minY)*scale);
+  ctx.lineTo(ox+(wall.b[0]-minX)*scale,oy+(wall.b[1]-minY)*scale);ctx.stroke();
+ }
+ ctx.setLineDash([]);
  ctx.fillStyle='#f5d28d';
  for(const p of owned){if(Math.floor(p[2])!==floor)continue;ctx.beginPath();ctx.arc(ox+(p[0]-minX)*scale,oy+(p[1]-minY)*scale,Math.max(3,scale*.27),0,Math.PI*2);ctx.fill()}
  ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
