@@ -4308,8 +4308,8 @@ function renderPlayerSpellbook(token,session,source,save){
     controls.append(catalogButton('Cast '+name,event=>{
      if(!valid())return;
      try{const method=methods[Number(methodSelect.value)],chosen=method?Number(castLevel.value):spell.level;
-      const castSpell=method?{...spell,name:spell.name+(chosen>spell.level?' (Level '+chosen+')':''),
-       description:[spell.description,method.source+' · '+method.mode,method.notes?.[chosen]].filter(Boolean).join('\n\n')}:spell;
+      const castSpell=method?{...spell,
+       description:[spell.description,method.source+' · '+method.mode+' · Casting level '+chosen,method.notes?.[chosen]].filter(Boolean).join('\n\n')}:spell;
       const effectiveDC=Number.isInteger(method?.dc)?{value:String(method.dc),valueAsNumber:method.dc,reportValidity:()=>true}:dc;
       castPlayerSpell(token,source,castSpell,effectiveDC,attack,ability,event,diceCounts);status.textContent=''}
      catch(error){status.textContent=error.message}
