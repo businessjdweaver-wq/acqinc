@@ -4054,11 +4054,48 @@ function renderPlayerRollProfile(token,body,tabs,reactions,sharedBlock=token.pla
   show(session.combatTab==='spells'?'spells':'attack');
  }
 }
+
+// D&D Beyond's copied spell table contains repeated rows for higher slot levels.
+function parseDdbSpellList(text){
+ const lines=String(text).split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+ const groups=new Map();let level=null,base=null,row=null;
+ const finish=()=>{
+  if(!row)return;
+  const {name,source,mode,level,base,fields}=row;row=null;
+  if(!name||!source||!fields.length)return;
+  const key=JSON.stringify([name.toLowerCase(),source.toLowerCase(),mode,base]);
+  let entry=groups.get(key);
+  if(!entry){entry={name,source,mode,base,levels:[],notes:{}};groups.set(key,entry)}
+  if(!entry.levels.includes(level))entry.levels.push(level);
+  entry.notes[level]=fields.join(' ');
+  const save=fields.findIndex(x=>/^(str|dex|con|int|wis|cha)$/i.test(x));
+  if(save>=0&&/^\d+$/.test(fields[save+1]||''))entry.dc=Number(fields[save+1]);
+ };
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i],heading=/^(\d)(?:st|nd|rd|th)\s+Level$/i.exec(line);
+  if(/^Cantrips?$/i.test(line)||heading){finish();level=heading?Number(heading[1]):0;base=null;continue}
+  if(level===null)continue;
+  if(/^[1-9]$/.test(line)&&/^(st|nd|rd|th)$/i.test(lines[i+1]||'')&&/^Cast$/i.test(lines[i+2]||'')){
+   finish();base=Number(line);i++;continue;
+  }
+  if(/^(At Will|Cast|Use|\d+\s*C)$/i.test(line)){
+   finish();
+   row={name:lines[++i],source:lines[++i],mode:line,level,base:base??level,fields:[]};base=null;continue;
+  }
+  if(row)row.fields.push(line);
+ }
+ finish();return [...groups.values()];
+}
+function ddbSpellKey(name){return String(name).toLowerCase().replace(/[^a-z0-9]/g,'')}
+function ddbSpellMatches(entry,catalog){
+ return [...catalog.values()].filter(s=>ddbSpellKey(s.name)===ddbSpellKey(entry.name)&&Number(s.level)===entry.base);
+}
+
 function renderPlayerSpellbook(token,session,source,save){
  const page=document.createElement('div'),status=combatText('p','');
  status.setAttribute('role','status');
  const raw=source.spellbook;
- const book={spellcastingAbility:raw?.spellcastingAbility??'',spellSaveDC:raw?.spellSaveDC??null,
+ const book={...raw,spellcastingAbility:raw?.spellcastingAbility??'',spellSaveDC:raw?.spellSaveDC??null,
   spellAttackBonus:raw?.spellAttackBonus??null,spells:Array.isArray(raw?.spells)?
    raw.spells.filter(ref=>typeof ref?.spell_id==='string').map(ref=>({...ref})):[]};
  const valid=()=>session===activePlayerRollProfile&&roomProfile?.token===session.ticket&&
@@ -4106,7 +4143,40 @@ function renderPlayerSpellbook(token,session,source,save){
  if(session.error)status.textContent=session.error;
  const catalogStatus=combatText('p','');
  catalogStatus.setAttribute('role','status');
- page.append(catalogStatus,picker,list);
+ const importer=document.createElement('details'),paste=document.createElement('textarea'),review=document.createElement('div');
+ importer.append(combatText('summary','Import from D&D Beyond'));
+ paste.rows=8;paste.placeholder='Paste the copied All spells table';paste.setAttribute('aria-label','D&D Beyond spell list');
+ importer.append(paste,catalogButton('Preview import',()=>{
+  review.replaceChildren();
+  if(!loaded||!spells.size){review.append(combatText('p','Load the shared spell catalog first.'));return}
+  const entries=parseDdbSpellList(paste.value),choices=[];
+  if(!entries.length){review.append(combatText('p','No spell rows recognized. Copy the All spells table including level headings.'));return}
+  for(const entry of entries){
+   const matches=ddbSpellMatches(entry,spells),select=document.createElement('select');
+   select.add(new Option(matches.length?'Skip / choose match':'Unmatched — skipped',''));
+   for(const match of matches)select.add(new Option(match.name+' · '+spellLevel(match.level),match.id));
+   if(matches.length===1)select.value=matches[0].id;
+   const label=combatText('label',entry.name+' · '+entry.source+' · '+entry.mode+' · levels '+entry.levels.join(', ')+' ');
+   label.append(select);review.append(label,document.createElement('br'));choices.push({entry,select});
+  }
+  review.append(catalogButton('Add reviewed spells',()=>{
+   if(!valid())return;
+   const dcs=new Set();
+   for(const {entry,select} of choices){
+    if(!select.value)continue;
+    let ref=book.spells.find(x=>x.spell_id===select.value);
+    if(!ref){ref={spell_id:select.value,prepared:true};book.spells.push(ref)}
+    const methods=Array.isArray(ref.ddbSources)?ref.ddbSources:[];
+    const index=methods.findIndex(x=>x.source===entry.source&&x.mode===entry.mode);
+    if(index<0)methods.push(entry);else methods[index]={...methods[index],...entry};
+    ref.ddbSources=methods;
+    if(Number.isInteger(entry.dc))dcs.add(entry.dc);
+   }
+   if(dc.value===''&&dcs.size===1)dc.value=String([...dcs][0]);
+   render();review.replaceChildren(combatText('p','Added to draft. Choose Save spellbook to persist.'));
+  }));
+ }),review);
+ page.append(catalogStatus,picker,importer,list);
  let spells=new Map(),loaded=false,loading=false;
  const catalogArgs={ticket:session.ticket,scene_key:session.scene};
  async function load(){
@@ -4196,6 +4266,22 @@ function renderPlayerSpellbook(token,session,source,save){
    if(spell){
     const controls=document.createElement('div'),diceCounts=[];
     controls.className='spellbook-controls';
+    const methods=Array.isArray(ref.ddbSources)?ref.ddbSources:[];
+    const methodSelect=document.createElement('select'),castLevel=document.createElement('select');
+    methodSelect.setAttribute('aria-label','Casting source');castLevel.setAttribute('aria-label','Casting level');
+    const castNotes=combatText('p','');
+    for(const [i,method] of methods.entries())methodSelect.add(new Option(method.source+' · '+method.mode,String(i)));
+    function updateLevels(){
+     const method=methods[Number(methodSelect.value)];
+     castLevel.replaceChildren(...(method?.levels??[spell.level]).map(n=>new Option(n===0?'Cantrip':'Level '+n,String(n))));
+     updateCastNotes();
+    }
+    function updateCastNotes(){
+     const method=methods[Number(methodSelect.value)];
+     castNotes.textContent=method?.notes?.[castLevel.value]??'';
+    }
+    if(methods.length){methodSelect.onchange=updateLevels;castLevel.onchange=updateCastNotes;updateLevels();controls.append(methodSelect,castLevel,castNotes)}
+
     for(const [index,raw,type] of [[0,spell.damage,spell.damage_type],[1,spell.extra,spell.extra_type]]){
      const formula=combatFormula(raw,0);
      const match=formula&&validProfileDamageFormula(formula)&&/^(\d+)d(\d+)/.exec(formula);
@@ -4221,7 +4307,11 @@ function renderPlayerSpellbook(token,session,source,save){
     }
     controls.append(catalogButton('Cast '+name,event=>{
      if(!valid())return;
-     try{castPlayerSpell(token,source,spell,dc,attack,ability,event,diceCounts);status.textContent=''}
+     try{const method=methods[Number(methodSelect.value)],chosen=method?Number(castLevel.value):spell.level;
+      const castSpell=method?{...spell,name:spell.name+(chosen>spell.level?' (Level '+chosen+')':''),
+       description:[spell.description,method.source+' · '+method.mode,method.notes?.[chosen]].filter(Boolean).join('\n\n')}:spell;
+      const effectiveDC=Number.isInteger(method?.dc)?{value:String(method.dc),valueAsNumber:method.dc,reportValidity:()=>true}:dc;
+      castPlayerSpell(token,source,castSpell,effectiveDC,attack,ability,event,diceCounts);status.textContent=''}
      catch(error){status.textContent=error.message}
     }));
     list.append(controls);
