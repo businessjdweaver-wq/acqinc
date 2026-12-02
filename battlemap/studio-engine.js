@@ -13969,12 +13969,26 @@ el('file').onchange=async e=>{
   queueRecovery();
  }catch(error){const detail='Import failed — '+context+': '+(error?.message||'Invalid data.');message(detail);el('mapImportErrorText').textContent=detail;if(!el('mapImportErrorDialog').open)el('mapImportErrorDialog').showModal();}
 };
+function syncWorkspaceTabs(active,open){
+ const shell=el('workspaceSidebar');
+ if(!shell)return;
+ if(open&&!panelIsDetached(active)){
+  const other=active==='rolls'?'initiative':'rolls';
+  el(other+'Panel').hidden=true;
+  el(other+'Toggle').setAttribute('aria-expanded','false');
+ }
+ shell.hidden=el('rollsPanel').hidden&&el('initiativePanel').hidden;
+ for(const key of ['rolls','initiative']){
+  const button=el('workspaceTab'+key);
+  button.setAttribute('aria-selected',String(!el(key+'Panel').hidden));
+ }
+}
 function showRolls(open){
  el('openGroupChallenge').hidden=roomProfile?.gm!==true;
  if(!open)el('chatFilterDetails').open=false;
  el('rollsPanel').hidden=!open||panelIsDetached('rolls');
  if(open){const feed=el('rollsFeed');feed.scrollTop=feed.scrollHeight;}
- el('rollsToggle').setAttribute('aria-expanded',String(open));queueRecovery();
+ el('rollsToggle').setAttribute('aria-expanded',String(open));syncWorkspaceTabs('rolls',open);queueRecovery();
 }
 el('rollsToggle').onclick=()=>{if(panelIsDetached('rolls'))detachedPanels.get('rolls').win.focus();else showRolls(el('rollsPanel').hidden)};
 // Clear only this browser's current view; keep cards for moderation and restoration.
@@ -14791,9 +14805,12 @@ function updateInitiativePanel(){
  for(const id of ['initiativePrevious','initiativeNext','initiativePreviousFocus','initiativeNextFocus'])el(id).disabled=!entries.length;
  el('initiativeHint').textContent=linkingInitiative!==null?'Click a standee to link '+initiativeEntries.get(linkingInitiative)?.name+'.':initiativeEntries.has(activeInitiative)?initiativeEntries.get(activeInitiative).name+' is up.':'';
 }
+el('workspaceTabrolls').onclick=()=>{if(panelIsDetached('rolls'))detachedPanels.get('rolls').win.focus();else showRolls(true)};
+el('workspaceTabinitiative').onclick=()=>{if(panelIsDetached('initiative'))detachedPanels.get('initiative').win.focus();else showInitiative(true)};
+el('workspaceCollapse').onclick=()=>{showRolls(false);showInitiative(false)};
 function showInitiative(open){
  el('initiativePanel').hidden=!open||panelIsDetached('initiative');
- el('initiativeToggle').setAttribute('aria-expanded',String(open));queueRecovery();
+ el('initiativeToggle').setAttribute('aria-expanded',String(open));syncWorkspaceTabs('initiative',open);queueRecovery();
 }
 el('initiativeToggle').onclick=()=>{if(panelIsDetached('initiative'))detachedPanels.get('initiative').win.focus();else showInitiative(el('initiativePanel').hidden)};
 el('initiativeRollNpcs').onclick=()=>{if(roomProfile?.gm===false)return;const pending=tokens.filter(t=>t.type==='standee'&&standeeRole(t)==='enemy'&&!t.conditions?.includes('dead')&&initiativeKeyFor(t)===undefined);if(!pending.length)return;remember(true);for(const token of pending){const modifier=Number.isSafeInteger(token.initiativeModifier)?token.initiativeModifier:0;const roll=chatRoll('1d20'+(modifier>=0?'+':'')+modifier);if(!roll)continue;const key=crypto.randomUUID();token.initiativeKey=key;initiativeEntries.set(key,{name:libraryName(token),total:roll.total,modifier,roomId:token.roomId});}publishInitiative();refresh()};
