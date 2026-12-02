@@ -2346,7 +2346,7 @@ playerNoteDialog.onclose=()=>{playerNoteDraft=null};
 function canUseJournal(){return roomProfile?.gm!==false}
 el('journalPlace').onclick=()=>{
  if(!canUseJournal())return;
- exitTool();journalPlacing=true;message('Click the map to place a journal pin.');refresh();
+ exitTool();journalPlacing=true;message('Click the map to place a journal flag.');refresh();
 };
 const journalRevealAnimations=new WeakSet();
 const journalRevealDelays=new WeakMap();
@@ -2365,7 +2365,7 @@ function renderJournalManage(){
   check.onchange=()=>{if(check.checked)journalManageSelection.add(pin);else journalManageSelection.delete(pin);updateJournalManageCount()};
   row.append(check,name,status);list.append(row);
  }
- if(!pins.length)list.textContent='No journal pins in this scene.';
+ if(!pins.length)list.textContent='No journal flags in this scene.';
  updateJournalManageCount();
 }
 function updateJournalManageCount(){
@@ -2396,7 +2396,7 @@ function applyJournalBulk(revealed){
  }
  if(revealed===true)el('journalManageDialog').close();
  refresh();renderJournalManage();
- message(changed.length+' journal pin(s) updated.');
+ message(changed.length+' journal flag(s) updated.');
 }
 el('journalManageOpen').onclick=openJournalManage;
 el('journalSelectAll').onclick=()=>{for(const p of journalManagePins())journalManageSelection.add(p);renderJournalManage()};
@@ -2415,13 +2415,13 @@ function setJournalReveal(pin,revealed){
  pin.playerVisibility={...journalVisibility(pin),revealed};
  if(revealed)journalRevealAnimations.add(pin);
  refresh();
- message(revealed?'Journal pin revealed to players.':'Journal pin hidden from players.');
+ message(revealed?'Journal flag revealed to players.':'Journal flag hidden from players.');
 }
 function openJournalPinContext(pin,x,y){
  if(!canUseJournal()||!areas.includes(pin))return;
  const menu=el('terrainContext');menu.replaceChildren();
  const add=(label,action)=>menu.append(catalogButton(label,()=>{menu.hidden=true;if(areas.includes(pin))action()}));
- add('Edit journal pin',()=>editJournalPin(pin));
+ add('Edit journal flag',()=>editJournalPin(pin));
  if(pin.image)add('Present image to players',()=>presentJournalImage(pin));
  if(journalPresentation?.pin===pin)add('Stop presenting image',()=>{journalPresentation=null;refresh();message('Image presentation ended.')});
  const revealed=journalVisibility(pin).revealed;
@@ -2460,7 +2460,7 @@ function openPublicJournalPin(pin){
 el('publicJournalClose').onclick=()=>el('publicJournalDialog').close();
 let gmGuidepostsMode=0,playerGuidepostsHidden=false;
 function guidepostsModeLabel(){
- return roomProfile?.gm===false?(playerGuidepostsHidden?'Hide all pins':'Show all pins'):['Show all DM and player pins','Show only DM pins','Show no pins'][gmGuidepostsMode];
+ return roomProfile?.gm===false?(playerGuidepostsHidden?'Hide all flags':'Show all flags'):['Show all DM and player flags','Show only DM flags','Show no flags'][gmGuidepostsMode];
 }
 function cycleGuideposts(){
  if(roomProfile?.gm===false)playerGuidepostsHidden=!playerGuidepostsHidden;
@@ -2502,7 +2502,7 @@ function drawJournalPins(){
   if(isPublic){
    button.classList.add('journalRevealed','publicJournalPin');
    if(sameScene&&!playerJournalSeen.has(pin.roomId)){
-    const animation=document.createElement('span');animation.className='journalPushpinAnimation';animation.setAttribute('aria-hidden','true');button.append(animation);
+    const animation=document.createElement('span');animation.className='journalFlagAnimation';animation.setAttribute('aria-hidden','true');button.append(animation);
     animation.addEventListener('animationend',()=>animation.remove(),{once:true});
    }
   }
@@ -2523,7 +2523,7 @@ function drawJournalPins(){
    if(revealed&&journalRevealAnimations.has(pin)){
     journalRevealAnimations.delete(pin);
     const animation=document.createElement('span');
-    animation.className='journalPushpinAnimation';
+    animation.className='journalFlagAnimation';
     animation.style.animationDelay=(journalRevealDelays.get(pin)||0)+'ms';
     journalRevealDelays.delete(pin);
     animation.setAttribute('aria-hidden','true');
@@ -2532,7 +2532,7 @@ function drawJournalPins(){
    }
   }
   button.style.left=x+'px';button.style.top=y+'px';
-  button.title=pin.title||'Journal pin';
+  button.title=pin.title||'Journal flag';
   button.setAttribute('aria-label',button.title);
   layer.append(button);
  }

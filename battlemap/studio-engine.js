@@ -2143,7 +2143,7 @@ function drawVolumeGrid(f,paths){
   for(let i=1;i<d;i++){path.moveTo(...point(x,y+i,z).slice(0,2));path.lineTo(...point(x+w,y+i,z).slice(0,2))}
   levels.set(z,path);
  }
- ctx.strokeStyle='#58473585';ctx.stroke(path);
+ ctx.save();ctx.strokeStyle=localGridOverride?gridStrokeColor():'#58473585';if(localGridOverride)ctx.lineWidth=1.8;ctx.stroke(path);ctx.restore();
 }
 function volumeHandles(p){
  if(p.form==='corners'){
@@ -5603,8 +5603,8 @@ function drawVisibleGround(){
 }
 function savedGridDisplay(){return areas.find(a=>a.shape==='appearance')?.appearance?.gridDisplay||{}}
 let localGridOverride=false;
-function gridDisplayValue(){const base=appearancePanel?.open&&appearanceDraft?.gridDisplay?appearanceDraft.gridDisplay:savedGridDisplay();return localGridOverride&&!appearancePanel?.open?{...base,visible:base.visible===false}:base}
-function toggleLocalGrid(){localGridOverride=!localGridOverride;drawFloorSceneOverlay();draw();message('Grid: '+(gridVisible()?'visible':'hidden')+(localGridOverride?' (local override)':' (scene default)'))}
+function gridDisplayValue(){const base=appearancePanel?.open&&appearanceDraft?.gridDisplay?appearanceDraft.gridDisplay:savedGridDisplay();return localGridOverride?{...base,visible:true,color:'#ffff00',opacity:100}:base}
+function setLocalGridHeld(held){if(localGridOverride===held)return;localGridOverride=held;movementRenderCache=null;clearPanPaint();drawFloorSceneOverlay();draw()}
 function gridVisible(){return !floorSceneEditing&&gridDisplayValue().visible!==false}
 function gridColor(){return gridDisplayValue().color||'#70faff'}
 function gridOpacity(){return Math.max(0,Math.min(1,(gridDisplayValue().opacity??65)/100))}
@@ -7768,7 +7768,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  const preserveCameraTextures=cameraPreview&&cameraPanPreview||action==='Test: Pan preview'||action==='Test: Orbit preview';
  const paintTerrainTextures=showTerrainTextures&&(!simplified||preserveCameraTextures);
  const flatTerrainTextures=showTerrainTextures&&simplified&&!paintTerrainTextures;
- const paintVolumeGrids=!simplified;
+ const paintVolumeGrids=localGridOverride||!simplified;
  const ratio=battlefieldPixelRatio(quality,cameraPreview);
  W=width;H=height;S=Math.min(W/(gridLimit(0)+17),H/(gridLimit(1)+6))*zoom;C=Math.cos(angle);D=Math.sin(angle);
  keepBattlefieldVisible();
@@ -8564,7 +8564,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
     else{
      const groundPainted=!f.p&&paintedOverviewGround;
      polygon(f.projected,groundPainted?'#0000':studioWebGLBaseColor(f,theme)||f.leafColor||f.fill,
-      f.p?'#52575b77':gridVisible()&&gridOpacity()>0?gridStrokeColor():null);
+      f.p?(localGridOverride&&f.z!==null?gridStrokeColor():'#52575b77'):gridVisible()&&gridOpacity()>0?gridStrokeColor():null);
      if(f.p?.groundSurface&&f.z!==null)paintFloorImageOnFace(floorImage,f);
     }
    }
@@ -10259,7 +10259,7 @@ function openGroundContext(x,y,clientX,clientY){
   const origin=[Math.floor(pivot[0]+1e-8)+.5,Math.floor(pivot[1]+1e-8)+.5,pivot[2]];
   if(floorAcceptsDestination(origin[0],origin[1],0,0))add('Add scene note…',()=>openPlayerNote({origin}));
  }
- if(canUseJournal())add('Place journal pin here',()=>editJournalPin({shape:'journal',size:1,angle:0,origin:areaAnchor(pivot),marker:'1'}));
+ if(canUseJournal())add('Place journal flag here',()=>editJournalPin({shape:'journal',size:1,angle:0,origin:areaAnchor(pivot),marker:'1'}));
  if(roomProfile?.gm!==false&&!playing&&!terrainLocked)add('Place component…',()=>{
   el('buildTools').querySelector('[data-build-category="0"]').click();
  });

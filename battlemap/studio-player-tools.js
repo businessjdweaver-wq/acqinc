@@ -33,9 +33,10 @@
 
  const label=document.createElement('label');label.textContent='Hold-to-measure shortcut ';
  label.textContent='Player tool shortcuts ';const defaults={select:'s',area:'a',target:'t',measure:'r'},inputs={};for(const [tool,caption] of Object.entries({select:'Select',area:'Area templates',target:'Target',measure:'Hold to measure'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);label.append(field);inputs[tool]=input}
- const displayLabel=document.createElement('div');displayLabel.textContent='Map display shortcuts ';for(const [tool,caption] of Object.entries({flags:'Flags',grid:'Grid'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);displayLabel.append(field);inputs[tool]=input}el('preferencesTitle').after(displayLabel);
+ const displayLabel=document.createElement('div');displayLabel.textContent='Map display shortcuts ';for(const [tool,caption] of Object.entries({flags:'Flags',grid:'Hold to show grid'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);displayLabel.append(field);inputs[tool]=input}el('preferencesTitle').after(displayLabel);
  const hint=document.createElement('small');hint.setAttribute('role','status');displayLabel.append(hint);el('preferencesTitle').after(label);
- let held=null;
+ let held=null,gridHeldCode=null;
+ function releaseGrid(){gridHeldCode=null;setLocalGridHeld(false)}
  const storageKey=()=> 'battlemap.measureHoldKey:'+encodeURIComponent(roomProfile?.name||'local');
  function validKey(k){return /^[a-z]$/.test(k)&&!['e','l','c','m',String(pathKey).toLowerCase()].includes(k)}
  function keys(){const result={...defaults,flags:'f',grid:'g'};try{const legacy=localStorage.getItem(storageKey());if(validKey(legacy||'')&&!Object.values(result).includes(legacy))result.measure=legacy;const saved=JSON.parse(localStorage.getItem(storageKey()+'.tools')||'null');for(const t of Object.keys(result)){const v=saved?.[t];if(validKey(v||'')&&!Object.keys(result).some(other=>other!==t&&result[other]===v))result[t]=v}}catch{}return result}
@@ -103,7 +104,7 @@
  window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target?.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
   const k=keys(),pressed=e.key.toLowerCase();
-  if(pressed===k.flags||pressed===k.grid){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat){if(pressed===k.flags)cycleGuideposts();else toggleLocalGrid()}return}
+  if(pressed===k.flags||pressed===k.grid){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat){if(pressed===k.flags)cycleGuideposts();else{gridHeldCode=e.code;setLocalGridHeld(true)}}return}
   if(roomProfile?.gm!==false||!playing)return;
   if(e.key==='Escape'&&(held||measuring||areaMode||facingTarget)){e.preventDefault();e.stopImmediatePropagation();release(false);exitTool();update();return}
   const action=Object.keys(k).find(t=>k[t]===pressed);
@@ -115,9 +116,9 @@
   held={code:e.code,profile:roomProfile,scene:currentSceneId,route,areaMode,areaOrigin,areaPreview,facingTarget,panMode};
   route=null;areaMode=false;areaOrigin=null;areaPreview=null;facingTarget=null;panMode=false;measuring=true;message('Click two points to measure. Release '+key().toUpperCase()+' to return.');refresh();
  },true);
- window.addEventListener('keyup',e=>{if(held&&e.code===held.code){e.preventDefault();release()}},true);
- window.addEventListener('blur',()=>release());
- document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+ window.addEventListener('keyup',e=>{if(gridHeldCode&&e.code===gridHeldCode){releaseGrid();e.preventDefault()}if(held&&e.code===held.code){e.preventDefault();release()}},true);
+ window.addEventListener('blur',()=>{releaseGrid();release()});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseGrid();release()}});
  const observer=new MutationObserver(update);observer.observe(document.body,{attributes:true,attributeFilter:['class']});observer.observe(ruler,{attributes:true,attributeFilter:['aria-pressed']});observer.observe(areaButton,{attributes:true,attributeFilter:['aria-pressed']});
  update();
 })();
