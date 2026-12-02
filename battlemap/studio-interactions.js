@@ -3195,16 +3195,23 @@ function dimensionDoorIgnoredObject(object){
 function spellRangeTarget(e,token,spell){
  return spellRangeTargetAt(...coords(e),token,spell);
 }
+function spellDestinationSurface(x,y,token){
+ const accept=f=>!dimensionDoorIgnoredObject(f.p)&&!f.standee&&!f.shadow&&Number.isFinite(f.z);
+ const face=hit(x,y,token,true,accept);
+ if(!face)return null;
+ const z=face.z;
+ const [u,v]=inverse(x,y,z);
+ if(face.p?.type==='ropeBridge')return ropeBridgeGridPoint(face.p,u,v,true)??[u,v,z];
+ return [u,v,z];
+}
 function spellRangeTargetAt(x,y,token,spell,square=false){
- const accept=spell==='dimension_door'?face=>!dimensionDoorIgnoredObject(face.p):null;
- if(spell==='dimension_door'){
-  const face=hit(x,y,token,false,accept,true);
-  const [rawU,rawV,z]=measurePoint(x,y,face);
-  return spellRangeTargetInGrid(rawU,rawV,z,token,spell,square);
+ const surface=spellDestinationSurface(x,y,token);
+ if(!surface){
+  const [u,v]=inverse(x,y,token.z);
+  return {...spellRangeTargetInGrid(u,v,token.z,token,spell,square),inRange:false};
  }
- const z=spell==='arcane_eye'?token.z:hit(x,y,token,true,accept)?.z??0;
- const [rawU,rawV]=inverse(x,y,z);
- return spellRangeTargetInGrid(rawU,rawV,z,token,spell,square);
+ const [u,v,z]=surface;
+ return spellRangeTargetInGrid(u,v,z,token,spell,square);
 }
 function spellRangeTargetInGrid(rawU,rawV,z,token,spell,square=false){
  const teleport=spell==='dimension_door';
@@ -3212,7 +3219,7 @@ function spellRangeTargetInGrid(rawU,rawV,z,token,spell,square=false){
  const width=teleport?token.size:1;
  const px=teleport?u-width/2:Math.floor(rawU+1e-8),py=teleport?v-width/2:Math.floor(rawV+1e-8);
  const start=[Math.max(token.x,Math.min(u,token.x+token.size)),Math.max(token.y,Math.min(v,token.y+token.size))];
- const dz=spell==='dimension_door'?z-token.z:0;
+ const dz=z-token.z;
  const range=placementSpellRanges[spell];
  return {u,v,px,py,z,start,inRange:floorAcceptsDestination(px,py,width,width)&&
   (u-start[0])**2+(v-start[1])**2+dz**2<=range**2};
@@ -3300,7 +3307,7 @@ async function placeStandeeSpell(e,target=null){
  if(spell==='arcane_eye'){
   placement.pending=true;
   try{
-   await customizeRoomObject(token,spell,{x:u,y:v,z:token.z});
+   await customizeRoomObject(token,spell,{x:u,y:v,z});
    if(spellPlacement===placement)clearSpellPlacement();
    await pollRoom();
    refresh();
