@@ -3833,6 +3833,7 @@ function playCombatTokenBounds(token){
   top:bounds.top+Math.min(...ys),bottom:bounds.top+Math.max(...ys)};
 }
 function positionPlayCombat(token){
+ if(spellbookHost)return true;
  const bounds=canvas.getBoundingClientRect(),chat=el('rollsPanel');
  const right=chat.hidden?innerWidth:Math.min(innerWidth,chat.getBoundingClientRect().left);
  const viewport={top:Math.max(0,bounds.top),right,bottom:Math.min(innerHeight,bounds.bottom)};
@@ -3859,7 +3860,7 @@ function updatePlayCombatStats(){
  const text=(token.conditions||[]).map(condition=>condition.charAt(0).toUpperCase()+condition.slice(1)).join(' · ');
  if(conditions&&conditions.textContent!==text)conditions.textContent=text;
  const panel=el('playCombatDialog');
- if(panel.open){
+ if(panel.open&&!spellbookHost){
   const rect=panel.getBoundingClientRect(),target=playCombatTokenBounds(token);
   if(combatPanelOverlaps(rect,target)&&!positionPlayCombat(token))panel.close();
  }
@@ -3957,7 +3958,7 @@ function learnBeyondPlayerProfile(character,request){
  try{
   localStorage.setItem(playerRollProfileKey(token),JSON.stringify({source,block,initiative:combatInteger(source.initiative)}));
  }catch{return}
- if(playCombatStandee===token&&el('playCombatDialog').open&&!el('playCombatBody').contains(document.activeElement))
+ if(playCombatStandee===token&&el('playCombatDialog').open&&!combatElement('playCombatBody').contains(combatElement('playCombatBody').ownerDocument.activeElement))
   openPlayCombat(token,token.plannerCombat,activePlayerRollProfile);
 }
 function loadPlayerRollProfile(token){
@@ -4593,14 +4594,14 @@ async function openOwnedStandeeCombat(token){
 }
 function openPlayCombat(token,sharedBlock=token.plannerCombat,session=null){
  if(!playing||!tokens.includes(token)||standeeHidden(token)||roomProfile?.gm===false&&!ownsRoomStandee(token))return;
- const panel=el('playCombatDialog'),body=el('playCombatBody');
+ const panel=el('playCombatDialog'),body=combatElement('playCombatBody');
  closeStandeeHud();
  playCombatStandee=selected=token;
- el('playCombatTitle').textContent=token.displayName||token.name||'Standee';
+ combatElement('playCombatTitle').textContent=token.displayName||token.name||'Standee';
  const player=roomProfile?.gm===false;
  playCombatStats=null;
  body.replaceChildren(...(player?[]:[renderPlayCombatStats(token)]));
- const tabs=el('combatTabs'),reactions=el('combatReactions');
+ const tabs=combatElement('combatTabs'),reactions=combatElement('combatReactions');
  tabs.replaceChildren();reactions.replaceChildren();tabs.hidden=reactions.hidden=!sharedBlock;
  if(canUsePlayerRolls(token)){
   activePlayerRollProfile=session??{ticket:roomProfile.token,scene:roomState.sceneId,record:null,error:''};
@@ -4614,7 +4615,43 @@ function openPlayCombat(token,sharedBlock=token.plannerCombat,session=null){
  if(!panel.open)panel.show();
  body.scrollTop=0;
 }
-const playCombatPanel=el('playCombatDialog'),playCombatHeader=el('playCombatHeader');
+let spellbookPopup=null,spellbookHost=null;
+function combatElement(id){return document.getElementById(id)||spellbookHost?.querySelector('#'+id)||null}
+const playCombatPanel=el('playCombatDialog'),playCombatHeader=combatElement('playCombatHeader');
+function returnCombatWindow(){
+ if(!spellbookHost)return;
+ const win=spellbookPopup;
+ playCombatPanel.append(...Array.from(spellbookHost.children));
+ spellbookHost=null;spellbookPopup=null;
+ playCombatPanel.style.visibility='';
+ document.getElementById('playCombatPopout').textContent='Pop out';
+ if(win&&!win.closed)win.close();
+ if(playCombatStandee&&playCombatPanel.open)positionPlayCombat(playCombatStandee);
+}
+document.getElementById('playCombatPopout').onclick=()=>{
+ if(spellbookHost){returnCombatWindow();return}
+ const win=window.open('','_blank','popup,width=620,height=760,resizable=yes');
+ if(!win){message('Allow pop-ups to open the combat window.');return}
+ const doc=win.document;doc.title='Combat & Spellbook · Battlemap Studio';
+ for(const sheet of document.querySelectorAll('link[rel~="stylesheet"]')){
+  const link=doc.createElement('link');link.rel='stylesheet';link.href=sheet.href;doc.head.append(link);
+ }
+ const style=doc.createElement('style');
+ style.textContent=[...document.querySelectorAll('style')].map(n=>n.textContent).join('\n')+'\nbody{display:block;margin:0;padding:0}#playCombatDialog{position:fixed!important;inset:0!important;width:100%!important;height:100dvh!important;max-height:none!important;display:flex;flex-direction:column;border-radius:0}';
+ doc.head.append(style);
+ const host=doc.createElement('div');host.id='playCombatDialog';doc.body.append(host);
+ spellbookPopup=win;spellbookHost=host;
+ host.append(...Array.from(playCombatPanel.children));
+ playCombatPanel.style.visibility='hidden';
+ combatElement('playCombatPopout').textContent='Return to map';
+ win.addEventListener('pagehide',()=>{if(spellbookPopup===win)returnCombatWindow()});
+ win.addEventListener('keydown',trackCombatRollModifiers,true);
+ win.addEventListener('keyup',trackCombatRollModifiers,true);
+ win.addEventListener('blur',()=>trackCombatRollModifiers({}));
+ host.addEventListener('keydown',event=>{if(event.key==='Escape'&&!facingTarget)returnCombatWindow()});
+};
+playCombatPanel.addEventListener('close',()=>{if(spellbookHost)returnCombatWindow()});
+window.addEventListener('pagehide',()=>{if(spellbookPopup&&!spellbookPopup.closed)spellbookPopup.close()});
 const combatRollModeKey='battlemap.combatRollMode';
 let combatRollMode='normal';
 try{
@@ -4630,10 +4667,10 @@ function effectiveCombatRollMode(event){
 }
 function updateCombatRollMode(){
  const mode=effectiveCombatRollMode(combatRollModifiers);
- for(const button of el('combatRollMode').querySelectorAll('button'))
+ for(const button of combatElement('combatRollMode').querySelectorAll('button'))
   button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
 }
-for(const button of el('combatRollMode').querySelectorAll('button'))button.onclick=()=>{
+for(const button of combatElement('combatRollMode').querySelectorAll('button'))button.onclick=()=>{
  combatRollMode=button.dataset.mode;
  try{localStorage.setItem(combatRollModeKey,combatRollMode)}catch{}
  updateCombatRollMode();
@@ -4649,13 +4686,13 @@ window.addEventListener('keyup',trackCombatRollModifiers,true);
 window.addEventListener('pointerdown',trackCombatRollModifiers,true);
 window.addEventListener('blur',()=>trackCombatRollModifiers({}));
 updateCombatRollMode();
-el('playCombatClose').onclick=()=>{playCombatStandee=null;playCombatPanel.close()};
+combatElement('playCombatClose').onclick=()=>{playCombatStandee=null;playCombatPanel.close()};
 playCombatPanel.addEventListener('keydown',event=>{
- if(event.key==='Escape'&&!facingTarget){event.stopPropagation();el('playCombatClose').click()}
+ if(event.key==='Escape'&&!facingTarget){event.stopPropagation();combatElement('playCombatClose').click()}
 });
 let playCombatDrag=null;
 playCombatHeader.onpointerdown=event=>{
- if(event.button!==0||event.target.closest('button'))return;
+ if(spellbookHost||event.button!==0||event.target.closest('button'))return;
  const rect=playCombatPanel.getBoundingClientRect();
  playCombatDrag={id:event.pointerId,x:event.clientX-rect.left,y:event.clientY-rect.top};
  playCombatHeader.setPointerCapture(event.pointerId);
