@@ -1,6 +1,6 @@
 "use strict";
 
-const el=id=>document.getElementById(id)||((typeof combatPopup!=='undefined'&&combatPopup&&!combatPopup.closed)?combatPopup.document.getElementById(id):null);
+const el=id=>document.getElementById(id);
 el('studioWebGLToggle').onclick=toggleStudioWebGL;
 const types={
  terrace:['Grass terrace',3,2,1,'#718a55','#495539'],
