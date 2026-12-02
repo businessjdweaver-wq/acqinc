@@ -2553,7 +2553,7 @@ function drawJournalPins(){
    }
    anchor.append(leader);
    layer.append(anchor);
-   button.style.left=x+'px';button.style.top=(y-48)+'px';
+   button.style.left=(x-12)+'px';button.style.top=(y-24)+'px';
   }else{
    button.style.left=x+'px';button.style.top=y+'px';
   }
