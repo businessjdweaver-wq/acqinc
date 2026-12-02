@@ -218,6 +218,7 @@ function tacticalMapCells(){
 // Discover short boundary segments only from a directly visible adjacent sample.
 function tacticalObserveWalls(centers,blockers,state,topology){
  const updates={},known=state.topology===topology?state.walls||{}:{};
+ let candidates=0,observed=0;const knownCount=Object.keys(known).length;let addedCount=0;
  const emit=(a,b,z,kind,offset=.06)=>{
   const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
   if(length<.001)return;
@@ -229,14 +230,17 @@ function tacticalObserveWalls(centers,blockers,state,topology){
     if(Math.abs(level-z)> .99||!centers.some(c=>Math.floor(c[2])===level&&Math.hypot(c[0]-m[0],c[1]-m[1])<=12))continue;
     const key=[level,...p,...q].map(v=>Math.round(v*1000)/1000).join(',');
     if(known[key]?.kind===kind)continue;
-    if(Object.keys(known).length+Object.keys(updates).length>=12000&&!known[key])continue;
-    if(![-1,1].some(side=>playerCanSeePoint([m[0]+nx*offset*side,m[1]+ny*offset*side,level],blockers)))continue;
+    if(knownCount+addedCount>=12000&&!known[key])continue;
+    candidates++;
+    if(![-1,1].some(side=>[offset,offset+.15].some(gap=>playerCanSeePoint([m[0]+nx*gap*side,m[1]+ny*gap*side,level],blockers))))continue;
+    observed++;if(!known[key]&&!updates[key])addedCount++;
     updates[key]={a:p,b:q,level,kind};
    }
   }
  };
  for(const piece of windowApertureTerrain()){
-  if(!(piece.type==='wall'||wallVolume(piece))||piece.groundSurface||dimensions(piece)[2]<.65)continue;
+  const [w,d,h]=dimensions(piece);
+  if(!(piece.type==='wall'||wallVolume(piece)||piece.type==='volume'&&!piece.form&&Math.min(w,d)<=.75)||piece.groundSurface||h<.65)continue;
   const poly=terrainFootprint(piece);
   for(let i=0;i<poly.length;i++)emit(poly[i],poly[(i+1)%poly.length],piece.z,'wall');
  }
@@ -256,6 +260,7 @@ function tacticalObserveWalls(centers,blockers,state,topology){
   const b=opening.angle===0?[x+.5+half,y+.5]:[x+.5,y+.5+half];
   emit(a,b,z,opening.secret?'wall':opening.kind==='Window'?'window':opening.open?'open':'door',.08);
  }
+ tacticalScanStatus+=' · wall candidates '+candidates+' · seen '+observed+' · remembered '+(knownCount+addedCount);
  return updates;
 }
 function tacticalMapMarkup(){
