@@ -2691,7 +2691,7 @@ function detachPanel(key,title,laptop=false){
  const width=Math.max(280,Math.min(2000,placement.width||430));
  const height=Math.max(240,Math.min(1600,placement.height||680));
  const coordinates=['left','top'].filter(field=>Number.isFinite(placement[field])).map(field=>field+'='+placement[field]);
- const win=window.open('','_blank',['popup','width='+width,'height='+height,...coordinates].join(','));
+ const win=window.open('','_blank',['popup','resizable=yes','width='+width,'height='+height,...coordinates].join(','));
  if(!win){message('Allow pop-ups for this site to open '+title+' in a separate window.');return}
  const source=el(key+'Panel'),doc=win.document;
  doc.title=title+' · Battlemap Studio';
@@ -2714,6 +2714,11 @@ function detachPanel(key,title,laptop=false){
  const dock=doc.createElement('button');dock.className='detached-return';dock.textContent='Return to map';
  dock.onclick=()=>win.close();
  const host=doc.createElement('div');
+ if(key==='initiative'){
+  doc.body.classList.add('detached-initiative');
+  host.className='detached-initiative-host';
+  css.textContent+='\nbody.detached-initiative{box-sizing:border-box;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden} .detached-initiative-host{flex:1;min-height:0;overflow:auto} #initiativePanel{box-sizing:border-box;max-height:100%;overflow:auto} .detached-initiative .detached-return{flex:none;align-self:flex-start}';
+ }
  doc.body.replaceChildren(dock,host);
  doc.body.classList.toggle('dm-laptop',laptop);
  let spaceHeld=false;
