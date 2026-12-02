@@ -2717,7 +2717,7 @@ function detachPanel(key,title,laptop=false){
  if(key==='initiative'){
   doc.body.classList.add('detached-initiative');
   host.className='detached-initiative-host';
-  css.textContent+='\nbody.detached-initiative{box-sizing:border-box;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden} .detached-initiative-host{flex:1;min-height:0;overflow:auto} #initiativePanel{box-sizing:border-box;max-height:100%;overflow:auto} .detached-initiative .detached-return{flex:none;align-self:flex-start}';
+  css.textContent+='\nhtml:has(body.detached-initiative){height:100%;min-height:0;overflow:hidden} body.detached-initiative{box-sizing:border-box;height:100dvh!important;min-height:0!important;margin:0!important;padding:6px!important;display:flex!important;flex-direction:column;gap:4px;overflow:hidden} body.detached-initiative .detached-initiative-host{flex:1 1 0!important;min-height:0!important;height:auto!important;overflow:auto!important;display:block!important} body.detached-initiative #initiativePanel{position:static!important;box-sizing:border-box;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;margin:0!important;padding:8px!important} body.detached-initiative .detached-return{flex:0 0 auto;align-self:flex-start;margin:0!important}';
  }
  doc.body.replaceChildren(dock,host);
  doc.body.classList.toggle('dm-laptop',laptop);
