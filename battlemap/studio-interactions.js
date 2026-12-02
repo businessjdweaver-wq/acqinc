@@ -2469,6 +2469,15 @@ function cycleGuideposts(){
 }
 el('guidepostsToggle').onclick=cycleGuideposts;
 
+function positionJournalPins(){
+ for(const node of el('journalPins').children){
+  if(!node.journalOrigin)continue;
+  const [x,y]=point(...node.journalOrigin);
+  node.style.left=(x+(node.journalOffsetX||0))+'px';
+  node.style.top=(y+(node.journalOffsetY||0))+'px';
+  node.hidden=x<0||y<0||x>W||y>H;
+ }
+}
 function drawJournalPins(){
  const layer=el('journalPins');
  el('journalManageOpen').hidden=!canUseJournal();
@@ -2496,7 +2505,7 @@ function drawJournalPins(){
   if(!player&&gmGuidepostsMode===1&&pin.shape==='player_note')continue;
   if(!player&&gmGuidepostsMode===2)continue;
   const [x,y]=point(...pin.origin);
-  if(x<0||y<0||x>W||y>H)continue;
+  const outside=x<0||y<0||x>W||y>H;
   const isPublic=pin.shape==='journal_public';
   const button=catalogButton(isPublic?[pin.marker==='📍'?'🚩':pin.marker,pin.journalMarker,pin.title].filter(Boolean).join(' ')||'Read note':pin.marker||'•',()=>isPublic?openPublicJournalPin(pin):pin.shape==='player_note'?openPlayerNote(pin):editJournalPin(pin));
   if(isPublic){
@@ -2534,7 +2543,7 @@ function drawJournalPins(){
   const anchored=pin.shape==='journal'||isPublic;
   if(anchored){
    const anchor=document.createElement('div');
-   anchor.className='journalWorldAnchor';
+   anchor.className='journalWorldAnchor';anchor.journalOrigin=pin.origin;anchor.hidden=outside;
    anchor.style.left=x+'px';anchor.style.top=y+'px';
    const flag=document.createElement('span');
    flag.className='journalWorldCross';
@@ -2557,6 +2566,7 @@ function drawJournalPins(){
   }else{
    button.style.left=x+'px';button.style.top=y+'px';
   }
+  button.journalOrigin=pin.origin;button.journalOffsetX=anchored?-12:0;button.journalOffsetY=anchored?-24:0;button.hidden=outside;
   button.title=pin.title||'Journal flag';
   button.setAttribute('aria-label',button.title);
   layer.append(button);
