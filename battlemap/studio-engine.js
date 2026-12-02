@@ -10786,6 +10786,9 @@ cameraMap.addEventListener('click',e=>{
  }
 },true);
 cameraMap.addEventListener('contextmenu',e=>{
+ // Suppress native menus across the battlefield, including touchpad gestures.
+ // Preserve native editing menus and let existing game handlers receive the event.
+ if(!e.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))e.preventDefault();
  if(phonePress&&e.isTrusted){e.preventDefault();e.stopImmediatePropagation()}
 },true);
 
