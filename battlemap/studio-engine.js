@@ -7420,6 +7420,7 @@ function draw(action,reusePan=false){
   }
   if(performanceDraw){performanceDraw.zoomSnapshot=!!useSnapshot&&snapshotZoom;performanceDraw.panSnapshot=!!useSnapshot&&snapshotPan;}
   }
+  if(cameraMoving||action==='Touch pan'||action==='Floor image camera pan')positionJournalPins();
   if(performanceDraw){
    if(dragFrame){
     if(lastCameraDraw?.drag===drag)performanceDraw.cameraFrameMs=roundedMs(start-lastCameraDraw.start);
