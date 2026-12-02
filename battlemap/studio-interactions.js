@@ -4179,7 +4179,20 @@ function renderPlayerSpellbook(token,session,source,save){
    render();review.replaceChildren(combatText('p','Added to draft. Choose Save spellbook to persist.'));
   }));
  }),review);
- page.append(catalogStatus,picker,importer,list);
+ const openLevels=new Set();
+ const toggleLevels=catalogButton('Expand all',()=>{
+  const groups=[...list.querySelectorAll('details.spellbook-level')];
+  const expand=!groups.every(group=>group.open);
+  openLevels.clear();
+  for(const group of groups){group.open=expand;if(expand)openLevels.add(group.dataset.level)}
+  updateLevelToggle();
+ });
+ function updateLevelToggle(){
+  const groups=[...list.querySelectorAll('details.spellbook-level')];
+  toggleLevels.hidden=!groups.length;
+  toggleLevels.textContent=groups.length&&groups.every(group=>group.open)?'Collapse all':'Expand all';
+ }
+ page.append(catalogStatus,picker,importer,toggleLevels,list);
  let spells=new Map(),loaded=false,loading=false;
  const catalogArgs={ticket:session.ticket,scene_key:session.scene};
  async function load(){
@@ -4257,8 +4270,10 @@ function renderPlayerSpellbook(token,session,source,save){
   for(const {ref,spell} of entries){
    const currentLevel=spell?.level??null;
    if(currentLevel!==previousLevel){
-    const group=document.createElement('details');group.className='spellbook-level';group.open=true;
+    const group=document.createElement('details');group.className='spellbook-level';
     group.dataset.level=String(currentLevel??'unknown');
+    group.open=openLevels.has(group.dataset.level);
+    group.ontoggle=()=>{if(!list.contains(group))return;if(group.open)openLevels.add(group.dataset.level);else openLevels.delete(group.dataset.level);updateLevelToggle()};
     const label=combatText('summary',currentLevel===null?'Unresolved spells':spellLevel(currentLevel));
     label.className='spellbook-level-title';
     groupBody=document.createElement('div');groupBody.className='spellbook-level-body';
@@ -4358,7 +4373,7 @@ function renderPlayerSpellbook(token,session,source,save){
    }else details.append(combatText('p',loaded?'This spell is unavailable in the shared catalog.':'Spell details are awaiting the catalog.'));
 
   }
-  renderChoices();
+  updateLevelToggle();renderChoices();
  }
  search.oninput=level.onchange=spellClass.onchange=renderChoices;
  picker.hidden=true;
