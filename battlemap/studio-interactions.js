@@ -3186,6 +3186,7 @@ function clearSpellPlacement(){
  spellPlacement=null;
  eyeRangeLine?.remove();
  eyeRangeLine=null;
+ spellElevationLabel?.remove();spellElevationLabel=null;
 }
 const placementSpellRanges={arcane_eye:6,find_familiar:2,dimension_door:100};
 function dimensionDoorIgnoredObject(object){
@@ -3195,14 +3196,29 @@ function dimensionDoorIgnoredObject(object){
 function spellRangeTarget(e,token,spell){
  return spellRangeTargetAt(...coords(e),token,spell);
 }
+let spellElevationLabel=null;
 function spellDestinationSurface(x,y,token){
  const accept=f=>!dimensionDoorIgnoredObject(f.p)&&!f.standee&&!f.shadow&&Number.isFinite(f.z);
- const face=hit(x,y,token,true,accept,false,movementSurfaces,true)??hit(x,y,token,true,accept);
- if(!face)return null;
- const z=face.z;
- const [u,v]=inverse(x,y,z);
- if(face.p?.type==='ropeBridge')return ropeBridgeGridPoint(face.p,u,v,true)??[u,v,z];
- return [u,v,z];
+ const candidates=[];
+ for(const source of [movementSurfaces,faces]){
+  const seen=new Set();
+  for(let i=0;i<80;i++){
+   const face=hit(x,y,token,true,f=>accept(f)&&!seen.has(f),false,source,source===movementSurfaces);
+   if(!face)break;
+   seen.add(face);
+   const z=face.z,[u,v]=inverse(x,y,z);
+   const surface=face.p?.type==='ropeBridge'?(ropeBridgeGridPoint(face.p,u,v,true)??[u,v,z]):[u,v,z];
+   if(!candidates.some(p=>Math.abs(p[2]-surface[2])<.01))candidates.push(surface);
+  }
+ }
+ candidates.sort((a,b)=>b[2]-a[2]);
+ const placement=spellPlacement;
+ if(placement){
+  placement.elevationOptions=candidates.map(p=>p[2]);
+  const desired=placement.selectedElevation;
+  if(Number.isFinite(desired))return candidates.find(p=>Math.abs(p[2]-desired)<.01)??null;
+ }
+ return candidates[0]??null;
 }
 function spellRangeTargetAt(x,y,token,spell,square=false){
  const surface=spellDestinationSurface(x,y,token);
@@ -3230,7 +3246,12 @@ el('map').parentElement.addEventListener('pointermove',e=>{
  const placement=spellPlacement;
  if(!placement)return;
  const token=tokens.find(t=>t.roomId===placement.token.roomId)??placement.token;
+ placement.lastPointer=e;
  const {u,v,z,start,inRange}=spellRangeTarget(e,token,placement.spell);
+ if(!spellElevationLabel){spellElevationLabel=document.createElement('div');spellElevationLabel.style.cssText='position:fixed;pointer-events:none;z-index:1001;background:#242d29;color:white;padding:6px 10px;border:1px solid #aaa;border-radius:6px;font-size:13px';document.body.append(spellElevationLabel);}
+ const levels=placement.elevationOptions||[];
+ spellElevationLabel.textContent=(inRange?'Destination: ':'Invalid destination: ')+(Number.isFinite(placement.selectedElevation)?placement.selectedElevation:z)*5+' ft · '+(levels.length>1?'Tab: cycle '+levels.length+' levels':'Tab: cycle levels')+' · Esc: cancel';
+ Object.assign(spellElevationLabel.style,{left:Math.max(4,Math.min(innerWidth-300,e.clientX+16))+'px',top:Math.max(4,e.clientY-42)+'px'});
  const [x,y]=point(...start,token.z),rect=el('map').getBoundingClientRect();
  const left=rect.left+x,top=rect.top+y;
  const [targetX,targetY]=point(u,v,z);
@@ -3244,7 +3265,7 @@ el('map').parentElement.addEventListener('pointermove',e=>{
   width:Math.hypot(dx,dy)+'px',transform:'rotate('+Math.atan2(dy,dx)+'rad)',
   background:inRange?'#6ef0a0':'#ff6464'});
 });
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&spellPlacement){clearSpellPlacement();message('Spell placement canceled.')}});
+window.addEventListener('keydown',e=>{if(e.key==='Tab'&&spellPlacement){e.preventDefault();e.stopImmediatePropagation();const p=spellPlacement,levels=p.elevationOptions||[];if(levels.length){const index=levels.indexOf(p.selectedElevation??levels[0]);p.selectedElevation=levels[(index+(e.shiftKey?levels.length-1:1))%levels.length];if(p.lastPointer)el('map').parentElement.dispatchEvent(new PointerEvent('pointermove',{clientX:p.lastPointer.clientX,clientY:p.lastPointer.clientY,bubbles:false}));}return;}if(e.key==='Escape'&&spellPlacement){clearSpellPlacement();message('Spell placement canceled.')}});
 // Dimension Door visual feedback runs independently of the network request.
 let dimensionDoorAnimation=null;
 const dimensionDoorHidden=new Set();
