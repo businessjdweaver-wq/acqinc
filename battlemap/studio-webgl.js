@@ -827,7 +827,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   if(!assets.has(asset))bytes+=asset.byteCost;
   assets.add(asset);rendered.add(token);
   const position=basePoint(token);
-  const illumination=standeeIllumination(position,blockers,showLighting);
+  const illumination=standeeDisplayIllumination(token,position,blockers,showLighting);
   const light=Array(3).fill(illumination.brightness);
   const height=studioMiniatureSizedHeight(asset,settings.rotation,standeeArtHeight(token)/S,token.size,settings.scale,settings.scaleMode);
   const heading=defaultFacingHeading-((trackingFacing(token)??0)+settings.facing)*Math.PI/180;
