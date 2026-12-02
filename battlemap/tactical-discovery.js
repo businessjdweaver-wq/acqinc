@@ -240,7 +240,7 @@ function tacticalObserveWalls(centers,blockers,state,topology){
  };
  for(const piece of windowApertureTerrain()){
   const [w,d,h]=dimensions(piece);
-  if(!(piece.type==='wall'||wallVolume(piece)||piece.type==='volume'&&!piece.form&&Math.min(w,d)<=.75)||piece.groundSurface||h<.65)continue;
+  if(!(piece.type==='wall'||wallVolume(piece)||piece.type==='volume'&&!piece.form&&Math.min(w,d)<=.75)||piece.groundSurface||legacyFloorSlab(piece)||h<.65)continue;
   const poly=terrainFootprint(piece);
   for(let i=0;i<poly.length;i++)emit(poly[i],poly[(i+1)%poly.length],piece.z,'wall');
  }
