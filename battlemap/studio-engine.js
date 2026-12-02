@@ -8859,7 +8859,10 @@ function rulerPoint(x,y,free=false){
  const target=bridgeFace??face;
  const [u,v,z]=measurePoint(x,y,free&&(target?.standee||target?.shadow)?hit(x,y,null,true):target);
  if(target?.p?.type==='ropeBridge')return ropeBridgeGridPoint(target.p,u,v,!free)??[u,v,z];
- return free?[u,v,z]:[Math.floor(u+1e-8)+.5,Math.floor(v+1e-8)+.5,z];
+ if(free)return [u,v,z];
+ const [gx,gy]=worldToGrid(u,v);
+ const [wx,wy]=gridToWorld(Math.floor(gx+1e-8)+.5,Math.floor(gy+1e-8)+.5);
+ return [wx,wy,z];
 }
 function basePoint(p){return [p.x+p.size/2,p.y+p.size/2,p.z]}
 // Legacy grounded placements can overlap an explicitly walkable floor slab.
