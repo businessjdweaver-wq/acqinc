@@ -2422,12 +2422,32 @@ function openJournalPinContext(pin,x,y){
  const menu=el('terrainContext');menu.replaceChildren();
  const add=(label,action)=>menu.append(catalogButton(label,()=>{menu.hidden=true;if(areas.includes(pin))action()}));
  add('Edit journal pin',()=>editJournalPin(pin));
+ if(pin.image)add('Present image to players',()=>presentJournalImage(pin));
+ if(journalPresentation?.pin===pin)add('Stop presenting image',()=>{journalPresentation=null;refresh();message('Image presentation ended.')});
  const revealed=journalVisibility(pin).revealed;
  add(revealed?'Hide from players':'Reveal to players',()=>setJournalReveal(pin,!revealed));
  add('Close',()=>{});
  positionGroundMenu(menu,x,y);
 }
-let playerJournalScene=null,playerJournalSeen=new Set();
+let playerJournalScene=null,playerJournalSeen=new Set(),lastJournalPresentation=null;
+function presentJournalImage(pin){
+ if(!canUseJournal()||!areas.includes(pin)||!pin.image)return;
+ journalPresentation={pin,scene:currentSceneId,id:crypto.randomUUID(),image:pin.image};
+ refresh();message('Image presentation requested.');
+}
+const journalPresentationDialog=el('journalPresentationDialog');
+el('journalPresentationClose').onclick=()=>journalPresentationDialog.close();
+journalPresentationDialog.onclick=e=>{if(e.target===journalPresentationDialog)journalPresentationDialog.close()};
+journalPresentationDialog.addEventListener('close',()=>el('journalPresentationImage').removeAttribute('src'));
+function updateJournalPresentation(pins){
+ const active=pins.find(p=>p.presentation)?.presentation;
+ if(!active){lastJournalPresentation=null;if(journalPresentationDialog.open)journalPresentationDialog.close();return}
+ if(active.id===lastJournalPresentation)return;
+ lastJournalPresentation=active.id;
+ if(typeof active.image!=='string'||!active.image.startsWith('https://'))return;
+ el('journalPresentationImage').src=active.image;
+ if(!journalPresentationDialog.open)journalPresentationDialog.showModal();
+}
 function openPublicJournalPin(pin){
  if(roomProfile?.gm!==false||!areas.includes(pin))return;
  const dialog=el('publicJournalDialog');
@@ -2466,6 +2486,7 @@ function drawJournalPins(){
  const player=roomProfile?.gm===false;
  const sameScene=playerJournalScene===roomState.sceneId;
  if(player){
+  updateJournalPresentation(pins);
   const dialog=el('publicJournalDialog');
   if(dialog.open){
    const current=pins.find(p=>p.roomId===dialog.dataset.pinId);
@@ -2473,6 +2494,7 @@ function drawJournalPins(){
   }
  }
  for(const pin of [...pins,...notes]){
+  if(pin.presentationOnly)continue;
   if(player&&playerGuidepostsHidden)continue;
   if(!player&&gmGuidepostsMode===1&&pin.shape==='player_note')continue;
   if(!player&&gmGuidepostsMode===2)continue;

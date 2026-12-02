@@ -243,10 +243,15 @@ function playerRoomView(state){
 let roomCursor=-1,roomRound=1,roomBaseline=null,roomPatchTimer=null,roomPatchBusy=false,roomSyncAgain=false,realtimeReady=false,roomChannel=null;
 let outboundRoom=Promise.resolve();
 const buckets=['pieces','tokens','areas'];
+let journalPresentation=null;
 function publicJournalPin(pin){
  const v=journalVisibility(pin);
- if(!v.revealed||!(v.icon||v.marker||v.title||v.description))return null;
- const shared={shape:'journal_public',roomId:pin.roomId,origin:pin.origin.slice(0,3),size:1,angle:0};
+ const visible=v.revealed&&(v.icon||v.marker||v.title||v.description);
+ const presenting=journalPresentation?.pin===pin&&journalPresentation.scene===currentSceneId&&pin.image===journalPresentation.image;
+ if(!visible&&!presenting)return null;
+ const shared={shape:'journal_public',roomId:pin.roomId,origin:visible?pin.origin.slice(0,3):[0,0,0],size:1,angle:0};
+ if(presenting)shared.presentation={id:journalPresentation.id,image:journalPresentation.image};
+ if(!visible){shared.presentationOnly=true;return shared;}
  if(v.icon)shared.marker='📍';
  if(v.marker&&journalSymbols.includes(String(pin.marker)))shared.journalMarker=String(pin.marker);
  if(v.title)shared.title=String(pin.title||'').slice(0,120);
