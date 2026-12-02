@@ -3833,7 +3833,6 @@ function playCombatTokenBounds(token){
   top:bounds.top+Math.min(...ys),bottom:bounds.top+Math.max(...ys)};
 }
 function positionPlayCombat(token){
- if(combatPopup&&!combatPopup.closed)return true;
  const bounds=canvas.getBoundingClientRect(),chat=el('rollsPanel');
  const right=chat.hidden?innerWidth:Math.min(innerWidth,chat.getBoundingClientRect().left);
  const viewport={top:Math.max(0,bounds.top),right,bottom:Math.min(innerHeight,bounds.bottom)};
@@ -3860,7 +3859,7 @@ function updatePlayCombatStats(){
  const text=(token.conditions||[]).map(condition=>condition.charAt(0).toUpperCase()+condition.slice(1)).join(' · ');
  if(conditions&&conditions.textContent!==text)conditions.textContent=text;
  const panel=el('playCombatDialog');
- if(panel.open&&!combatPopup){
+ if(panel.open){
   const rect=panel.getBoundingClientRect(),target=playCombatTokenBounds(token);
   if(combatPanelOverlaps(rect,target)&&!positionPlayCombat(token))panel.close();
  }
@@ -4255,8 +4254,7 @@ function renderPlayerSpellbook(token,session,source,save){
   for(const {ref,spell} of entries){
    const currentLevel=spell?.level??null;
    if(currentLevel!==previousLevel){
-    const group=document.createElement('details');group.className='spellbook-level';group.open=!collapsedSpellLevels.has(String(currentLevel??'unknown'));
-    group.ontoggle=()=>{if(group.open)collapsedSpellLevels.delete(group.dataset.level);else collapsedSpellLevels.add(group.dataset.level)};
+    const group=document.createElement('details');group.className='spellbook-level';group.open=true;
     group.dataset.level=String(currentLevel??'unknown');
     const label=combatText('summary',currentLevel===null?'Unresolved spells':spellLevel(currentLevel));
     label.className='spellbook-level-title';
@@ -4617,35 +4615,6 @@ function openPlayCombat(token,sharedBlock=token.plannerCombat,session=null){
  body.scrollTop=0;
 }
 const playCombatPanel=el('playCombatDialog'),playCombatHeader=el('playCombatHeader');
-const collapsedSpellLevels=new Set();
-let combatPopup=null,combatDock=null;
-function dockCombat(){
- if(!combatDock)return;
- const wasOpen=playCombatPanel.open;
- playCombatPanel.close();
- combatDock.replaceWith(playCombatPanel);combatDock=null;
- el('playCombatPopout').textContent='Pop out';
- const win=combatPopup;combatPopup=null;
- if(win&&!win.closed)win.close();
- if(wasOpen&&playCombatStandee&&positionPlayCombat(playCombatStandee))playCombatPanel.show();
-}
-el('playCombatPopout').onclick=()=>{
- if(combatPopup&&!combatPopup.closed){dockCombat();return}
- const win=window.open('','_blank','popup,width=620,height=760,resizable=yes');
- if(!win){message('Allow pop-ups to detach the combat window.');return}
- combatPopup=win;const doc=win.document;
- doc.title='Combat & Spellbook · Battlemap Studio';
- for(const sheet of document.querySelectorAll('link[rel~="stylesheet"]')){
-  const link=doc.createElement('link');link.rel='stylesheet';link.href=sheet.href;doc.head.append(link);
- }
- const style=doc.createElement('style');style.textContent=[...document.querySelectorAll('style')].map(n=>n.textContent).join('\n')+'\nbody{display:block;margin:0;padding:0}#playCombatDialog[open]{position:fixed!important;inset:0!important;width:100%!important;height:100dvh!important;max-height:none!important;border-radius:0;resize:none!important}';doc.head.append(style);
- combatDock=document.createComment('combat dialog dock');playCombatPanel.before(combatDock);
- playCombatPanel.close();doc.body.append(playCombatPanel);playCombatPanel.show();
- el('playCombatPopout').textContent='Return to map';
- win.addEventListener('pagehide',()=>{if(combatPopup===win){dockCombat();el('playCombatPopout').textContent='Pop out'}});
- win.addEventListener('keydown',trackCombatRollModifiers,true);win.addEventListener('keyup',trackCombatRollModifiers,true);
-};
-window.addEventListener('pagehide',()=>{if(combatPopup&&!combatPopup.closed)combatPopup.close()});
 const combatRollModeKey='battlemap.combatRollMode';
 let combatRollMode='normal';
 try{
@@ -4680,13 +4649,13 @@ window.addEventListener('keyup',trackCombatRollModifiers,true);
 window.addEventListener('pointerdown',trackCombatRollModifiers,true);
 window.addEventListener('blur',()=>trackCombatRollModifiers({}));
 updateCombatRollMode();
-el('playCombatClose').onclick=()=>{playCombatStandee=null;playCombatPanel.close();if(combatPopup)dockCombat()};
+el('playCombatClose').onclick=()=>{playCombatStandee=null;playCombatPanel.close()};
 playCombatPanel.addEventListener('keydown',event=>{
  if(event.key==='Escape'&&!facingTarget){event.stopPropagation();el('playCombatClose').click()}
 });
 let playCombatDrag=null;
 playCombatHeader.onpointerdown=event=>{
- if(combatPopup||event.button!==0||event.target.closest('button'))return;
+ if(event.button!==0||event.target.closest('button'))return;
  const rect=playCombatPanel.getBoundingClientRect();
  playCombatDrag={id:event.pointerId,x:event.clientX-rect.left,y:event.clientY-rect.top};
  playCombatHeader.setPointerCapture(event.pointerId);
