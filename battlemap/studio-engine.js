@@ -1246,6 +1246,8 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
  lights.some(a=>{
   if(performanceDraw)performanceDraw.lightCandidates++;
   if(carriedOnly&&!a.carried&&a.fixture!=='overhead')return false;
+  const intensity=a.fixture==='overhead'?Math.max(0,Math.min(1,(a.intensity??100)/100)):1;
+  if(!intensity)return false;
   const radius=brightOnly?(a.bright??a.radius):a.radius;
   if(!(radius>0))return false;
   const source=lightRangeCenter(a);
@@ -1253,7 +1255,7 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
   const rayStart=a.spell==='dancing'||a.fixture==='chandelier'?source:[source[0],source[1],source[2]+elevation-.65];
   const distance=Math.hypot(...source.map((v,i)=>v-target[i]))*5;
   if(distance>radius)return false;
-  const strength=blend?torchEdgeWeight(distance,radius,4)*(.42+.58*torchEdgeWeight(distance,a.bright??radius,3)):1;
+  const strength=intensity*(blend?torchEdgeWeight(distance,radius,4)*(.42+.58*torchEdgeWeight(distance,a.bright??radius,3)):1);
   if(blend&&!additiveBlend&&strength<=(result?.strength??0))return false;
   const height=.65,pathWalls=a.fixture==='overhead'?0:sceneWallPaths().length;
   const scale=a.fixture==='overhead'?1:pathWalls?
@@ -1269,6 +1271,7 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
    }
    return !additiveBlend&&contribution===1;
   }
+  if(a.fixture==='overhead'&&intensity<1){if(intensity>(result?.transmission??0))result={...a,transmission:intensity};return false}
   if(!pathWalls){result=a;return true}
   if(scale>(result?.transmission??0))result={...a,transmission:scale};
   return scale===1;
@@ -12734,6 +12737,7 @@ function editLightFixture(light){
  const bright=slider('Bright radius',light.bright??light.radius,0,120,1,' ft');
  const dim=slider('Outer dim radius',light.radius,0,120,1,' ft');
  const color=document.createElement('input');color.type='color';color.value=light.tint||'#ffb762';field('Light color',color);
+ const intensity=slider('Brightness',light.intensity??100,0,100,1,'%');
  const additive=document.createElement('input');additive.type='checkbox';additive.checked=light.additive===true;field('Additive lighting',additive);
  const height=slider('Height',Math.round((light.fixtureHeight??fixtureType(light)[4])/fixtureType(light)[4]*100),10,300,1,'%');
  const size=slider('Width',Math.round((light.fixtureScale??1)*100),25,300,1,'%');
@@ -12762,6 +12766,7 @@ function editLightFixture(light){
   for(const input of [height,size])input.closest('label').hidden=chandelier||overhead;
   facing.closest('label').hidden=overhead;
   additive.closest('label').hidden=!overhead;
+  intensity.closest('label').hidden=!overhead;
   const visible=flamingFixtures.has(type.value);
   for(const input of [flameSize,flameColor,flameHeight,flameX,flameY])input.closest('label').hidden=!visible;
   flameVariety.closest('label').hidden=!['campfire','brazier'].includes(type.value);
@@ -12789,7 +12794,7 @@ function editLightFixture(light){
  function readFixtureSettings(){
   const settings={fixture:type.value,bright:bright.valueAsNumber,radius:dim.valueAsNumber,
    tint:color.value,fixtureHeight:fixtureTypes[type.value][4]*height.valueAsNumber/100,fixtureScale:size.valueAsNumber/100,angle:facing.valueAsNumber*Math.PI/180,on:light.on};
-  if(type.value==='overhead')settings.additive=additive.checked;
+  if(type.value==='overhead'){settings.additive=additive.checked;settings.intensity=intensity.valueAsNumber;}
   if(flamingFixtures.has(type.value)){
    Object.assign(settings,{flameScale:flameSize.valueAsNumber/100,flameColor:flameColor.value,
     flameHeight:flameHeight.valueAsNumber,flameX:flameX.valueAsNumber,flameY:flameY.valueAsNumber});
