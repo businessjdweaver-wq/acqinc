@@ -2376,7 +2376,7 @@ function updateJournalManageCount(){
 function openJournalManage(){
  if(!canUseJournal())return;
  journalManageScene=currentSceneId;journalManageSelection.clear();
- for(const key of ['Icon','Title','Description'])el('journalBulk'+key).value='';
+ for(const key of ['Icon','Marker','Title','Description'])el('journalBulk'+key).value='';
  renderJournalManage();el('journalManageDialog').showModal();
 }
 function applyJournalBulk(revealed){
@@ -2384,7 +2384,7 @@ function applyJournalBulk(revealed){
  const pins=journalManagePins().filter(p=>journalManageSelection.has(p));
  const changes={};
  if(typeof revealed==='boolean')changes.revealed=revealed;
- else for(const key of ['Icon','Title','Description']){
+ else for(const key of ['Icon','Marker','Title','Description']){
   const value=el('journalBulk'+key).value;if(value)changes[key.toLowerCase()]=value==='show';
  }
  const changed=pins.filter(p=>Object.entries(changes).some(([k,v])=>journalVisibility(p)[k]!==v));
@@ -2407,7 +2407,7 @@ el('journalBulkHide').onclick=()=>applyJournalBulk(false);
 el('journalManageClose').onclick=()=>el('journalManageDialog').close();
 function journalVisibility(pin){
  const v=pin.playerVisibility||{};
- return {revealed:v.revealed===true,icon:v.icon!==false,title:v.title!==false,description:v.description===true};
+ return {revealed:v.revealed===true,icon:v.icon!==false,marker:v.marker===true,title:v.title!==false,description:v.description===true};
 }
 function setJournalReveal(pin,revealed){
  if(!canUseJournal()||!areas.includes(pin))return;
@@ -2479,7 +2479,7 @@ function drawJournalPins(){
   const [x,y]=point(...pin.origin);
   if(x<0||y<0||x>W||y>H)continue;
   const isPublic=pin.shape==='journal_public';
-  const button=catalogButton(isPublic?[pin.marker,pin.title].filter(Boolean).join(' ')||'Read note':pin.marker||'•',()=>isPublic?openPublicJournalPin(pin):pin.shape==='player_note'?openPlayerNote(pin):editJournalPin(pin));
+  const button=catalogButton(isPublic?[pin.marker,pin.journalMarker,pin.title].filter(Boolean).join(' ')||'Read note':pin.marker||'•',()=>isPublic?openPublicJournalPin(pin):pin.shape==='player_note'?openPlayerNote(pin):editJournalPin(pin));
   if(isPublic){
    button.classList.add('journalRevealed','publicJournalPin');
    if(sameScene&&!playerJournalSeen.has(pin.roomId)){
@@ -2529,6 +2529,7 @@ function editJournalPin(pin){
  const visibility=journalVisibility(pin);
  el('journalReveal').checked=visibility.revealed;
  el('journalShowIcon').checked=visibility.icon;
+ el('journalShowMarker').checked=visibility.marker;
  el('journalShowTitle').checked=visibility.title;
  el('journalShowDescription').checked=visibility.description;
  el('journalSearch').value='';
@@ -2594,7 +2595,7 @@ el('journalForm').onsubmit=e=>{
  if(image)pin.image=image;else delete pin.image;
  Object.assign(pin,{marker:el('journalMarker').value,title:el('journalTitle').value,notes:el('journalNotes').value,node});
  const wasRevealed=journalVisibility(pin).revealed;
- pin.playerVisibility={revealed:el('journalReveal').checked,icon:el('journalShowIcon').checked,title:el('journalShowTitle').checked,description:el('journalShowDescription').checked};
+ pin.playerVisibility={revealed:el('journalReveal').checked,icon:el('journalShowIcon').checked,marker:el('journalShowMarker').checked,title:el('journalShowTitle').checked,description:el('journalShowDescription').checked};
  if(pin.playerVisibility.revealed&&!wasRevealed)journalRevealAnimations.add(pin);
  if(!areas.includes(pin))areas.push(pin);
  journalDialog.close();refresh();

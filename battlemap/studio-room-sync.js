@@ -245,9 +245,10 @@ let outboundRoom=Promise.resolve();
 const buckets=['pieces','tokens','areas'];
 function publicJournalPin(pin){
  const v=journalVisibility(pin);
- if(!v.revealed||!(v.icon||v.title||v.description))return null;
+ if(!v.revealed||!(v.icon||v.marker||v.title||v.description))return null;
  const shared={shape:'journal_public',roomId:pin.roomId,origin:pin.origin.slice(0,3),size:1,angle:0};
  if(v.icon)shared.marker='📍';
+ if(v.marker&&journalSymbols.includes(String(pin.marker)))shared.journalMarker=String(pin.marker);
  if(v.title)shared.title=String(pin.title||'').slice(0,120);
  if(v.description)shared.notes=String(pin.notes||'');
  return shared;
