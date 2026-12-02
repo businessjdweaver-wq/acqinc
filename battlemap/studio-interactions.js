@@ -2537,8 +2537,7 @@ function drawJournalPins(){
    anchor.className='journalWorldAnchor';
    anchor.style.left=x+'px';anchor.style.top=y+'px';
    const flag=document.createElement('span');
-   flag.className='journalWorldFlag';
-   flag.textContent='🚩';
+   flag.className='journalWorldCross';
    flag.setAttribute('aria-hidden','true');
    const leader=document.createElement('span');
    leader.className='journalWorldLeader';
@@ -2547,7 +2546,7 @@ function drawJournalPins(){
     anchor.append(flag);
     for(const animation of button.querySelectorAll('.journalFlagAnimation'))anchor.append(animation);
    }else{
-    flag.className='journalWorldDot';
+    flag.className='journalWorldCross';
     flag.textContent='';
     anchor.append(flag);
     for(const animation of button.querySelectorAll('.journalFlagAnimation'))animation.remove();
