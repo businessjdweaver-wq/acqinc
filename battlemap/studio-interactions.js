@@ -3405,8 +3405,8 @@ function positionCharacterPanel(){
  if(!hudToken)return;
  const panel=el('standeeHud'),[x,y]=point(...basePoint(hudToken));
  panel.style.transform='none';
- panel.style.left=Math.max(8,Math.min(W-panel.offsetWidth-8,x+20))+'px';
- panel.style.top=Math.max(8,Math.min(H-panel.offsetHeight-8,y-panel.offsetHeight-12))+'px';
+ panel.style.left=Math.max(8,Math.min(W-panel.offsetWidth-8,x-panel.offsetWidth/2))+'px';
+ panel.style.top=Math.max(8,Math.min(H-panel.offsetHeight-8,y-190))+'px';
 }
 let hudTorchOnly=false;
 let pendingPolymorph=null;
