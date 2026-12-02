@@ -12165,7 +12165,7 @@ compactCompass.addEventListener('change',syncCompassLayout);
 syncCompassLayout();
 
 canvas.parentElement.addEventListener('wheel',e=>{
- if(e.target!==canvas&&!e.target.closest?.('#visionMarkers button[data-map-handle]'))return;
+ if(e.target!==canvas&&!e.target.closest?.('#visionMarkers button[data-map-handle], #journalPins button'))return;
  e.preventDefault();
  const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?H:1);
  scale(Math.exp(delta*.001*(preferences.scrollZoomDirection===1?1:-1)),...coords(e));

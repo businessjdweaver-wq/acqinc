@@ -36,7 +36,7 @@
  const hint=document.createElement('small');hint.setAttribute('role','status');label.append(hint);el('preferencesTitle').after(label);
  let held=null;
  const storageKey=()=> 'battlemap.measureHoldKey:'+encodeURIComponent(roomProfile?.name||'local');
- function validKey(k){return /^[a-z]$/.test(k)&&!['e',String(pathKey).toLowerCase()].includes(k)}
+ function validKey(k){return /^[a-z]$/.test(k)&&!['e','g',String(pathKey).toLowerCase()].includes(k)}
  function keys(){let result={...defaults};try{const legacy=localStorage.getItem(storageKey());if(validKey(legacy||'')&&!Object.values(defaults).includes(legacy))result.measure=legacy;const saved=JSON.parse(localStorage.getItem(storageKey()+'.tools')||'null');if(saved&&Object.keys(defaults).every(t=>validKey(saved[t]))&&new Set(Object.keys(defaults).map(t=>saved[t])).size===4)result={...defaults,...saved}}catch{}return result}
  function key(){return keys().measure}
  const manage=document.createElement('details');manage.hidden=true;manage.style.cssText='background:var(--panel,#292d27);color:inherit;padding:6px;max-width:240px;max-height:40vh;overflow:auto';
@@ -97,7 +97,7 @@
  target.onclick=()=>{release(false);if(carry||drag||roomState.paused)return;const controlled=tokens.filter(t=>ownsRoomStandee(t)&&!standeeHidden(t));const actor=controlled.includes(selected)?selected:controlled.find(t=>t.roomId===roomProfile.characterKey)??(controlled.length===1?controlled[0]:null);if(actor){exitTool();armFacingTarget(actor);update()}else message('Select your character first.')};
  ruler.addEventListener('click',()=>release(false),true);areaButton.addEventListener('click',()=>release(false),true);
  el('preferences').addEventListener('click',()=>{const k=keys();for(const t in inputs)inputs[t].value=k[t].toUpperCase();hint.textContent=''},true);
- for(const t in inputs)inputs[t].onchange=()=>{const k=keys(),v=inputs[t].value.toLowerCase();if(!validKey(v)||Object.keys(k).some(other=>other!==t&&k[other]===v)){hint.textContent=' Choose an unused letter (not E or the waypoint shortcut).';inputs[t].value=k[t].toUpperCase();return}k[t]=v;try{localStorage.setItem(storageKey()+'.tools',JSON.stringify(k));hint.textContent=' Saved on this device.'}catch{hint.textContent=' Could not save shortcut.'}update()};
+ for(const t in inputs)inputs[t].onchange=()=>{const k=keys(),v=inputs[t].value.toLowerCase();if(!validKey(v)||Object.keys(k).some(other=>other!==t&&k[other]===v)){hint.textContent=' Choose an unused letter (not E, G or the waypoint shortcut).';inputs[t].value=k[t].toUpperCase();return}k[t]=v;try{localStorage.setItem(storageKey()+'.tools',JSON.stringify(k));hint.textContent=' Saved on this device.'}catch{hint.textContent=' Could not save shortcut.'}update()};
  window.addEventListener('keydown',e=>{
   if(roomProfile?.gm!==false||!playing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target?.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
   const k=keys(),pressed=e.key.toLowerCase();

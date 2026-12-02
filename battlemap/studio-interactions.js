@@ -2433,6 +2433,20 @@ function openPublicJournalPin(pin){
  if(!dialog.open)dialog.showModal();
 }
 el('publicJournalClose').onclick=()=>el('publicJournalDialog').close();
+let gmGuidepostsMode=0,playerGuidepostsHidden=false;
+function guidepostsModeLabel(){
+ return roomProfile?.gm===false?(playerGuidepostsHidden?'Hide all pins':'Show all pins'):['Show all pins','Hide player pins','Hide DM pins'][gmGuidepostsMode];
+}
+function cycleGuideposts(){
+ if(roomProfile?.gm===false)playerGuidepostsHidden=!playerGuidepostsHidden;
+ else gmGuidepostsMode=(gmGuidepostsMode+1)%3;
+ drawJournalPins();message('Guideposts: '+guidepostsModeLabel());
+}
+el('guidepostsToggle').onclick=cycleGuideposts;
+window.addEventListener('keydown',e=>{
+ if(e.key.toLowerCase()!=='g'||e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target?.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
+ e.preventDefault();e.stopImmediatePropagation();cycleGuideposts();
+},true);
 function drawJournalPins(){
  const layer=el('journalPins');
  el('journalManageOpen').hidden=!canUseJournal();
@@ -2443,6 +2457,7 @@ function drawJournalPins(){
  playerNotesToggle.setAttribute('aria-pressed',String(showPlayerNotes));
  const notes=visiblePlayerNotes();
  const pins=canUseJournal()?areas.filter(area=>area.shape==='journal'):areas.filter(area=>area.shape==='journal_public');
+ const guide=el('guidepostsToggle');guide.textContent='Guideposts: '+guidepostsModeLabel()+' (G)';guide.setAttribute('aria-label',guide.textContent);
  const player=roomProfile?.gm===false;
  const sameScene=playerJournalScene===roomState.sceneId;
  if(player){
@@ -2453,6 +2468,9 @@ function drawJournalPins(){
   }
  }
  for(const pin of [...pins,...notes]){
+  if(player&&playerGuidepostsHidden)continue;
+  if(!player&&gmGuidepostsMode===1&&(pin.shape==='player_note'||journalVisibility(pin).revealed))continue;
+  if(!player&&gmGuidepostsMode===2&&pin.shape==='journal'&&!journalVisibility(pin).revealed)continue;
   const [x,y]=point(...pin.origin);
   if(x<0||y<0||x>W||y>H)continue;
   const isPublic=pin.shape==='journal_public';
