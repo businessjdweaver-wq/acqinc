@@ -1244,7 +1244,7 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
  let result;
  lights.some(a=>{
   if(performanceDraw)performanceDraw.lightCandidates++;
-  if(carriedOnly&&!a.carried)return false;
+  if(carriedOnly&&!a.carried&&a.fixture!=='overhead')return false;
   const radius=brightOnly?(a.bright??a.radius):a.radius;
   if(!(radius>0))return false;
   const source=lightRangeCenter(a);
@@ -1254,8 +1254,8 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
   if(distance>radius)return false;
   const strength=blend?torchEdgeWeight(distance,radius,4)*(.42+.58*torchEdgeWeight(distance,a.bright??radius,3)):1;
   if(blend&&strength<=(result?.strength??0))return false;
-  const height=.65,pathWalls=sceneWallPaths().length;
-  const scale=pathWalls?
+  const height=.65,pathWalls=a.fixture==='overhead'?0:sceneWallPaths().length;
+  const scale=a.fixture==='overhead'?1:pathWalls?
    sampledLightTransmission(lightRayStart(a,source),[target[0],target[1],target[2]+height],blockers):
    Number(visionRayClear(rayStart,target,blockers));
   if(!scale)return false;
@@ -4987,7 +4987,7 @@ try{const saved=JSON.parse(localStorage.getItem(componentKey));if(Array.isArray(
 function updateComponentOptions(){
  const kind=el('componentKind').value,picker=el('componentTemplate');
  picker.replaceChildren(new Option('Default',''));
- if(kind==='light')picker.add(new Option('Chandelier','builtin-chandelier'));
+ if(kind==='light')picker.add(new Option('Chandelier','builtin-chandelier'),new Option('Overhead light','builtin-overhead'));
  for(const item of componentTemplates.filter(item=>item.kind===kind))picker.add(new Option(item.name,item.id));
  el('deleteComponentTemplate').disabled=!picker.value;
 }
@@ -5017,7 +5017,7 @@ el('deleteComponentTemplate').onclick=()=>{
 el('placeComponent').onclick=()=>{
  if(playing||roomProfile?.gm===false)return;
  const kind=el('componentKind').value,id=el('componentTemplate').value;
- const item=kind==='light'&&id==='builtin-chandelier'?
+ const item=kind==='light'&&id==='builtin-overhead'?{name:'Overhead light',settings:{fixture:'overhead',bright:30,radius:60,tint:'#fff4d6'}}:kind==='light'&&id==='builtin-chandelier'?
   {name:'Chandelier',settings:{fixture:'chandelier',bright:20,radius:40,tint:'#ffd696'}}:
   componentTemplates.find(t=>t.id===id);
  exitTool();
@@ -12509,6 +12509,11 @@ canvas.addEventListener('pointerup',e=>{
  const start=visionStart;visionStart=null;placeVisionObject(start,visionCell(e));
 });
 canvas.addEventListener('pointercancel',()=>{visionStart=null});
+el('visionOverhead').onclick=()=>{
+ if(playing||roomProfile?.gm===false)return;
+ exitTool();visionTool='light';componentPlacement={kind:'light',settings:{fixture:'overhead',bright:30,radius:60,tint:'#fff4d6'},rotation:0};
+ message('Click a surface to place overhead light. Esc exits the tool.');refresh();
+};
 for(const [id,toolName] of [['visionRoom','room'],['visionOpening','opening'],['visionLight','light']]){
  el(id).onclick=()=>{
   if(playing||roomProfile&&!roomProfile.gm)return;
@@ -12532,6 +12537,7 @@ const doorMaterials={
  Tissue:['#95613b','#69452b','#bd8856',.075]
 };
 const fixtureTypes={
+ overhead:['Overhead light',30,60,'#fff4d6',1],
  spellLight:['Spell light',0,10,'#bbddff',.8],
  torch:['Torch',20,40,'#ffb762',.7],
  lantern:['Lantern',30,60,'#ffe19a',.55],
@@ -12575,7 +12581,7 @@ function addFixtureFaces(blockers){
  for(const original of [...visionObjects(),...carried]){
   const light=drag?.fixture===original&&drag.next?{...original,origin:drag.next}:original;
   if(hiddenByCutaway(light))continue;
-  if(light.shape!=='light'||(!light.fixture&&!light.dropped))continue;
+  if(light.shape!=='light'||light.fixture==='overhead'||(!light.fixture&&!light.dropped))continue;
   const [x,y,z]=light.origin;
   const staticFixture=!!(light.fixture&&light.fixture!=='spellLight'&&!light.dropped&&!light.spellOwner&&!carried.includes(original));
   const spellMote=light.fixture==='spellLight'&&light.spell==='dancing';
@@ -12743,10 +12749,11 @@ function editLightFixture(light){
  const flameY=slider('Flame center · front to back',light.flameY??0,-25,25,1,'% of a square');
  const flameVariety=slider('Flame variety',light.flameVariety??0,0,100,1,'%');
  const updateFlameFields=()=>{
-  const chandelier=type.value==='chandelier';
+  const chandelier=type.value==='chandelier',overhead=type.value==='overhead';
   mount.closest('label').hidden=type.value!=='sconce';
   for(const input of [drop,diameter,tiers,candles,material,bodyColor])input.closest('label').hidden=!chandelier;
-  for(const input of [height,size])input.closest('label').hidden=chandelier;
+  for(const input of [height,size])input.closest('label').hidden=chandelier||overhead;
+  facing.closest('label').hidden=overhead;
   const visible=flamingFixtures.has(type.value);
   for(const input of [flameSize,flameColor,flameHeight,flameX,flameY])input.closest('label').hidden=!visible;
   flameVariety.closest('label').hidden=!['campfire','brazier'].includes(type.value);
@@ -13447,7 +13454,7 @@ function playerDoorInOccupiedRoom(object){
 function drawVisionObjects(blockers,standeeReadouts){
  const player=roomProfile?.gm===false;
  const cameraVisible=player?cameraHandleTest(blockers):null;
- const objects=visionObjects().filter(a=>!player||!a.secret&&(a.shape==='light'||a.shape==='opening'&&(a.kind==='Door'||a.kind==='Window')));
+ const objects=visionObjects().filter(a=>!player||a.fixture!=='overhead'&&!a.secret&&(a.shape==='light'||a.shape==='opening'&&(a.kind==='Door'||a.kind==='Window')));
  const active=new Set(),byObject=new Map(),byId=new Map();
  for(const node of visionMarkers.children)if(node.visionObject){
   byObject.set(node.visionObject,node);
@@ -13482,7 +13489,7 @@ function drawVisionObjects(blockers,standeeReadouts){
    button.onkeydown=e=>{if(e.shiftKey&&e.key==='F10' ){e.preventDefault();openVisionActions(button.visionObject,button,true)}};
   }
   button.visionObject=object;
-  button.toggleAttribute('data-hover-handle',object.shape!=='room'&&!doorInReach);
+  button.toggleAttribute('data-hover-handle',object.fixture!=='overhead'&&object.shape!=='room'&&!doorInReach);
   button.toggleAttribute('data-reachable-door',doorInReach);
   const isPlayerDoor=player&&object.kind==='Door';
   button.toggleAttribute('data-player-door',isPlayerDoor);
@@ -13508,7 +13515,7 @@ function drawVisionObjects(blockers,standeeReadouts){
   const label=object.dropped?(object.on?'🔥 Dropped light':'◈ Dropped light'):object.fixture?fixtureType(object)[0]+(object.on?' · on':' · off'):object.shape==='room'?(object.dark?'Dark room':'Room') : object.kind==='Door'?(object.open?'Open door':'Closed door'):object.kind||(object.on?'Light on':'Light off');
   button.classList.toggle('spell-light-target',object.fixture==='spellLight');
   if(object.fixture==='spellLight')button.style.setProperty('--spell-target',Math.max(26,S*.86)+'px');
-  const caption=isPlayerDoor?(object.open?'◯':'▣'):object.fixture==='spellLight'?'':player||playing?(object.shape==='light'?'✦':object.kind==='Window'?'▦':'▯'):object.shape==='room'&&!object.dark?'◈':label;
+  const caption=object.fixture==='overhead'?(object.on?'☀':'☼'):isPlayerDoor?(object.open?'◯':'▣'):object.fixture==='spellLight'?'':player||playing?(object.shape==='light'?'✦':object.kind==='Window'?'▦':'▯'):object.shape==='room'&&!object.dark?'◈':label;
   if(button.textContent!==caption)button.textContent=caption;
   if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
   let hidden=!!visionTool&&object.shape!=='room';
