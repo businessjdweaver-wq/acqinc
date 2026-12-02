@@ -8859,7 +8859,26 @@ function legacyFloorSlab(p){
 }
 function standeeLocalFloor(p,ceiling=p.z){
  const [x,y]=basePoint(p);
- return Math.max(0,...pieces.filter(q=>(q.groundSurface||legacyFloorSlab(q))&&!q.openingCut&&q.z+dimensions(q)[2]<=ceiling+1e-7&&carryPointInsideFloor([x,y],terrainFootprint(q))).map(q=>q.z+dimensions(q)[2]));
+ return Math.max(0,...pieces.filter(q=>(q.groundSurface||legacyFloorSlab(q))&&!q.openingCut&&q.z+dimensions(q)[2]<=ceiling+1e-7&&floorContainsStandeeCenter(q,x,y)).map(q=>q.z+dimensions(q)[2]));
+}
+function floorContainsStandeeCenter(floor,x,y){
+ if(floor.form==='cylinder')return cylinderContainsPoint(floor,x,y);
+ if(!floor.form&&!floor.terrainYaw){
+  const [w,d]=dimensions(floor);
+  return x>=floor.x&&x<floor.x+w&&y>=floor.y&&y<floor.y+d;
+ }
+ return pointInPolygon([x,y],terrainFootprint(floor));
+}
+function resolveGroundedSlab(p){
+ if(p.type!=='standee'||p.flying)return p;
+ const [x,y,z]=basePoint(p);
+ let top=z;
+ for(const floor of pieces){
+  if(!legacyFloorSlab(floor)&&!floor.groundSurface)continue;
+  const surface=floor.z+dimensions(floor)[2];
+  if(floor.z<=z+1e-7&&surface>z&&surface<=z+1+1e-7&&floorContainsStandeeCenter(floor,x,y))top=Math.max(top,surface);
+ }
+ return top===z?p:{...p,z:top};
 }
 function standeeVisionBase(p){
  const base=basePoint(p);
@@ -8869,7 +8888,7 @@ function standeeVisionBase(p){
   if(!(floor.groundSurface||legacyFloorSlab(floor))||floor.openingCut||floor.stairTread||!['volume','terrace','stone','bridge'].includes(floor.type))continue;
   const top=floor.z+dimensions(floor)[2];
   if(floor.z>z+1e-7||top<=z+1e-7||top>z+1+1e-7)continue;
-  if(floor.form==='cylinder'?!cylinderContainsPoint(floor,x,y):!carryPointInsideFloor([x,y],terrainFootprint(floor)))continue;
+  if(!floorContainsStandeeCenter(floor,x,y))continue;
   base[2]=Math.max(base[2],top);
  }
  return base;
@@ -9033,7 +9052,7 @@ function movementSegment(start,end,mover,members=[]){
 function carriedMembers(){return carry?.members||[carry?.piece]}
 function carriedPosition(member){
  const leader=carry.piece;
- return {...member,x:member.x+ghost.x-leader.x,y:member.y+ghost.y-leader.y,z:member.z+ghost.z-leader.z};
+ return resolveGroundedSlab({...member,x:member.x+ghost.x-leader.x,y:member.y+ghost.y-leader.y,z:member.z+ghost.z-leader.z});
 }
 function carryPointInsideFloor(point,polygon){
  const tolerance=1e-7;
@@ -9290,6 +9309,7 @@ function updateCarry(x,y,altKey=false){
   ghost.y=Math.round(ghost.y*8)/8;
  }
  delete ghost.stairLanding;
+ if(!carry.light&&!carry.arcaneEye&&!carry.gmMovementOverride)ghost=resolveGroundedSlab(ghost);
  route.end=basePoint(ghost);
 }
 function positionMoveActions(){
