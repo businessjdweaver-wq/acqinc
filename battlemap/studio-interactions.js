@@ -4262,7 +4262,20 @@ function renderPlayerSpellbook(token,session,source,save){
     spell.level>0?(ref.prepared?'Prepared':'Unprepared'):''].filter(Boolean):[];
    const summary=combatText('summary',[name,...info].join(' · '));
    details.append(summary);
-   list.append(details);
+   const heading=document.createElement('div');
+   heading.style.cssText='display:flex;align-items:flex-start;gap:8px';
+   details.style.cssText='flex:1;min-width:0';
+   const remove=catalogButton('Remove',()=>{
+    if(!valid())return;
+    if(!window.confirm('Remove '+name+' from this character’s spellbook? The shared catalog will not change.'))return;
+    book.spells=book.spells.filter(item=>item!==ref);
+    render();
+    status.textContent=name+' removed from draft. Choose Save spellbook to persist.';
+   });
+   remove.setAttribute('aria-label','Remove '+name+' from spellbook');
+   remove.title='Remove from character spellbook';
+   heading.append(details,remove);
+   list.append(heading);
    if(spell){
     const controls=document.createElement('div'),diceCounts=[];
     controls.className='spellbook-controls';
@@ -4331,7 +4344,7 @@ function renderPlayerSpellbook(token,session,source,save){
      playerProfileField(details,'Prepared',prepared);
     }
    }else details.append(combatText('p',loaded?'This spell is unavailable in the shared catalog.':'Spell details are awaiting the catalog.'));
-   details.append(catalogButton('Remove spell',()=>{book.spells=book.spells.filter(item=>item!==ref);render()}));
+
   }
   renderChoices();
  }
