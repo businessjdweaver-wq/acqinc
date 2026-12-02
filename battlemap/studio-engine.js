@@ -1028,7 +1028,7 @@ function standeeVisibleToObserver(token,blockers=visionBlockers()){
   (preview||ownsRoomStandee(observer)&&!observer.incognito)&&
   !observer.conditions?.includes('dead')&&(!observer.conditions?.includes('blinded')||observer.blindsight>0));
  return samples.some(target=>observers.some(observer=>{
-  const eye=basePoint(observer);
+  const eye=standeeVisionBase(observer);
   eye[2]+=.65;
   return sightlineClear(eye,target,blockers)&&
    (darkvisionReaches(observer,target)||ambientAt(target,blockers)||lightAt(target,blockers));
@@ -1222,7 +1222,7 @@ function roomIsDark([x,y,z]){
  return story?.dark===true;
 }
 function activeLights(){
- return [...areas.filter(a=>a.shape==='light'&&a.on).map(a=>drag?.fixture===a&&drag.next?{...a,origin:drag.next}:a),...tokens.filter(t=>t.torch&&!t.incognito).map(t=>({shape:"light",on:true,carried:true,origin:[t.x+(t.size-1)/2,t.y+(t.size-1)/2,t.z],lightElevation:.65,radius:t.torchDim??40,bright:t.torchBright??20,tint:t.torchColor||"#ffcc80"}) )];
+ return [...areas.filter(a=>a.shape==='light'&&a.on).map(a=>drag?.fixture===a&&drag.next?{...a,origin:drag.next}:a),...tokens.filter(t=>t.torch&&!t.incognito).map(t=>({shape:"light",on:true,carried:true,origin:[t.x+(t.size-1)/2,t.y+(t.size-1)/2,standeeVisionBase(t)[2]],lightElevation:.65,radius:t.torchDim??40,bright:t.torchBright??20,tint:t.torchColor||"#ffcc80"}) )];
 }
 function lightAt(target,blockers,carriedOnly=false,brightOnly=false,blend=false){
  return timeLighting(()=>computeLightAt(target,blockers,carriedOnly,brightOnly,blend));
@@ -1272,7 +1272,7 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
  return result;
 }
 function darkvisionReaches(token,target){
- return Math.hypot(...basePoint(token).map((v,i)=>v-target[i]))*5<=Math.max(token.blindsight||0,token.conditions?.includes('blinded')?0:token.darkvision||0)&&Math.max(token.blindsight||0,token.darkvision||0)>0;
+ return Math.hypot(...standeeVisionBase(token).map((v,i)=>v-target[i]))*5<=Math.max(token.blindsight||0,token.conditions?.includes('blinded')?0:token.darkvision||0)&&Math.max(token.blindsight||0,token.darkvision||0)>0;
 }
 const ambientNames=['Total darkness','Starlight','Moonlight','Overcast','Cloudy','Bright full sun'];
 const ambientRanges=[0,2,4,5,7,9];
@@ -1356,7 +1356,7 @@ function computePlayerCanSeePoint(target,blockers,observers){
  const cache=lightingFrame?.visibility;
  if(cache?.has(key))return cache.get(key);
  const reachable=visionObservers(observers).filter(token=>ownsRoomStandee(token)&&!token.incognito&&!token.conditions?.includes('dead')&&
-  (!token.conditions?.includes('blinded')||token.blindsight>0)&&visionRayClear(basePoint(token),target,blockers));
+  (!token.conditions?.includes('blinded')||token.blindsight>0)&&visionRayClear(standeeVisionBase(token),target,blockers));
  const visible=eyeSees(target,blockers)||reachable.length>0&&(reachable.some(token=>darkvisionReaches(token,target))||
   !!ambientAt(target,blockers)||!!lightAt(target,blockers));
  cache?.set(key,visible);
@@ -6123,11 +6123,11 @@ function queueWorkerSightlines(destination,standee){
     finishFogWorkerJob(job,true);
    };
   }
-  const eye=basePoint(destination);eye[2]+=.65;
+  const eye=standeeVisionBase({...standee,...destination});eye[2]+=.65;
   const points=[...fogRecentSamplePoints.values()].slice(-4096);
   const lightStart=standee.torch&&!standee.incognito&&sceneWallPaths().length
    ?lightRayStart({origin:[destination.x+(standee.size-1)/2,
-     destination.y+(standee.size-1)/2,destination.z],lightElevation:.65}):null;
+     destination.y+(standee.size-1)/2,eye[2]-.65],lightElevation:.65}):null;
   const lightPoints=lightStart&&sharpLightTargetScene===currentSceneId?[...recentSharpLightTargets.values()]:[];
   fogWorkerStats.lastLightBatch={carryingTorch:!!standee.torch,incognito:!!standee.incognito,
    pathWalls:sceneWallPaths().length,targets:lightPoints.length};
@@ -6309,8 +6309,8 @@ function prepareFogObservers(){
    !token.conditions?.includes('dead')&&
    (!token.conditions?.includes('blinded')||!!token.blindsight));
  return {preview,observers:eligible.map(token=>{
-  const eye=basePoint(token);eye[2]+=.65;
-  const distance=basePoint(token);
+  const eye=standeeVisionBase(token);eye[2]+=.65;
+  const distance=standeeVisionBase(token);
   const range=Math.max(Number(token.blindsight)||0,token.conditions?.includes('blinded')?0:Number(token.darkvision)||0)/5;
   return {eye,distance,range,grounded:!token.flying};
  })};
@@ -8835,6 +8835,21 @@ function rulerPoint(x,y,free=false){
  return free?[u,v,z]:[Math.floor(u+1e-8)+.5,Math.floor(v+1e-8)+.5,z];
 }
 function basePoint(p){return [p.x+p.size/2,p.y+p.size/2,p.z]}
+// Legacy grounded placements can overlap an explicitly walkable floor slab.
+// Correct only the optical origin, never movement coordinates or wall blockers.
+function standeeVisionBase(p){
+ const base=basePoint(p);
+ if(p.flying)return base;
+ const [x,y,z]=base;
+ for(const floor of pieces){
+  if(!floor.groundSurface||floor.openingCut||floor.stairTread||wallVolume(floor)||!['volume','terrace','stone','bridge'].includes(floor.type))continue;
+  const top=floor.z+dimensions(floor)[2];
+  if(floor.z>z+1e-7||top<=z+1e-7||top>z+1+1e-7)continue;
+  if(floor.form==='cylinder'?!cylinderContainsPoint(floor,x,y):!carryPointInsideFloor([x,y],terrainFootprint(floor)))continue;
+  base[2]=Math.max(base[2],top);
+ }
+ return base;
+}
 // Return the part of a segment that overlaps the open bounds.
 function movementInterval(start,end,bounds){
  let low=0,high=1;
