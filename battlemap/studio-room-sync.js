@@ -668,6 +668,9 @@ async function connectRoomRealtime(){
    if(realtimeReady)queueRoomPoll();
   });
   client.channel('battlemap-ping-wakeup').on('broadcast',{event:'ping'},()=>queueRoomPoll(55)).subscribe();
+  client.channel('battlemap-standee-base').on('broadcast',{event:'standee_base'},message=>{
+   if((!message?.payload?.sceneId||message.payload.sceneId===roomState.sceneId)&&typeof refreshSharedStandeeBases==='function')void refreshSharedStandeeBases(true);
+  }).subscribe();
  }catch{realtimeReady=false}
 }
 el('roomLobbyChat').onclick=()=>detachPanel('rolls','Chat');
@@ -742,6 +745,7 @@ async function syncRoomOnce(){
   const previousFogPresentation=previousFog?.fogPresentation;
   if(sceneChanged){if(typeof cancelSharedMiniatureLoads==='function')cancelSharedMiniatureLoads();gmVisionArmed=false;gmVisionStandee=null;pendingAreaSpell=null;seenRoomPings.clear();carry=null;ghost=null;drag=null;route=null;selected=null;closeStandeeHud();}
   roomState={...roomState,sceneId:null,...update};
+  if(typeof refreshSharedStandeeBases==='function')void refreshSharedStandeeBases(sceneChanged||!!update.scene);
   if(playerScenePaused()&&(!wasPaused||sceneChanged)){
    if(carry||drag&&!drag.pan&&!drag.orbit){
     clearTimeout(drag?.pingTimer);carry=null;ghost=null;drag=null;route=null;
@@ -863,6 +867,7 @@ async function syncRoomOnce(){
   if(!roomProfile.gm&&update.active)tacticalScheduleScan();
   if(hudToken&&ownsRoomStandee(hudToken))updateHudSize(hudToken);
   const initiativeChanged=(!roomProfile.gm||(!initiativeWritesPending&&initiativeVersionAtRead===initiativeWriteVersion))&&applyRoomInitiative(update.initiative);
+  if(typeof refreshSharedStandeeBases==='function')void refreshSharedStandeeBases();
   if(!roomProfile.gm)for(const token of tokens)if(ownsRoomStandee(token)&&token.roomId===roomProfile.characterKey&&roomProfile.character)token.playerDisplayName=roomProfile.character;
   const fog=fogSettings();
   const fogChanged=wasFogEnabled!==(fog?.fogOfWar===true)||previousFogRevision!==fog?.fogRevision||previousFogPresentation!==fog?.fogPresentation;
@@ -876,6 +881,7 @@ async function syncRoomOnce(){
   if(roomProfile&&['GM session expired.','Choose your profile again.'].includes(err.message)){
    sessionStorage.setItem('battlemap.signOutNotice',err.message);
    roomProfile=null;sessionStorage.removeItem('battlemap.viewedScene');
+  if(typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
  sessionStorage.removeItem('battlemap.roomProfile');location.reload();return;
   }
   console.error('Battlemap room sync failed',err);
@@ -1051,6 +1057,7 @@ campaignSpellButtons[1].onclick=()=>changeCampaignSpellSharing('unshare');
 
 function enterRoom(profile){
  sessionStorage.removeItem('battlemap.signOutNotice');
+ if(roomProfile?.token!==profile.token&&typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
  roomProfile=profile;roomRevision=-1;roomCursor=-1;
  el('playerPreloadPreference').hidden=profile.gm!==false;
  if(profile.gm)void restoreSharedSceneQueue(profile);
@@ -1104,6 +1111,7 @@ el('roomJoin').onsubmit=async e=>{
 };
 async function leaveRoom(idleNotice){
  if(typeof cancelSharedMiniatureLoads==='function')cancelSharedMiniatureLoads();
+ if(typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
  if(roomProfile?.gm){
   try{await roomRpc('gm',{ticket:roomProfile.token,operation:'logout'})}catch(err){if(!idleNotice){message(err.message);return}}
  }

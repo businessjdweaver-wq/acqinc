@@ -1534,7 +1534,8 @@ function paintFlatStandee(f){
  const obscured=standeeObscured(p);
  const settings=!obscured&&!dead&&!p.incognito&&!p.conditions?.includes('invisible')?sceneMiniatureSettings(p):null;
  const look=activeStandeeLook(p);
- const base=!obscured&&!dead&&!p.incognito&&!p.conditions?.includes('invisible')&&(settings||look?.base)?miniatureBaseSettings(settings||{base:look.base}):null;
+ const legacyBase=!obscured&&!dead&&!p.incognito&&!p.conditions?.includes('invisible')&&(settings||look?.base)?miniatureBaseSettings(settings||{base:look.base}):null;
+ const base=!obscured&&!dead&&!p.incognito&&!p.conditions?.includes('invisible')?standeeBaseWithSharedOverride(p,legacyBase):null;
  if(base&&base.shape!=='off'){
   const radius=Math.max(r,standeeGridPixelSize()*p.size*.425*base.size);
   ctx.save();
@@ -1581,7 +1582,8 @@ function paintStandee(f){
  const obscured=standeeObscured(p),targeted=!obscured&&standeeIsTargeted(p);
  if(!f.nativeBase){
  const baseLook=activeStandeeLook(p);
- const customBase=!obscured&&baseLook?.base?miniatureBaseSettings({base:baseLook.base}):null;
+ const legacyBase=!obscured&&baseLook?.base?miniatureBaseSettings({base:baseLook.base}):null;
+ const customBase=!obscured?standeeBaseWithSharedOverride(p,legacyBase):null;
  const custom=customBase&&customBase.shape!=='off';
  const rx=custom?standeeGridPixelSize()*p.size*.5*customBase.size:f.baseWidth*.55,ry=rx*.4;
  const basePath=(factor=1)=>{
@@ -14214,6 +14216,11 @@ function defaultStandeeLook(token){
   front:model&&!token.src?new URL('art/'+model+'-front.svg',location.href).href:'',
   back:model&&!token.src?new URL('art/'+model+'-back.svg',location.href).href:''};
 }
+function standeeLookControlState(){
+ return {name:el('artLookName').value.trim(),front:el('artFront').value.trim(),back:el('artBack').value.trim(),
+  sameImage:el('sameStandeeImage').checked,backFill:el('standeeBackFill').value,backColor:el('standeeBackColor').value,
+  backEnd:el('standeeBackEnd').value,sideThickness:el('standeeSideThickness').value};
+}
 function readLook(){
  const name=el('artLookName').value.trim();
  if(!name){el('artError').textContent='Enter a name for this look.';return false}
@@ -14234,7 +14241,10 @@ function readLook(){
    el('artError').textContent='Link a hosted image for this alternate look.';return false;
   }
   const backFill=el('standeeBackFill').value,sideThickness=roomProfile?.gm===false?Math.max(25,Math.min(75,Number(el('standeeSideThickness').value)||50)):Number(el('standeeSideThickness').value);
- artDraft.looks[artDraft.index]={name,front,back,sameImage:el('sameStandeeImage').checked,backFill,
+  const controls=standeeLookControlState(),baseline=artDraft.originalLookControls?.get(artDraft.index);
+  if(baseline&&JSON.stringify(controls)!==JSON.stringify(baseline)){artDraft.lookControlEdited??=new Set();artDraft.lookControlEdited.add(artDraft.index)}
+  const previous=artDraft.looks[artDraft.index];
+ artDraft.looks[artDraft.index]={...(previous.base?{base:previous.base}:{}),name,front,back,sameImage:el('sameStandeeImage').checked,backFill,
   backColor:el('standeeBackColor').value,backEnd:el('standeeBackEnd').value,
   ...(sideThickness?{sideThickness}:{})};
   el('artError').textContent='';return true;
@@ -14275,6 +14285,8 @@ function showLook(){
  el('artBack').placeholder=uploadedStandeeImage(back)?'Uploaded back image':artDraft.index===0?'art/standee-back.png':'https://…';
  el('artRemoveLook').disabled=artDraft.index===0;
  el('artAddLook').disabled=artDraft.looks.length>=40;
+ artDraft.originalLookControls??=new Map();
+ if(artDraft.index<(artDraft.originalLooks?.length||0)&&!artDraft.originalLookControls.has(artDraft.index))artDraft.originalLookControls.set(artDraft.index,standeeLookControlState());
  el('artError').textContent='';
 }
 function selectedStandees(){return tokens.filter(token=>playStandeeGroup.has(token))}
@@ -14374,7 +14386,7 @@ function updateStandeeHealthReadout(token){
 }
 function openStandeeArt(token){
  configureMarkerEditor(false);
- artDraft={token,size:token.size,sizeIndex:standeeSizeIndex(token),index:token.activeLook??0,looks:token.looks?structuredClone(token.looks):[defaultStandeeLook(token)]};
+ artDraft={token,size:token.size,sizeIndex:standeeSizeIndex(token),index:token.activeLook??0,looks:token.looks?structuredClone(token.looks):[defaultStandeeLook(token)],originalLooks:structuredClone(token.looks||[defaultStandeeLook(token)]),originalActiveLook:token.activeLook??0};
  el('standeeDisplayName').value=token.displayName||'';
  el('standeeDdbUrl').value=token.ddbCharacterUrl||'';
  el('standeeNameVisibility').value=token.nameVisibility||0;
@@ -14410,6 +14422,14 @@ function openStandeeArt(token){
  el('standeeLooks').open=player;showLook();
  void openMiniatureEditor(token);
  el('standeeArtDialog').showModal();
+ artDraft.originalFormState=standeeArtControlState();
+}
+function standeeArtControlState(){
+ return {name:el('standeeDisplayName').value,ddb:el('standeeDdbUrl').value,nameVisibility:el('standeeNameVisibility').value,
+  size:artDraft?.sizeIndex,flying:el('standeeFlying').checked,altitude:el('standeeAltitude').value,
+  movement:el('standeeMovementSide').value,role:el('standeeRole').value,maxHp:el('standeeMaxHp').value,initiative:el('standeeInitMod').value,
+  incognito:el('standeeIncognito').checked,squad:el('standeeSquad').value,vision:el('standeeVisionType').value,visionRange:el('standeeDarkvision').value,
+  targeted:el('standeeTargeted').checked,conditions:[...el('standeeMarks').querySelectorAll('[data-condition]:checked')].map(input=>input.value).sort()};
 }
 function updateStandeeSize(){
  const {name,footprint}=standeeSizes[artDraft.sizeIndex];
@@ -14428,12 +14448,14 @@ el('standeeFlying').onchange=el('standeeAltitude').oninput=updateStandeeAltitude
 el('artLook').onchange=e=>{
  const index=Number(e.target.value);
  if(!readLook()){e.target.value=artDraft.index;return}
- artDraft.index=index;showLook();
+ const previous=artDraft.index,token=artDraft.token;
+ artDraft.index=index;showLook();void selectMiniatureBaseLook(token,previous,index);
 };
 el('artAddLook').onclick=()=>{
  if(!readLook())return;
+ const previous=artDraft.index,token=artDraft.token;
  artDraft.looks.push({name:'Look '+(artDraft.looks.length+1),front:'',back:''});
- artDraft.index=artDraft.looks.length-1;showLook();el('artLookName').focus();
+ artDraft.index=artDraft.looks.length-1;showLook();void selectMiniatureBaseLook(token,previous,artDraft.index);el('artLookName').focus();
 };
 el('artRemoveLook').onclick=()=>{
  artDraft.looks.splice(artDraft.index,1);
@@ -14506,19 +14528,35 @@ el('standeeArtForm').onsubmit=async e=>{
  if(!readLook()){el('standeeLooks').open=true;return}
  const draft=artDraft;
  const {token,looks,index}=draft;
+ const looksChanged=index!==(draft.originalActiveLook??token.activeLook??0)||looks.length!==(draft.originalLooks?.length||0)||!!draft.lookControlEdited?.size;
+ const baseChanges=sharedStandeeBaseContext(token)?changedMiniatureBaseSlots(token,index):[];
+ const appearanceChanged=miniatureEditorAppearanceChanged(token);
+ const artSettingsChanged=JSON.stringify(standeeArtControlState())!==JSON.stringify(draft.originalFormState);
  if(roomProfile?.gm===false){
   if(!token||roomProfile?.gm===false&&!ownsRoomStandee(token))return;
   const submit=e.submitter;
   if(submit)submit.disabled=true;
   try{
-   await saveMiniatureEditor(token);
+   if(appearanceChanged)await saveMiniatureEditor(token);
    if(artDraft!==draft)return;
-   await customizeRoomObject(token,'looks',{looks,activeLook:index});
+   if(looksChanged)await customizeRoomObject(token,'looks',{looks,activeLook:index});
+   for(const [lookIndex,base] of baseChanges)if(lookIndex===index)await saveSharedStandeeBase(token,base,lookIndex);
    el('standeeArtDialog').close();await pollRoom();
   }
   catch(err){el('artError').textContent=err.message;await pollRoom()}
   finally{if(submit)submit.disabled=false}
   return;
+ }
+ if(baseChanges.length&&!looksChanged&&!appearanceChanged&&!artSettingsChanged&&!faceAfterSave){
+  try{
+   if(sharedStandeeBaseContext(token)&&!(roomBaseline?.tokens||[]).some(item=>item.roomId===token.roomId)){
+    await flushRoomPatch();
+    if(roomPatchPending||roomPatchBusy)throw Error('The standee placement must finish synchronizing before its base can be saved.');
+   }
+   for(const [lookIndex,base] of baseChanges)await saveSharedStandeeBase(token,base,lookIndex);
+  }
+  catch(error){el('artError').textContent=error.message;return}
+  el('standeeArtDialog').close();return;
  }
  const ddbUrl=el('standeeDdbUrl').value.trim();
  const ddbId=ddbCharacterIdFromUrl(ddbUrl);
@@ -14541,7 +14579,16 @@ el('standeeArtForm').onsubmit=async e=>{
   el('artError').textContent=artDraft.size!==token.size?'The new base does not fit here. Move the standee to an open area or choose a smaller size.':'That altitude intersects terrain or another standee. Choose a clear height or move to a landing spot.';return;
  }
  const replacingDefault=token.looks?.[0]&&['front','back'].some(side=>uploadedStandeeImage(token.looks[0][side])&&token.looks[0][side]!==looks[0][side]);
- try{await saveMiniatureEditor(token)}catch(error){el('artError').textContent=error.message;return}
+ try{
+  if(appearanceChanged||!sharedStandeeBaseContext(token))await saveMiniatureEditor(token);
+  if(sharedStandeeBaseContext(token)&&baseChanges.length&&!(roomBaseline?.tokens||[]).some(item=>item.roomId===token.roomId)){
+   await flushRoomPatch();
+   if(roomPatchPending||roomPatchBusy)throw Error('The standee placement must finish synchronizing before its base can be saved.');
+  }
+  if(sharedStandeeBaseContext(token))for(const [lookIndex,base] of baseChanges){
+   if(lookIndex<(token.looks?.length||1))await saveSharedStandeeBase(token,base,lookIndex);
+  }
+ }catch(error){el('artError').textContent=error.message;return}
  if(artDraft!==draft)return;
  if(!replacingDefault)remember();
  token.x=position.x;token.y=position.y;token.flying=position.flying;token.z=position.z;token.size=position.size;
@@ -14568,6 +14615,14 @@ el('standeeArtForm').onsubmit=async e=>{
  token.manualTarget=el('standeeTargeted').checked;
  if(token.manualTarget&&!wasTargeted)faceTarget(token);
  token.conditions=[...el('standeeMarks').querySelectorAll('[data-condition]:checked')].map(input=>input.value);
+ const newLookBaseChanges=baseChanges.filter(([lookIndex])=>lookIndex>=(draft.originalLooks?.length||token.looks.length));
+ if(sharedStandeeBaseContext(token)&&newLookBaseChanges.length&&looksChanged){
+  try{
+   await flushRoomPatch();
+   if(roomPatchPending||roomPatchBusy)throw Error('The new look must finish synchronizing before its base can be saved.');
+   for(const [lookIndex,base] of newLookBaseChanges)await saveSharedStandeeBase(token,base,lookIndex);
+  }catch(error){el('artError').textContent=error.message;return}
+ }
  el('standeeArtDialog').close();
  if(faceAfterSave)armFacingTarget(token);else refresh();
 };

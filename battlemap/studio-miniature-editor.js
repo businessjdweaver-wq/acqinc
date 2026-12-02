@@ -5,6 +5,9 @@ const miniatureFileLimit=24*1024*1024;
 const miniatureBaseDefault={shape:'off',pattern:'solid',size:1,color:'#6b4b32',rimColor:'#241b16',ringCount:0,ringWidth:.28,ringColors:['#a54138','#d6ae48','#428baf']};
 const miniatureRequests=new Map();
 let miniatureWorker=null,miniatureRequestId=0,miniatureEditor=null;
+const sharedStandeeBaseCache=new Map();
+let sharedStandeeBaseScene='',sharedStandeeBaseFetch=null,sharedStandeeBaseFetchedAt=0,sharedStandeeBaseGeneration=0;
+function resetSharedStandeeBaseCache(){sharedStandeeBaseGeneration++;sharedStandeeBaseCache.clear();sharedStandeeBaseScene='';sharedStandeeBaseFetch=null;sharedStandeeBaseFetchedAt=0}
 
 function miniatureBaseSettings(settings){
  const base=settings?.base||{};
@@ -24,6 +27,145 @@ function miniatureBaseFromControls(){
   size:Number(el('miniatureBaseSize').value)/100,color:el('miniatureBaseColor').value,
   rimColor:el('miniatureBaseRimColor').value,ringCount:Number(el('miniatureBaseRingCount').value),ringWidth:Number(el('miniatureBaseRingWidth').value)/100,
   ringColors:[0,1,2].map(i=>el('miniatureBaseRing'+i).value)}});
+}
+
+function sharedStandeeBaseIdentity(token){return token?.characterRoomId||token?.roomId||null}
+function sharedStandeeBaseContext(token){return !!(roomState.sceneId&&token?.roomId&&
+ (roomProfile?.gm===false||roomProfile?.gm&&roomDraftAttached&&currentSceneId===roomState.sceneId))}
+function sharedStandeeBaseKey(identity,index){return identity+'\u0000'+(Number.isInteger(index)?index:0)}
+function sharedStandeeBaseLookup(token,index=token?.activeLook??0){
+ const identity=sharedStandeeBaseIdentity(token);
+ if(!identity)return null;
+ return sharedStandeeBaseCache.get(sharedStandeeBaseKey(identity,index))||null;
+}
+function standeeBaseWithSharedOverride(token,fallback,index=token?.activeLook??0){
+ const entry=sharedStandeeBaseLookup(token,index);
+ return entry?.loaded&&entry.base?miniatureBaseSettings({base:entry.base}):fallback;
+}
+function sameMiniatureBase(a,b){return JSON.stringify(a)===JSON.stringify(b)}
+function miniatureEditorAppearanceChanged(token){
+ const draft=miniatureEditor;
+ if(draft?.token!==token)return true;
+ return !draft.initialControlState||JSON.stringify(miniatureAppearanceControlState(draft))!==JSON.stringify(draft.initialControlState);
+}
+function miniatureAppearanceControlState(draft){
+ return {enabled:el('miniatureMode').value==='3d',id:draft.id,scale:Number(el('miniatureScale').value)/100,scaleMode:el('miniatureScaleMode').value,
+  facing:Number(el('miniatureFacing').value),rotation:miniatureRotationFromControls(),doubleSided:el('miniatureDoubleSided').checked,
+  forceOpaque:el('miniatureForceOpaque').checked,stlTarget:Number(el('miniatureStlResolution').value),
+  paint:draft.paint||{},edgeStyle:el('miniatureEdgeStyle').value,edgeSmoothing:Number(el('miniatureEdgeSmoothing').value)/100,
+  edgeSensitivity:Number(el('miniatureEdgeSensitivity').value)/100,edgeWidth:Number(el('miniatureEdgeWidth').value),
+  edgeColor:el('miniatureEdgeColor').value,sculptShade:Number(el('miniatureSculptShade').value)/100,
+  finishes:miniatureFinishFromControls()};
+}
+async function loadSharedStandeeBase(token,index=token?.activeLook??0){
+ const identity=sharedStandeeBaseIdentity(token),scene=roomState.sceneId,ticket=roomProfile?.token,key=sharedStandeeBaseKey(sharedStandeeBaseIdentity(token),index);
+ if(!identity||!scene||!ticket)return null;
+ const cached=sharedStandeeBaseCache.get(key);
+ if(cached?.loaded)return cached.base;
+ await refreshSharedStandeeBases();
+ const refreshed=sharedStandeeBaseCache.get(key);
+ if(refreshed?.loaded)return refreshed.base;
+ if(roomProfile?.gm!==true&&roomProfile?.gm!==false)return null;
+ const generation=sharedStandeeBaseGeneration;
+ const result=await roomRpc('standee_base_get',{ticket,requested_scene:scene,object_id:roomProfile?.gm===true?identity:token.roomId,look_index:index});
+ if(roomProfile?.token!==ticket||roomState.sceneId!==scene)return null;
+ if(generation===sharedStandeeBaseGeneration&&typeof result?.identity==='string'){
+  sharedStandeeBaseCache.set(sharedStandeeBaseKey(result.identity,result.lookIndex??index),{identity:result.identity,lookIndex:result.lookIndex??index,base:result.base||null,loaded:true,targeted:true});
+  draw('Shared standee base loaded');
+ }
+ return result?.base||null;
+}
+function setMiniatureBaseControls(base){
+ const value=miniatureBaseSettings({base});
+ el('miniatureBaseShape').value=value.shape;el('miniatureBasePattern').value=value.pattern;
+ el('miniatureBaseSize').value=String(value.size*100);el('miniatureBaseColor').value=value.color;
+ el('miniatureBaseRimColor').value=value.rimColor;el('miniatureBaseRingCount').value=String(value.ringCount);
+ el('miniatureBaseRingWidth').value=String(Math.round(value.ringWidth*100));
+ value.ringColors.forEach((color,i)=>el('miniatureBaseRing'+i).value=color);
+ updateMiniatureEditor();
+ return value;
+}
+async function selectMiniatureBaseLook(token,previousIndex,nextIndex){
+ const draft=miniatureEditor;
+ if(draft?.token!==token||previousIndex===nextIndex)return;
+ const prior=miniatureBaseFromControls();
+ draft.baseEdits??=new Map();draft.baseInitials??=new Map();
+ draft.baseEdits.set(previousIndex,prior);
+ if(draft.baseEdits.has(nextIndex)){
+  setMiniatureBaseControls(draft.baseEdits.get(nextIndex));
+  draft.baseIndex=nextIndex;
+  return;
+ }
+ const fallback=miniatureBaseSettings({base:artDraft.looks[nextIndex]?.base??draft.initial?.base});
+ const cached=sharedStandeeBaseLookup(token,nextIndex),next=cached?.loaded&&cached.base?miniatureBaseSettings({base:cached.base}):fallback;
+ setMiniatureBaseControls(next);
+ if(!draft.baseInitials.has(nextIndex))draft.baseInitials.set(nextIndex,next);
+ draft.baseIndex=nextIndex;
+ if(sharedStandeeBaseContext(token)&&!cached?.loaded){
+  const request=++draft.baseSelectionSeq|| (draft.baseSelectionSeq=1);
+  const ids=['miniatureBaseShape','miniatureBasePattern','miniatureBaseSize','miniatureBaseColor','miniatureBaseRimColor','miniatureBaseRingCount','miniatureBaseRingWidth','miniatureBaseRing0','miniatureBaseRing1','miniatureBaseRing2'];
+  for(const id of ids)el(id).disabled=true;
+  const shared=await loadSharedStandeeBase(token,nextIndex);
+  if(miniatureEditor===draft&&draft.baseSelectionSeq===request&&artDraft?.token===token&&artDraft.index===nextIndex){
+   const current=miniatureBaseFromControls();
+   if(sameMiniatureBase(current,next)){
+    const resolved=shared?miniatureBaseSettings({base:shared}):fallback;
+    setMiniatureBaseControls(resolved);draft.baseInitials.set(nextIndex,resolved);
+   }
+   for(const id of ids)el(id).disabled=false;
+  }
+ }
+}
+function changedMiniatureBaseSlots(token,currentIndex){
+ const draft=miniatureEditor;
+ if(draft?.token!==token)return [];
+ const values=new Map(draft.baseEdits||[]);
+ values.set(currentIndex,miniatureBaseFromControls());
+ return [...values].filter(([index,value])=>draft.baseInitials.has(index)&&!sameMiniatureBase(value,draft.baseInitials.get(index)));
+}
+function applySharedStandeeBases(rows){
+ const next=new Map();
+ const liveIdentity=new Set((tokens||[]).map(sharedStandeeBaseIdentity).filter(Boolean));
+ const baselineIdentity=new Set((roomBaseline?.tokens||[]).map(sharedStandeeBaseIdentity).filter(Boolean));
+ for(const [key,value] of sharedStandeeBaseCache){
+  if(value.targeted&&liveIdentity.has(value.identity)&&!baselineIdentity.has(value.identity))next.set(key,value);
+ }
+ for(const row of rows||[])if(typeof row?.identity==='string'&&Number.isInteger(row.lookIndex))next.set(sharedStandeeBaseKey(row.identity,row.lookIndex),{identity:row.identity,lookIndex:row.lookIndex,base:row.base||null,loaded:true});
+ const before=JSON.stringify([...sharedStandeeBaseCache].sort(([a],[b])=>a.localeCompare(b)));
+ const after=JSON.stringify([...next].sort(([a],[b])=>a.localeCompare(b)));
+ sharedStandeeBaseCache.clear();
+ for(const [identity,value] of next)sharedStandeeBaseCache.set(identity,value);
+ sharedStandeeBaseFetchedAt=Date.now();
+ if(before!==after)draw('Shared standee bases synchronized');
+}
+async function refreshSharedStandeeBases(force=false){
+ const scene=roomState.sceneId,ticket=roomProfile?.token;
+ if(!scene||!ticket)return;
+ if(sharedStandeeBaseScene!==scene){sharedStandeeBaseScene=scene;sharedStandeeBaseCache.clear();sharedStandeeBaseFetchedAt=0;sharedStandeeBaseFetch=null}
+ if(sharedStandeeBaseFetch)return sharedStandeeBaseFetch;
+ if(!force&&Date.now()-sharedStandeeBaseFetchedAt<15000)return;
+ const generation=++sharedStandeeBaseGeneration;
+ const request=roomRpc('standee_base_get',{ticket,requested_scene:scene,object_id:null}).then(result=>{
+  if(generation!==sharedStandeeBaseGeneration)return;
+  if(roomProfile?.token!==ticket||roomState.sceneId!==scene)return;
+  const rows=Array.isArray(result?.appearances)?result.appearances:[];
+  applySharedStandeeBases(rows);
+ }).catch(error=>console.warn('Shared standee bases unavailable:',error.message)).finally(()=>{if(sharedStandeeBaseFetch===request)sharedStandeeBaseFetch=null});
+ sharedStandeeBaseFetch=request;
+ return request;
+}
+async function saveSharedStandeeBase(token,base,index=token?.activeLook??0){
+ const scene=roomState.sceneId,ticket=roomProfile?.token,object=token?.roomId;
+ if(!scene||!ticket||!object)throw Error('Activate a shared scene before saving this base.');
+ const result=await roomRpc('standee_base_set',{ticket,requested_scene:scene,object_id:object,look_index:index,value:base});
+ if(roomProfile?.token!==ticket||roomState.sceneId!==scene)throw Error('The scene changed while saving the shared base.');
+ sharedStandeeBaseGeneration++;
+ sharedStandeeBaseFetch=null;
+ if(typeof result?.identity==='string')sharedStandeeBaseCache.set(sharedStandeeBaseKey(result.identity,result.lookIndex??index),{identity:result.identity,lookIndex:result.lookIndex??index,base:result.base||null,loaded:true});
+ const hint=sharedStandeeBaseIdentity(token);
+ if(hint&&typeof result?.identity==='string'&&hint!==result.identity)sharedStandeeBaseCache.set(sharedStandeeBaseKey(hint,index),{identity:hint,lookIndex:index,base:result.base||null,loaded:true});
+ sharedStandeeBaseFetchedAt=0;
+ draw('Shared standee base saved');
 }
 
 function miniatureAccount(){
@@ -342,7 +484,9 @@ function sceneMiniatureSettings(token){
  if(Object.hasOwn(token,'miniature')){
   const settings=normalizedSharedMiniature(token.miniature);
   if(settings?.enabled&&settings.paintRef&&(!sharedPaintLoads.has(settings)||sharedPaintLoads.get(settings).retryAt<=Date.now()))void hydrateSharedMiniaturePaint(settings,token).catch(error=>console.warn('Miniature paint unavailable:',error.message));
-  return settings?.enabled?settings:null;
+  if(!settings?.enabled)return null;
+  const base=standeeBaseWithSharedOverride(token,settings.base);
+  return base===settings.base?settings:{...settings,base};
  }
  const key=miniatureAssignmentKey(token);
  if(!key)return null;
@@ -355,7 +499,9 @@ function sceneMiniatureSettings(token){
   });
  }
  const settings=miniatureAssignments.get(key);
- return settings?.enabled?settings:null;
+ const base=standeeBaseWithSharedOverride(token,settings?.base);
+ const effective=settings&&base!==settings.base?{...settings,base}:settings;
+ return effective?.enabled?effective:null;
 }
 function sceneMiniatureAsset(id,assetKey,settings,token){
  const entry=miniatureAssets.get(assetKey);
@@ -476,6 +622,8 @@ async function openMiniatureEditor(token){
  try{
   const [library,settings]=await Promise.all([localMiniatureLibrary(),(Object.hasOwn(token,'miniature')?Promise.resolve(normalizedSharedMiniature(token.miniature)):savedValue(miniatureAssignmentKey(token),null))]);
   if(miniatureEditor!==draft)return;
+  if(sharedStandeeBaseContext(token))await refreshSharedStandeeBases();
+  if(miniatureEditor!==draft)return;
   const select=el('miniatureLibrary');
   select.replaceChildren(new Option('Choose a saved miniature',''),...library.map(({name,id})=>new Option(name,id)));
   if(settings?.paintRef)await hydrateSharedMiniaturePaint(settings,token);
@@ -483,15 +631,11 @@ async function openMiniatureEditor(token){
   draft.initial=settings;
   draft.paint={...(settings?.paint||{})};draft.paintUndo=[];draft.paintRedo=[];
   setMiniatureFinishControls(settings?.finishes);
-   const base=miniatureBaseSettings(settings?.enabled?settings:{base:token.looks?.[token.activeLook??0]?.base??settings?.base});
-   el('miniatureBaseShape').value=base.shape;
-   el('miniatureBasePattern').value=base.pattern;
-   el('miniatureBaseSize').value=String(base.size*100);
-   el('miniatureBaseColor').value=base.color;
-   el('miniatureBaseRimColor').value=base.rimColor;
-    el('miniatureBaseRingCount').value=String(base.ringCount);
- el('miniatureBaseRingWidth').value=String(Math.round(base.ringWidth*100));
-    base.ringColors.forEach((c,i)=>el('miniatureBaseRing'+i).value=c);
+   const lookIndex=artDraft?.token===token?artDraft.index:token.activeLook??0;
+   const sharedBase=sharedStandeeBaseContext(token)?await loadSharedStandeeBase(token,lookIndex):null;
+   if(miniatureEditor!==draft)return;
+   const base=setMiniatureBaseControls(sharedBase||token.looks?.[lookIndex]?.base||settings?.base);
+   draft.baseIndex=lookIndex;draft.baseEdits=new Map();draft.baseInitials=new Map([[lookIndex,base]]);
 
   if(settings?.id){
    draft.id=settings.id;
@@ -507,6 +651,7 @@ async function openMiniatureEditor(token){
    if(settings.stlTarget)el('miniatureStlResolution').value=String(settings.stlTarget);
    if(settings.enabled)await chooseStudioMiniature(settings.id);
   }
+  draft.initialControlState=miniatureAppearanceControlState(draft);
  }catch(error){
   if(miniatureEditor===draft)el('miniatureStatus').textContent=error.message;
  }finally{
@@ -574,7 +719,7 @@ async function saveMiniatureEditor(token){
  if(draft?.token!==token)return;
  if(draft.saving)throw Error('The miniature is already being saved.');
  const enabled=el('miniatureMode').value==='3d';
- if(!enabled&&artDraft?.token===token){
+ if(!enabled&&artDraft?.token===token&&!sharedStandeeBaseContext(token)){
   const look=artDraft.looks[artDraft.index];
   look.base=miniatureBaseFromControls();
  }
@@ -621,6 +766,7 @@ async function saveMiniatureEditor(token){
    if(!sameMiniatureContext(context)||miniatureEditor!==draft)throw Error('The scene changed during paint upload.');
   }
   const value=StudioMiniatureScene.serialize(settings,ref);
+  delete value.base;
   // Shared appearances carry paint by reference; local editor settings retain the dictionary.
   delete value.paint;
   if(roomProfile?.gm===false){

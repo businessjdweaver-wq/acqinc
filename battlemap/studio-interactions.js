@@ -1636,7 +1636,7 @@ async function changeStandeeLibrary(next){
 }
 function libraryPlacement(item,fresh=false){
  const {size,sizeCategory,x,y,z,roomId,trackingId,initiativeKey,targetId,hpPoolId,controllerNames,...template}=structuredClone(item.token);
- const sourceId=roomId||item.token.characterRoomId;
+ const sourceId=item.token.characterRoomId||item.token.ownerStandeeId||roomId;
  return {...(baseStandeeRole(template)==='enemy'&&template.darkvision==null&&template.blindsight==null?{darkvision:60}:{}),...template,characterRoomId:fresh?undefined:sourceId,ownerStandeeId:sourceId||template.ownerStandeeId,name:item.name,displayName:item.name,hp:template.maxHp??template.hp,tempHp:0,conditions:[],manualTarget:false};
 }
 function folderStandeePositions(anchor,members){
