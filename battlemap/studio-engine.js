@@ -7246,6 +7246,7 @@ function draw(action,reusePan=false){
  const webglAvailable=!webglUnavailableReason;
  const webgl=studioWebGLEnabled&&webglAvailable;
  const toggle=el('studioWebGLToggle');
+ toggle.hidden=roomProfile?.gm===false;
  toggle.textContent=webgl?'Renderer: WebGL':'Renderer: Standard';
  toggle.title=webglUnavailableReason||'Switch between the standard and WebGL renderers';
  toggle.setAttribute('aria-pressed',String(webgl));
