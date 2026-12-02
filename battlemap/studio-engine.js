@@ -8853,12 +8853,20 @@ window.battlemapVisionDiagnostics=function(){
  const result={scene:currentSceneId,base,optical,eye,flying:token.flying,darkvision:token.darkvision,torch:token.torch,torchBright:token.torchBright,torchDim:token.torchDim,rays,nearby};
  console.log('Battlemap vision diagnostics',JSON.stringify(result));return result;
 };
+function legacyFloorSlab(p){
+ const [w,d,h]=dimensions(p);
+ return p.type==='volume'&&!p.form&&!p.openingCut&&!p.stairTread&&h>0&&h<=1&&Math.min(w,d)>=3&&Math.min(w,d)>=3*h;
+}
+function standeeLocalFloor(p,ceiling=p.z){
+ const [x,y]=basePoint(p);
+ return Math.max(0,...pieces.filter(q=>(q.groundSurface||legacyFloorSlab(q))&&!q.openingCut&&q.z+dimensions(q)[2]<=ceiling+1e-7&&carryPointInsideFloor([x,y],terrainFootprint(q))).map(q=>q.z+dimensions(q)[2]));
+}
 function standeeVisionBase(p){
  const base=basePoint(p);
  if(p.flying)return base;
  const [x,y,z]=base;
  for(const floor of pieces){
-  if(!floor.groundSurface||floor.openingCut||floor.stairTread||wallVolume(floor)||!['volume','terrace','stone','bridge'].includes(floor.type))continue;
+  if(!(floor.groundSurface||legacyFloorSlab(floor))||floor.openingCut||floor.stairTread||!['volume','terrace','stone','bridge'].includes(floor.type))continue;
   const top=floor.z+dimensions(floor)[2];
   if(floor.z>z+1e-7||top<=z+1e-7||top>z+1+1e-7)continue;
   if(floor.form==='cylinder'?!cylinderContainsPoint(floor,x,y):!carryPointInsideFloor([x,y],terrainFootprint(floor)))continue;
@@ -14260,7 +14268,7 @@ function openStandeeArt(token){
  updateStandeeSize();
  el('standeeClearTarget').disabled=!token.targetId;
  el('standeeFlying').checked=!!token.flying;
- el('standeeAltitude').max=String(maxHeight*5-5);el('standeeAltitude').value=token.z*5;
+ el('standeeAltitude').max=String(maxHeight*5-5);el('standeeAltitude').value=Math.max(0,token.z-standeeLocalFloor(token))*5;
  updateStandeeAltitude();
  el('standeeSquad').value=token.squad||'';
  el('standeeIncognito').checked=!!token.incognito;
@@ -14393,18 +14401,18 @@ el('standeeArtForm').onsubmit=async e=>{
  const hp=token.hp,maxHp=canSeeStandeeStats(token)?optionalNumber('standeeMaxHp'):token.maxHp;
  if(canSeeStandeeStats(token)&&hp!=null&&maxHp!=null&&hp>maxHp){el('artError').textContent='Current HP must be at or below max HP.';return}
  const flying=el('standeeFlying').checked;
- const altitude=flying?Number(el('standeeAltitude').value)/5:token.z;
+ const altitude=flying?standeeLocalFloor(token)+Number(el('standeeAltitude').value)/5:token.z;
  const otherPieces=[...pieces,...tokens.filter(t=>t!==token)];
  let position={...token,size:artDraft.size,flying,z:altitude};
  if(!flying&&token.flying){
-  const levels=[...new Set([token.z,0,...pieces.map(p=>p.z+dimensions(p)[2])])].filter(z=>z<=token.z).sort((a,b)=>b-a);
-  const landing=levels.map(z=>({...position,z})).find(p=>valid(p,otherPieces,null));
+  const levels=[...new Set([0,...pieces.map(p=>p.z+dimensions(p)[2])])].filter(z=>z<=token.z).sort((a,b)=>b-a);
+  const landing=levels.map(z=>({...position,z})).find(p=>supported(p,otherPieces)&&valid(p,otherPieces,token));
   if(landing)position=landing;
  }
  if(position.size!==token.size)position=resizedStandeePosition(token,position,otherPieces);
  // Cosmetic edits must not revalidate an already occupied standee position.
  const placementChanged=!position||position.size!==token.size||!!position.flying!==!!token.flying||position.x!==token.x||position.y!==token.y||Math.abs(position.z-token.z)>1e-6||!Number.isFinite(position.z);
- if(placementChanged&&(!position||!valid(position,otherPieces,null))){
+ if(placementChanged&&(!position||!valid(position,otherPieces,token))){
   el('artError').textContent=artDraft.size!==token.size?'The new base does not fit here. Move the standee to an open area or choose a smaller size.':'That altitude intersects terrain or another standee. Choose a clear height or move to a landing spot.';return;
  }
  const replacingDefault=token.looks?.[0]&&['front','back'].some(side=>uploadedStandeeImage(token.looks[0][side])&&token.looks[0][side]!==looks[0][side]);
