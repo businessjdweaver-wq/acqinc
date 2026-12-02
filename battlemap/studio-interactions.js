@@ -1959,7 +1959,7 @@ function drawAreaTemplates(){
  areaCtx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
  const masksByHeight=new Map();
  for(const item of areaPreview?[...areas,areaPreview]:areas){
-  if(['appearance','room','opening','light','journal','player_note'].includes(item.shape))continue;
+  if(['appearance','room','opening','light','journal','journal_public','player_note'].includes(item.shape))continue;
   const area=(item===drag?.area||item===drag?.resizeTerrain?.area)&&drag.preview?drag.preview:item===editingArea?editedAreaPreview():displayedPlayerTemplate(item);
   const flatTemplate=['line','circle','square','cone'].includes(area.shape);
   const ownFlat=flatTemplate&&roomProfile?.gm===false&&(item===areaPreview||item.areaOwner===roomProfile.name);
@@ -2391,7 +2391,7 @@ function applyJournalBulk(revealed){
  }
  if(revealed===true)el('journalManageDialog').close();
  refresh();renderJournalManage();
- message(changed.length+' journal pin(s) updated (preview only).');
+ message(changed.length+' journal pin(s) updated.');
 }
 el('journalManageOpen').onclick=openJournalManage;
 el('journalSelectAll').onclick=()=>{for(const p of journalManagePins())journalManageSelection.add(p);renderJournalManage()};
@@ -2410,7 +2410,7 @@ function setJournalReveal(pin,revealed){
  pin.playerVisibility={...journalVisibility(pin),revealed};
  if(revealed)journalRevealAnimations.add(pin);
  refresh();
- message(revealed?'Journal pin marked for player reveal (preview only).':'Journal pin hidden from players.');
+ message(revealed?'Journal pin revealed to players.':'Journal pin hidden from players.');
 }
 function openJournalPinContext(pin,x,y){
  if(!canUseJournal()||!areas.includes(pin))return;
@@ -2422,6 +2422,17 @@ function openJournalPinContext(pin,x,y){
  add('Close',()=>{});
  positionGroundMenu(menu,x,y);
 }
+let playerJournalScene=null,playerJournalSeen=new Set();
+function openPublicJournalPin(pin){
+ if(roomProfile?.gm!==false||!areas.includes(pin))return;
+ const dialog=el('publicJournalDialog');
+ el('publicJournalTitle').textContent=pin.title||'Point of interest';
+ el('publicJournalDescription').textContent=pin.notes||'';
+ el('publicJournalDescription').hidden=!pin.notes;
+ dialog.dataset.pinId=pin.roomId;
+ if(!dialog.open)dialog.showModal();
+}
+el('publicJournalClose').onclick=()=>el('publicJournalDialog').close();
 function drawJournalPins(){
  const layer=el('journalPins');
  el('journalManageOpen').hidden=!canUseJournal();
@@ -2431,11 +2442,28 @@ function drawJournalPins(){
  playerNotesToggle.textContent=showPlayerNotes?'Player notes: On':'Player notes: Off';
  playerNotesToggle.setAttribute('aria-pressed',String(showPlayerNotes));
  const notes=visiblePlayerNotes();
- const pins=canUseJournal()?areas.filter(area=>area.shape==='journal'):[];
+ const pins=canUseJournal()?areas.filter(area=>area.shape==='journal'):areas.filter(area=>area.shape==='journal_public');
+ const player=roomProfile?.gm===false;
+ const sameScene=playerJournalScene===roomState.sceneId;
+ if(player){
+  const dialog=el('publicJournalDialog');
+  if(dialog.open){
+   const current=pins.find(p=>p.roomId===dialog.dataset.pinId);
+   if(!sameScene||!current)dialog.close();else openPublicJournalPin(current);
+  }
+ }
  for(const pin of [...pins,...notes]){
   const [x,y]=point(...pin.origin);
   if(x<0||y<0||x>W||y>H)continue;
-  const button=catalogButton(pin.marker||'•',()=>pin.shape==='player_note'?openPlayerNote(pin):editJournalPin(pin));
+  const isPublic=pin.shape==='journal_public';
+  const button=catalogButton(isPublic?[pin.marker,pin.title].filter(Boolean).join(' ')||'Read note':pin.marker||'•',()=>isPublic?openPublicJournalPin(pin):pin.shape==='player_note'?openPlayerNote(pin):editJournalPin(pin));
+  if(isPublic){
+   button.classList.add('journalRevealed','publicJournalPin');
+   if(sameScene&&!playerJournalSeen.has(pin.roomId)){
+    const animation=document.createElement('span');animation.className='journalPushpinAnimation';animation.setAttribute('aria-hidden','true');button.append(animation);
+    animation.addEventListener('animationend',()=>animation.remove(),{once:true});
+   }
+  }
   if(pin.shape==='player_note'){
    button.classList.add('playerSceneNote');
    button.oncontextmenu=event=>{
@@ -2466,6 +2494,7 @@ function drawJournalPins(){
   button.setAttribute('aria-label',button.title);
   layer.append(button);
  }
+ if(player){playerJournalScene=roomState.sceneId;playerJournalSeen=new Set(pins.map(p=>p.roomId))}
 }
 function editJournalPin(pin){
  if(!canUseJournal())return;

@@ -243,10 +243,19 @@ function playerRoomView(state){
 let roomCursor=-1,roomRound=1,roomBaseline=null,roomPatchTimer=null,roomPatchBusy=false,roomSyncAgain=false,realtimeReady=false,roomChannel=null;
 let outboundRoom=Promise.resolve();
 const buckets=['pieces','tokens','areas'];
+function publicJournalPin(pin){
+ const v=journalVisibility(pin);
+ if(!v.revealed||!(v.icon||v.title||v.description))return null;
+ const shared={shape:'journal_public',roomId:pin.roomId,origin:pin.origin.slice(0,3),size:1,angle:0};
+ if(v.icon)shared.marker='📍';
+ if(v.title)shared.title=String(pin.title||'').slice(0,120);
+ if(v.description)shared.notes=String(pin.notes||'');
+ return shared;
+}
 function roomSnapshot(){
  registerSceneStandees(tokens,roomDraftTitle);
  for(const list of [pieces,areas]){const seen=new Set();for(const item of list){if(!item.roomId||seen.has(item.roomId))item.roomId=crypto.randomUUID();seen.add(item.roomId)}}
- return structuredClone({pieces,areas:areas.filter(a=>a.shape!=='journal'&&!(a.shape==='light'&&a.secret)),tokens:tokens.map(t=>{
+ return structuredClone({pieces,areas:areas.flatMap(a=>a.shape==='journal'?(publicJournalPin(a)?[publicJournalPin(a)]:[]):a.shape==='journal_public'||(a.shape==='light'&&a.secret)?[]:[a]),tokens:tokens.map(t=>{
   const shared={...t,baseRole:baseStandeeRole(t),role:standeeRole(t),woundSeverity:standeeBloodLevel(t)};
   if(Object.hasOwn(t,'miniature')){
    shared.miniature=StudioMiniatureScene.serialize(t.miniature,t.miniature?.assetRef);
@@ -755,7 +764,7 @@ async function syncRoomOnce(){
     currentSceneId=update.sceneId||savedScene?.id||null;
     const privatePins=(sameScene&&roomDraftAttached?areas:savedScene?.map.areas||[]).filter(area=>area.shape==='journal');
     ({pieces,tokens,areas}=structuredClone(update.scene));
-    areas=[...(areas||[]),...privatePins];
+    areas=[...(areas||[]).filter(a=>a.shape!=='journal_public'&&a.shape!=='journal'),...privatePins];
     inheritStandeeCombat(tokens,savedScene?.map.tokens||[]);
     inheritStandeeCombat(tokens,previousTokens);
     privateCombatLoad=hydrateStandeeCombat(currentSceneId,tokens,true);
@@ -764,6 +773,7 @@ async function syncRoomOnce(){
     roomDraftAttached=true;
    }
    if(update.scene||!ready)restoreActiveRoom=false;
+   if(update.scene&&roomDraftAttached)scheduleRoomPatch();
    preloadQueuedScenes();
    if(update.scene&&roomDraftAttached){
     const remotePlayerAreas=(update.scene.areas||[]).filter(area=>area.areaOwner);
