@@ -2435,7 +2435,7 @@ function openPublicJournalPin(pin){
 el('publicJournalClose').onclick=()=>el('publicJournalDialog').close();
 let gmGuidepostsMode=0,playerGuidepostsHidden=false;
 function guidepostsModeLabel(){
- return roomProfile?.gm===false?(playerGuidepostsHidden?'Hide all pins':'Show all pins'):['Show all pins','Hide player pins','Hide DM pins'][gmGuidepostsMode];
+ return roomProfile?.gm===false?(playerGuidepostsHidden?'Hide all pins':'Show all pins'):['Show all DM and player pins','Show only DM pins','Show no pins'][gmGuidepostsMode];
 }
 function cycleGuideposts(){
  if(roomProfile?.gm===false)playerGuidepostsHidden=!playerGuidepostsHidden;
@@ -2469,8 +2469,8 @@ function drawJournalPins(){
  }
  for(const pin of [...pins,...notes]){
   if(player&&playerGuidepostsHidden)continue;
-  if(!player&&gmGuidepostsMode===1&&(pin.shape==='player_note'||journalVisibility(pin).revealed))continue;
-  if(!player&&gmGuidepostsMode===2&&pin.shape==='journal'&&!journalVisibility(pin).revealed)continue;
+  if(!player&&gmGuidepostsMode===1&&pin.shape==='player_note')continue;
+  if(!player&&gmGuidepostsMode===2)continue;
   const [x,y]=point(...pin.origin);
   if(x<0||y<0||x>W||y>H)continue;
   const isPublic=pin.shape==='journal_public';
