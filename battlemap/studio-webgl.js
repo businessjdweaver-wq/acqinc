@@ -241,7 +241,7 @@ function createStudioWebGL(onContextLost) {
    if(slot>=0&&mesh.length)texturedFaces++;
    for(const point of mesh){
     const [u,v]=slot>=0?material.uv(point):[0,0];
-    const gridCoordinates=face&&!face.p?worldToGrid(point[0],point[1]):point;
+    const gridCoordinates=face&&(!face.p||localGridOverride)?worldToGrid(point[0],point[1]):point;
     styles.push(...color,...previous,grid,Number(floorSurface),u,v,slot,material?.tintLuminance?2:Number(!!material?.cutout),Number(ghostTerrain),gridCoordinates[0],gridCoordinates[1]);
    }
   }

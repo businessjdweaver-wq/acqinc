@@ -2133,7 +2133,28 @@ function drawTerrainVolume(p,preview,fill,side){
  }
 }
 function heldGridSurface(f){return localGridOverride&&f.p&&!f.preview&&f.z!==null&&((f.shaped&&f.edge===4&&['cylinder','polygon'].includes(f.p.form))||f.volumeTop||f.p.type==='ropeBridge')}
+function drawAlignedSurfaceGrid(f){
+ if(!f.world?.length)return;
+ const vertices=f.world.map(([x,y,z])=>[...worldToGrid(x,y),z]);
+ const path=new Path2D();
+ for(let axis=0;axis<2;axis++){
+  const min=Math.ceil(Math.min(...vertices.map(v=>v[axis]))),max=Math.floor(Math.max(...vertices.map(v=>v[axis])));
+  for(let k=min;k<=max;k++){
+   const hits=[];
+   for(let i=0;i<vertices.length;i++){
+    const a=vertices[i],b=vertices[(i+1)%vertices.length];
+    if((a[axis]<=k&&b[axis]>k)||(b[axis]<=k&&a[axis]>k)){
+     const t=(k-a[axis])/(b[axis]-a[axis]);hits.push(a.map((v,j)=>v+(b[j]-v)*t));
+    }
+   }
+   hits.sort((a,b)=>a[1-axis]-b[1-axis]);
+   for(let i=0;i+1<hits.length;i+=2){path.moveTo(...gridPoint(...hits[i]).slice(0,2));path.lineTo(...gridPoint(...hits[i+1]).slice(0,2))}
+  }
+ }
+ ctx.save();ctx.strokeStyle=gridStrokeColor();ctx.lineWidth=1.8;ctx.stroke(path);ctx.restore();
+}
 function drawVolumeGrid(f,paths){
+ if(localGridOverride){drawAlignedSurfaceGrid(f);return}
  let levels=paths.get(f.p);
  if(!levels){levels=new Map();paths.set(f.p,levels)}
  let path=levels.get(f.z);
