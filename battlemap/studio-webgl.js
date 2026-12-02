@@ -367,6 +367,7 @@ function prepareStudioWebGL(){
  if(!studioWebGL.layer.isConnected)canvas.before(studioWebGL.layer);
 }
 function toggleStudioWebGL(){
+ if(roomProfile?.gm===false)return;
  if(!studioWebGLEnabled){
   const reason=studioWebGLUnavailableReason();
   if(reason){message(reason);return}
