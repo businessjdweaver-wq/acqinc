@@ -1546,7 +1546,7 @@ function paintFlatStandee(f){
  ctx.beginPath();ctx.arc(x,y,artRadius,0,Math.PI*2);
  ctx.fillStyle=obscured?'#080808':dead?'#985d57':p.color;ctx.fill();
  if(!obscured&&!dead){
-  ctx.save();ctx.clip();
+  ctx.save();ctx.clip();standeeArtLighting(f);
   const look=artDraft?.token===p?artDraft.looks[artDraft.index]:p.looks?.[p.activeLook];
   const src=look?.front||p.src||defaultStandeeLook(p).front;
   const art=src&&getArt(src);
@@ -1609,6 +1609,7 @@ function paintStandee(f){
   f.artTop=y-ah;
   const surface=useBackFill?standeeBackSurface(art,look):art;
   ctx.save();
+  standeeArtLighting(f);
   if(f.frontness<0&&(useBackFill||art===frontArt)){ctx.translate(2*x,0);ctx.scale(-1,1)}
   ctx.drawImage(obscured||targeted?tintedStandeeArt(surface,obscured):bloodTintedArt(surface,standeeBloodLevel(p)),x-aw/2,y-ah,aw,ah);
   ctx.restore();
@@ -7679,16 +7680,26 @@ function isMovingStandeePreview(token){
  return !!token&&(token===ghost&&carry?.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye||
   playerStandeePreview&&playerStandeePreview.scene===currentSceneId&&token===playerStandeePreview.token);
 }
+// Shared lighting response for portrait and native miniature rendering.
+function standeeIllumination(target,blockers,enabled){
+ if(!enabled)return {brightness:1,saturation:1};
+ const ambient=ambientAt(target,blockers),level=ambient?.level??0;
+ const bright=lightAt(target,blockers,false,true);
+ if(level>=3||(bright&&(bright.transmission??1)>=.85))return {brightness:1,saturation:1};
+ const dim=lightAt(target,blockers);
+ if(dim)return {brightness:.72,saturation:.55};
+ if(level>0)return {brightness:level>=2?.72:.55,saturation:level>=2?.55:.25};
+ return {brightness:.48,saturation:0};
+}
+function standeeArtLighting(f){
+ const light=f.illumination;
+ if(light&&(light.brightness!==1||light.saturation!==1))ctx.filter='brightness('+light.brightness+') saturate('+light.saturation+')';
+}
 function paintBattlefieldStandee(f,showLighting,lightBlockers){
  if(!standeeObscured(f.p)&&(f.p.incognito||f.p.conditions?.includes('invisible')))ctx.globalAlpha*=.48;
   if(f.shadow){paintStandeeShadow(f);return}
   if(f.standee){
-   const target=basePoint(f.p);
-   if(textureTestEffect!=='standeeFilters'&&roomProfile?.gm===false&&showLighting&&!ambientAt(target,lightBlockers)&&!lightAt(target,lightBlockers)){
-    // Keep the AoE indicator colored when visible standees are drawn in darkvision.
-    const highlighted=!f.dead&&!standeeObscured(f.p)&&standeeIsTargeted(f.p);
-    ctx.filter=highlighted?'brightness(.75)':'grayscale(1) brightness(.75)';
-   }
+   f.illumination=standeeIllumination(basePoint(f.p),lightBlockers,textureTestEffect!=='standeeFilters'&&showLighting);
    if(dimensionDoorHidden.has(f.p.roomId)&&!isMovingStandeePreview(f.p)){ctx.filter='none';return}
    paintDamageFlash(f.p);
    if(f.flat)paintFlatStandee(f);else if(f.dead&&!standeeObscured(f.p))paintDeadStandee(f);else{paintStandee(f);drawFacingArrow(f)}ctx.filter='none';return}
@@ -7733,7 +7744,7 @@ function paintPlayerStandees(destination=null){
     terrain.projected.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
     ctx.closePath();ctx.clip('evenodd');
    }
-   paintBattlefieldStandee(face,index!=null&&frame.lighting,frame.blockers);
+   paintBattlefieldStandee(face,frame.lighting,frame.blockers);
    ctx.restore();
   };
   for(const [face,index] of frame.faces){

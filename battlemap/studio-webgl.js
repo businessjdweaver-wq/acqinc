@@ -758,7 +758,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
    if(f.p.conditions?.includes('invisible'))ctx.globalAlpha*=.48;
    drawFacingArrow(f);
   }
-  else {f.nativeBase=nativeBases.has(f.p);paintBattlefieldStandee(f,false,blockers);}
+  else {f.nativeBase=nativeBases.has(f.p);paintBattlefieldStandee(f,frame.showLighting,blockers);}
   ctx.restore();
  }
  for(const token of allowed){
@@ -826,15 +826,11 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   if(!assets.has(asset))bytes+=asset.byteCost;
   assets.add(asset);rendered.add(token);
   const position=basePoint(token);
-  const ambient=showLighting?ambientAt(position,blockers):{level:5};
-  const lamp=showLighting?lightAt(position,blockers,false,false,true):null;
-  const intensity=ambient?.level==null ? .35 : .35+.13*ambient.level;
-  const tint=lamp?studioWebGLColor(lamp.tint||'#ffcc80'):[1,1,1];
-  const strength=lamp?.strength??0;
-  const light=tint.slice(0,3).map(channel=>Math.max(intensity,.45+.55*strength*channel));
+  const illumination=standeeIllumination(position,blockers,showLighting);
+  const light=Array(3).fill(illumination.brightness);
   const height=studioMiniatureSizedHeight(asset,settings.rotation,standeeArtHeight(token)/S,token.size,settings.scale,settings.scaleMode);
   const heading=defaultFacingHeading-((trackingFacing(token)??0)+settings.facing)*Math.PI/180;
-  const desaturate=!ambient&&!lamp?1:0;
+  const desaturate=1-illumination.saturation;
   const base=miniatureBaseSettings(settings);
   const opacity=token.conditions?.includes('invisible')?.48:1;
   const targeted=standeeIsTargeted(token);
@@ -842,7 +838,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   if(base.shape!=='off'){
    const baseAsset=studioMiniatureBaseAsset(base.shape,base.pattern,base.ringCount,base.ringWidth);
    baseAssets.add(baseAsset);
-   instances.push({...studioMiniatureBaseInstance(pass,baseAsset,base,position,token.size,heading,light,desaturate),opacity,combatTint:targeted?combatTint:undefined});
+   instances.push({...studioMiniatureBaseInstance(pass,baseAsset,base,position,token.size,heading,[1,1,1],0),opacity,combatTint:targeted?combatTint:undefined});
    position[2]+=studioMiniatureBaseHeight(token.size);
   }
   markAnchors.set(token,point(position[0],position[1],position[2]+height+.002));
