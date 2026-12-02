@@ -3197,7 +3197,7 @@ function spellRangeTarget(e,token,spell){
 }
 function spellDestinationSurface(x,y,token){
  const accept=f=>!dimensionDoorIgnoredObject(f.p)&&!f.standee&&!f.shadow&&Number.isFinite(f.z);
- const face=hit(x,y,token,true,accept);
+ const face=hit(x,y,token,true,accept,false,movementSurfaces,true)??hit(x,y,token,true,accept);
  if(!face)return null;
  const z=face.z;
  const [u,v]=inverse(x,y,z);
@@ -3221,7 +3221,9 @@ function spellRangeTargetInGrid(rawU,rawV,z,token,spell,square=false){
  const start=[Math.max(token.x,Math.min(u,token.x+token.size)),Math.max(token.y,Math.min(v,token.y+token.size))];
  const dz=z-token.z;
  const range=placementSpellRanges[spell];
- return {u,v,px,py,z,start,inRange:floorAcceptsDestination(px,py,width,width)&&
+ const landing={...token,x:px,y:py,z,flying:false};
+ const safe=!teleport||valid(landing,[...pieces,...tokens],token);
+ return {u,v,px,py,z,start,inRange:safe&&floorAcceptsDestination(px,py,width,width)&&
   (u-start[0])**2+(v-start[1])**2+dz**2<=range**2};
 }
 el('map').parentElement.addEventListener('pointermove',e=>{
@@ -3303,7 +3305,7 @@ async function placeStandeeSpell(e,target=null){
  const {spell,sizeCategory,allyId,templateId}=placement;
  const token=tokens.find(t=>t.roomId===placement.token.roomId)??placement.token;
  const {u,v,z,px,py,inRange}=target??spellRangeTarget(e,token,spell);
- if(!inRange){message('Choose a point within '+placementSpellRanges[spell]*5+' ft of the caster’s footprint. Esc cancels.');return}
+ if(!inRange){message('Choose an unobstructed destination within '+placementSpellRanges[spell]*5+' ft of the caster’s footprint. Esc cancels.');return}
  if(spell==='arcane_eye'){
   placement.pending=true;
   try{
