@@ -1241,7 +1241,8 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
  if(cache?.has(key))return cache.get(key);
  const lights=lightingFrame?.lights??activeLights();
  if(lightingFrame)lightingFrame.lights=lights;
- let result;
+ let result,additiveStrength=0;
+ const additiveBlend=blend&&lights.some(a=>a.fixture==='overhead'&&a.additive===true);
  lights.some(a=>{
   if(performanceDraw)performanceDraw.lightCandidates++;
   if(carriedOnly&&!a.carried&&a.fixture!=='overhead')return false;
@@ -1253,7 +1254,7 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
   const distance=Math.hypot(...source.map((v,i)=>v-target[i]))*5;
   if(distance>radius)return false;
   const strength=blend?torchEdgeWeight(distance,radius,4)*(.42+.58*torchEdgeWeight(distance,a.bright??radius,3)):1;
-  if(blend&&strength<=(result?.strength??0))return false;
+  if(blend&&!additiveBlend&&strength<=(result?.strength??0))return false;
   const height=.65,pathWalls=a.fixture==='overhead'?0:sceneWallPaths().length;
   const scale=a.fixture==='overhead'?1:pathWalls?
    sampledLightTransmission(lightRayStart(a,source),[target[0],target[1],target[2]+height],blockers):
@@ -1261,13 +1262,18 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
   if(!scale)return false;
   if(blend){
    const contribution=strength*scale;
-   if(contribution>(result?.strength??0))result={...a,strength:contribution};
-   return contribution===1;
+   if(a.fixture==='overhead'&&a.additive===true)additiveStrength+=contribution;
+   else if(contribution>(result?.strength??0))result={...a,strength:contribution};
+   if(additiveBlend&&(!result||contribution>(result.strongestContribution??result.strength??0))) {
+    const base=result?.strength??0;result={...a,strength:base,strongestContribution:contribution};
+   }
+   return !additiveBlend&&contribution===1;
   }
   if(!pathWalls){result=a;return true}
   if(scale>(result?.transmission??0))result={...a,transmission:scale};
   return scale===1;
  });
+ if(additiveBlend&&result)result={...result,strength:Math.min(1,(result.strength??0)+additiveStrength)};
  cache?.set(key,result);
  return result;
 }
@@ -12728,6 +12734,7 @@ function editLightFixture(light){
  const bright=slider('Bright radius',light.bright??light.radius,0,120,1,' ft');
  const dim=slider('Outer dim radius',light.radius,0,120,1,' ft');
  const color=document.createElement('input');color.type='color';color.value=light.tint||'#ffb762';field('Light color',color);
+ const additive=document.createElement('input');additive.type='checkbox';additive.checked=light.additive===true;field('Additive lighting',additive);
  const height=slider('Height',Math.round((light.fixtureHeight??fixtureType(light)[4])/fixtureType(light)[4]*100),10,300,1,'%');
  const size=slider('Width',Math.round((light.fixtureScale??1)*100),25,300,1,'%');
  const drop=slider('Chandelier height above floor',light.chandelierHeight??12.5,1.25,maxHeight*5,.25,' ft');
@@ -12754,6 +12761,7 @@ function editLightFixture(light){
   for(const input of [drop,diameter,tiers,candles,material,bodyColor])input.closest('label').hidden=!chandelier;
   for(const input of [height,size])input.closest('label').hidden=chandelier||overhead;
   facing.closest('label').hidden=overhead;
+  additive.closest('label').hidden=!overhead;
   const visible=flamingFixtures.has(type.value);
   for(const input of [flameSize,flameColor,flameHeight,flameX,flameY])input.closest('label').hidden=!visible;
   flameVariety.closest('label').hidden=!['campfire','brazier'].includes(type.value);
@@ -12781,6 +12789,7 @@ function editLightFixture(light){
  function readFixtureSettings(){
   const settings={fixture:type.value,bright:bright.valueAsNumber,radius:dim.valueAsNumber,
    tint:color.value,fixtureHeight:fixtureTypes[type.value][4]*height.valueAsNumber/100,fixtureScale:size.valueAsNumber/100,angle:facing.valueAsNumber*Math.PI/180,on:light.on};
+  if(type.value==='overhead')settings.additive=additive.checked;
   if(flamingFixtures.has(type.value)){
    Object.assign(settings,{flameScale:flameSize.valueAsNumber/100,flameColor:flameColor.value,
     flameHeight:flameHeight.valueAsNumber,flameX:flameX.valueAsNumber,flameY:flameY.valueAsNumber});
@@ -13461,7 +13470,7 @@ function drawVisionObjects(blockers,standeeReadouts){
   if(node.visionObject.roomId)byId.set(node.visionObject.roomId,node);
  }
  for(const object of objects){
-  if(hiddenByCutaway(object))continue;
+  if(object.fixture!=='overhead'&&hiddenByCutaway(object))continue;
   if(object.shape==='room'){
    if(player)continue;
    const [x,y,z]=object.origin;
@@ -13518,8 +13527,9 @@ function drawVisionObjects(blockers,standeeReadouts){
   const caption=object.fixture==='overhead'?(object.on?'☀':'☼'):isPlayerDoor?(object.open?'◯':'▣'):object.fixture==='spellLight'?'':player||playing?(object.shape==='light'?'✦':object.kind==='Window'?'▦':'▯'):object.shape==='room'&&!object.dark?'◈':label;
   if(button.textContent!==caption)button.textContent=caption;
   if(button.getAttribute('aria-label')!==label)button.setAttribute('aria-label',label);
-  let hidden=!!visionTool&&object.shape!=='room';
-  if(!playing&&!player&&!hidden&&standeeReadouts.length){
+  button.classList.toggle('overhead-light-handle',object.fixture==='overhead');
+  let hidden=object.fixture!=='overhead'&&!!visionTool&&object.shape!=='room';
+  if(object.fixture!=='overhead'&&!playing&&!player&&!hidden&&standeeReadouts.length){
    // A control hidden by a readout has zero layout size; retain its last measured dimensions.
    const width=button.offsetWidth||button.handleWidth||0,height=button.offsetHeight||button.handleHeight||0;
    if(width)button.handleWidth=width;
