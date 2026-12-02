@@ -4250,20 +4250,28 @@ function renderPlayerSpellbook(token,session,source,save){
   if(!book.spells.length)list.append(combatText('p','This character has no spells yet.'));
   const entries=book.spells.map(ref=>({ref,spell:spells.get(ref.spell_id)})).sort((a,b)=>
    (a.spell?.level??99)-(b.spell?.level??99)||(a.spell?.name??'').localeCompare(b.spell?.name??''));
-  let previousLevel;
+  let previousLevel,groupBody;
   for(const {ref,spell} of entries){
    const currentLevel=spell?.level??null;
    if(currentLevel!==previousLevel){
-    list.append(combatText('h3',currentLevel===null?'Unresolved spells':spellLevel(currentLevel)));
+    const group=document.createElement('section');group.className='spellbook-level';
+    group.dataset.level=String(currentLevel??'unknown');
+    const label=combatText('h3',currentLevel===null?'Unresolved spells':spellLevel(currentLevel));
+    label.className='spellbook-level-title';
+    groupBody=document.createElement('div');groupBody.className='spellbook-level-body';
+    group.append(label,groupBody);list.append(group);
     previousLevel=currentLevel;
    }
    const details=document.createElement('details'),name=spell?.name??ref.spell_id;
    const info=spell?[spell.school,spell.casting_time,spell.range,spell.concentration?'Concentration':'',spell.ritual?'Ritual':'',
     spell.level>0?(ref.prepared?'Prepared':'Unprepared'):''].filter(Boolean):[];
-   const summary=combatText('summary',[name,...info].join(' · '));
+   const summary=document.createElement('summary');
+   const meta=combatText('span',info.join(' · '));meta.className='spellbook-meta';
+   summary.append(combatText('strong',name),meta);
    details.append(summary);
    const heading=document.createElement('div');
-   heading.style.cssText='display:flex;align-items:flex-start;gap:8px';
+   heading.className='spellbook-heading';
+   const card=document.createElement('article');card.className='spellbook-card';
    details.style.cssText='flex:1;min-width:0';
    const remove=catalogButton('Remove',()=>{
     if(!valid())return;
@@ -4273,9 +4281,9 @@ function renderPlayerSpellbook(token,session,source,save){
     status.textContent=name+' removed from draft. Choose Save spellbook to persist.';
    });
    remove.setAttribute('aria-label','Remove '+name+' from spellbook');
-   remove.title='Remove from character spellbook';
+   remove.title='Remove from character spellbook';remove.classList.add('spellbook-remove');
    heading.append(details,remove);
-   list.append(heading);
+   card.append(heading);groupBody.append(card);
    if(spell){
     const controls=document.createElement('div'),diceCounts=[];
     controls.className='spellbook-controls';
@@ -4318,7 +4326,7 @@ function renderPlayerSpellbook(token,session,source,save){
      group.append(combatText('span',label),less,count,more);
      controls.append(group);
     }
-    controls.append(catalogButton('Cast '+name,event=>{
+    const castButton=catalogButton('Cast '+name,event=>{
      if(!valid())return;
      try{const method=methods[Number(methodSelect.value)],chosen=method?Number(castLevel.value):spell.level;
       const castSpell=method?{...spell,
@@ -4326,8 +4334,9 @@ function renderPlayerSpellbook(token,session,source,save){
       const effectiveDC=Number.isInteger(method?.dc)?{value:String(method.dc),valueAsNumber:method.dc,reportValidity:()=>true}:dc;
       castPlayerSpell(token,source,castSpell,effectiveDC,attack,ability,event,diceCounts);status.textContent=''}
      catch(error){status.textContent=error.message}
-    }));
-    list.append(controls);
+    });
+    castButton.classList.add('spellbook-cast');controls.append(castButton);
+    card.append(controls);
     const rules=[['Target',spell.target],['Components',spell.components],['Duration',spell.duration],
      ['Damage',[spell.damage,spell.damage_type,spell.extra,spell.extra_type].filter(Boolean).join(' ')],
      ['Saving throw',spell.save_ability],['Description',spell.description],['At higher levels',spell.higher_levels],['Scaling',spell.scaling]];
@@ -4339,7 +4348,7 @@ function renderPlayerSpellbook(token,session,source,save){
      prepared.onchange=()=>{
       ref.prepared=prepared.checked;
       info[info.length-1]=ref.prepared?'Prepared':'Unprepared';
-      summary.textContent=[name,...info].join(' · ');
+      meta.textContent=info.join(' · ');
      };
      playerProfileField(details,'Prepared',prepared);
     }
