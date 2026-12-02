@@ -2343,6 +2343,29 @@ el('journalPlace').onclick=()=>{
  if(!canUseJournal())return;
  exitTool();journalPlacing=true;message('Click the map to place a journal pin.');refresh();
 };
+const journalRevealAnimations=new WeakSet();
+function journalVisibility(pin){
+ const v=pin.playerVisibility||{};
+ return {revealed:v.revealed===true,icon:v.icon!==false,title:v.title!==false,description:v.description===true};
+}
+function setJournalReveal(pin,revealed){
+ if(!canUseJournal()||!areas.includes(pin))return;
+ remember();
+ pin.playerVisibility={...journalVisibility(pin),revealed};
+ if(revealed)journalRevealAnimations.add(pin);
+ refresh();
+ message(revealed?'Journal pin marked for player reveal (preview only).':'Journal pin hidden from players.');
+}
+function openJournalPinContext(pin,x,y){
+ if(!canUseJournal()||!areas.includes(pin))return;
+ const menu=el('terrainContext');menu.replaceChildren();
+ const add=(label,action)=>menu.append(catalogButton(label,()=>{menu.hidden=true;if(areas.includes(pin))action()}));
+ add('Edit journal pin',()=>editJournalPin(pin));
+ const revealed=journalVisibility(pin).revealed;
+ add(revealed?'Hide from players':'Reveal to players',()=>setJournalReveal(pin,!revealed));
+ add('Close',()=>{});
+ positionGroundMenu(menu,x,y);
+}
 function drawJournalPins(){
  const layer=el('journalPins');
  layer.replaceChildren();
@@ -2362,6 +2385,22 @@ function drawJournalPins(){
     if(roomProfile?.gm===false)openPlayerNoteContext(pin,event.clientX,event.clientY);
    };
   }
+  if(pin.shape==='journal'){
+   const revealed=journalVisibility(pin).revealed;
+   button.classList.toggle('journalRevealed',revealed);
+   button.oncontextmenu=event=>{
+    event.preventDefault();event.stopPropagation();
+    openJournalPinContext(pin,event.clientX,event.clientY);
+   };
+   if(revealed&&journalRevealAnimations.has(pin)){
+    journalRevealAnimations.delete(pin);
+    const animation=document.createElement('span');
+    animation.className='journalPushpinAnimation';
+    animation.setAttribute('aria-hidden','true');
+    button.append(animation);
+    animation.addEventListener('animationend',()=>animation.remove(),{once:true});
+   }
+  }
   button.style.left=x+'px';button.style.top=y+'px';
   button.title=pin.title||'Journal pin';
   button.setAttribute('aria-label',button.title);
@@ -2375,6 +2414,11 @@ function editJournalPin(pin){
  el('journalTitle').value=pin.title||'';
  el('journalNotes').value=pin.notes||'';
  el('journalMarker').value=pin.marker||'1';
+ const visibility=journalVisibility(pin);
+ el('journalReveal').checked=visibility.revealed;
+ el('journalShowIcon').checked=visibility.icon;
+ el('journalShowTitle').checked=visibility.title;
+ el('journalShowDescription').checked=visibility.description;
  el('journalSearch').value='';
  el('journalStatus').textContent='';
  el('journalResults').replaceChildren();
@@ -2437,6 +2481,9 @@ el('journalForm').onsubmit=e=>{
  remember();
  if(image)pin.image=image;else delete pin.image;
  Object.assign(pin,{marker:el('journalMarker').value,title:el('journalTitle').value,notes:el('journalNotes').value,node});
+ const wasRevealed=journalVisibility(pin).revealed;
+ pin.playerVisibility={revealed:el('journalReveal').checked,icon:el('journalShowIcon').checked,title:el('journalShowTitle').checked,description:el('journalShowDescription').checked};
+ if(pin.playerVisibility.revealed&&!wasRevealed)journalRevealAnimations.add(pin);
  if(!areas.includes(pin))areas.push(pin);
  journalDialog.close();refresh();
 };
