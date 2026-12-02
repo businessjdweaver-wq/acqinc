@@ -24,10 +24,13 @@ function createStudioWebGL(onContextLost) {
  layout(location=5) in vec4 material;
  layout(location=6) in float overview;
  layout(location=7) in vec2 gridPosition;
+ layout(location=8) in vec3 textureLight;
+ layout(location=9) in vec3 previousTextureLight;
  uniform mat3 floorMapping;
  uniform mat4 camera;
  uniform float transition;
  out vec3 tint;
+ out vec3 textureTint;
  out vec2 tile;
  out vec2 floorUV;
  out vec2 materialUV;
@@ -39,6 +42,7 @@ function createStudioWebGL(onContextLost) {
  void main(){
   gl_Position=camera*vec4(position,1.);
   tint=mix(previousColor,color,transition);
+  textureTint=mix(previousTextureLight,textureLight,transition);
   tile=gridPosition;
   drawGrid=grid;
   drawFloor=floorSurface;
@@ -51,6 +55,7 @@ function createStudioWebGL(onContextLost) {
  const fragment=shader(gl.FRAGMENT_SHADER,`#version 300 es
  precision highp float;
  in vec3 tint;
+ in vec3 textureTint;
  in vec2 tile;
  in vec2 floorUV;
  in vec2 materialUV;
@@ -73,7 +78,7 @@ function createStudioWebGL(onContextLost) {
   if(materialIndex>=0.){
    vec4 art=texture(terrainTextures,vec3(materialUV,materialIndex));
    if(materialCutout>.5&&materialCutout<1.5&&art.a<.15)discard;
-   vec3 materialColor=art.rgb*tint;
+   vec3 materialColor=art.rgb*textureTint;
    if(materialCutout>1.5){
     float luminance=dot(art.rgb,vec3(.2126,.7152,.0722));
     materialColor=clamp(tint*(.45+.85*luminance),0.,1.);
@@ -148,9 +153,9 @@ function createStudioWebGL(onContextLost) {
  gl.enableVertexAttribArray(0);
  gl.vertexAttribPointer(0,3,gl.FLOAT,false,12,0);
  gl.bindBuffer(gl.ARRAY_BUFFER,styleBuffer);
- for(const [index,size,offset] of [[1,3,0],[2,3,12],[3,1,24],[4,1,28],[5,4,32],[6,1,48],[7,2,52]]){
+ for(const [index,size,offset] of [[1,3,0],[2,3,12],[3,1,24],[4,1,28],[5,4,32],[6,1,48],[7,2,52],[8,3,60],[9,3,72]]){
   gl.enableVertexAttribArray(index);
-  gl.vertexAttribPointer(index,size,gl.FLOAT,false,60,offset);
+  gl.vertexAttribPointer(index,size,gl.FLOAT,false,84,offset);
  }
  gl.enable(gl.DEPTH_TEST);
  gl.depthFunc(gl.LEQUAL);
@@ -222,10 +227,11 @@ function createStudioWebGL(onContextLost) {
   const needed=new Set(surfaces.map(surface=>surface.material?.image).filter(image=>image&&!tiles.has(image)));
   if(needed.size&&tiles.size+needed.size>maxTiles)tiles.clear();
   ranges=[];
-  for(const {world,color,grid,key,floorSurface=false,material,face,ghostTerrain=false} of surfaces){
+  for(const {world,color,textureLight=[1,1,1],grid,key,floorSurface=false,material,face,ghostTerrain=false} of surfaces){
    const old=blend&&colors.get(key);
    const previous=old?old.color.map((value,i)=>old.previous[i]+(value-old.previous[i])*weight):color;
-   if(key)nextColors.set(key,{color,previous});
+   const previousTexture=old?.textureLight?old.textureLight.map((value,i)=>old.previousTexture[i]+(value-old.previousTexture[i])*weight):textureLight;
+   if(key)nextColors.set(key,{color,previous,textureLight,previousTexture});
    const positionKey=JSON.stringify(world);
    let mesh=trianglesBySurface.get(positionKey);
    if(mesh)tessellationHits++;
@@ -236,13 +242,13 @@ function createStudioWebGL(onContextLost) {
    }
    nextKeys.push(positionKey);
    triangles.push(mesh);
-   ranges.push({start:styles.length/15,count:mesh.length,face});
+   ranges.push({start:styles.length/21,count:mesh.length,face});
    const slot=tileIndex(material?.image);
    if(slot>=0&&mesh.length)texturedFaces++;
    for(const point of mesh){
     const [u,v]=slot>=0?material.uv(point):[0,0];
     const gridCoordinates=face&&(!face.p||localGridOverride)?worldToGrid(point[0],point[1]):point;
-    styles.push(...color,...previous,grid,Number(floorSurface),u,v,slot,material?.tintLuminance?2:Number(!!material?.cutout),Number(ghostTerrain),gridCoordinates[0],gridCoordinates[1]);
+    styles.push(...color,...previous,grid,Number(floorSurface),u,v,slot,material?.tintLuminance?2:Number(!!material?.cutout),Number(ghostTerrain),gridCoordinates[0],gridCoordinates[1],...textureLight,...previousTexture);
    }
   }
   const positionsReused=nextKeys.length===positionKeys.length&&nextKeys.every((key,i)=>key===positionKeys[i]);
@@ -255,7 +261,7 @@ function createStudioWebGL(onContextLost) {
   }
   gl.bindBuffer(gl.ARRAY_BUFFER,styleBuffer);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(styles),gl.DYNAMIC_DRAW);
-  count=styles.length/15;
+  count=styles.length/21;
   cutawayKey=null;
   colors=nextColors;
   blendAt=blend?null:-Infinity;
@@ -614,7 +620,7 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
   const grid=!overviewMasksFloor(f)&&gridVisible()&&(!f.p||f.volumeTop&&!f.p.terrainYaw||heldGridSurface(f))?gridOpacity():0;
   if(f.world){
    const material=f.fogOverview?null:studioWebGLMaterial(f,appearance,style,theme,floorRooms);
-   surfaces.push({world:f.world,color:material&&!material.tintLuminance&&!studioWebGLMapsFloorImage(f)?textureLight:shaded,grid,material,face:f,
+   surfaces.push({world:f.world,color:shaded,textureLight,grid,material,face:f,
     floorSurface:studioWebGLMapsFloorImage(f),ghostTerrain,key:JSON.stringify([!!f.rememberedFog,f.fogOverview,f.world])});
   }else{
    // Match the Standard renderer's camera-facing foliage patch. Crossed
@@ -630,8 +636,9 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
      .5-(dx*up[0]+dy*up[1]+dz*up[2])/height]}}:null;
    const leafTint=showLighting&&!f.fogOverview?roomLighting(f.lightSample,blockers,true):null;
    const leafBase=studioWebGLColor(f.leafColor||'#52683a').slice(0,3);
-   const leafColor=leafTint?blendStudioWebGLColor(material?[1,1,1]:leafBase,studioWebGLColor(leafTint)):(material?[1,1,1]:leafBase);
-   surfaces.push({world,material,face:f,color:leafColor,grid:0,ghostTerrain,key:null});
+   const leafColor=leafTint?blendStudioWebGLColor(leafBase,studioWebGLColor(leafTint)):leafBase;
+   const leafTextureLight=leafTint?blendStudioWebGLColor([1,1,1],studioWebGLColor(leafTint)):[1,1,1];
+   surfaces.push({world,material,face:f,color:leafColor,textureLight:leafTextureLight,grid:0,ghostTerrain,key:null});
   }
  }
  // All faces used by movement, occlusion and fog have already been captured.
