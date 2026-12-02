@@ -5848,7 +5848,7 @@ function hideRoomPiece(p,vision){
 // Sample broad rectangular terrain faces in roughly one-square patches.
 function forEachTerrainLightPatch(face,paint){
  const points=face.world;
- if(face.p?.type!=='volume'||face.p.form||points.length!==4||
+ if(face.p?.type!=='volume'||(face.p.form&&!face.naturalTerrain)||points.length!==4||
   (!face.volumeTop&&face.edge===undefined)){
   paint(points,face.projected);
   return;
@@ -7702,6 +7702,11 @@ function standeeIllumination(target,blockers,enabled){
  if(level>0)return {brightness:level>=2?.72:.55,saturation:level>=2?.55:.25};
  return {brightness:.48,saturation:0};
 }
+function standeeDisplayIllumination(token,target,blockers,enabled){
+ const light=standeeIllumination(target,blockers,enabled);
+ if(roomProfile?.gm!==false&&token.conditions?.includes('obscured'))return {brightness:Math.min(light.brightness,.4),saturation:Math.min(light.saturation,.2)};
+ return light;
+}
 function standeeArtLighting(f){
  const light=f.illumination;
  if(light&&(light.brightness!==1||light.saturation!==1))ctx.filter='brightness('+light.brightness+') saturate('+light.saturation+')';
@@ -7710,7 +7715,7 @@ function paintBattlefieldStandee(f,showLighting,lightBlockers){
  if(!standeeObscured(f.p)&&(f.p.incognito||f.p.conditions?.includes('invisible')))ctx.globalAlpha*=.48;
   if(f.shadow){paintStandeeShadow(f);return}
   if(f.standee){
-   f.illumination=standeeIllumination(basePoint(f.p),lightBlockers,textureTestEffect!=='standeeFilters'&&showLighting);
+   f.illumination=standeeDisplayIllumination(f.p,basePoint(f.p),lightBlockers,textureTestEffect!=='standeeFilters'&&showLighting);
    if(dimensionDoorHidden.has(f.p.roomId)&&!isMovingStandeePreview(f.p)){ctx.filter='none';return}
    paintDamageFlash(f.p);
    if(f.flat)paintFlatStandee(f);else if(f.dead&&!standeeObscured(f.p))paintDeadStandee(f);else{paintStandee(f);drawFacingArrow(f)}ctx.filter='none';return}
@@ -7904,6 +7909,15 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    for(let i=first;i<faces.length;i++){
     const surface=faces[i];
     if(sampleWallSurfaces||interiorHidden)legacyWallSurfaceLighting(surface,part);
+    if(surface.naturalTerrain&&surface.z===null&&surface.world.length>=3){
+     const center=fogFaceCenter(surface.world),a=surface.world[0],b=surface.world[1];
+     const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+     if(length>1e-6){
+      const [w,d]=dimensions(part),cx=part.x+w/2,cy=part.y+d/2;
+      const nx=-dy/length,ny=dx/length,sign=(center[0]-cx)*nx+(center[1]-cy)*ny>=0?1:-1;
+      surface.surfaceLightOffset=[nx*sign*.04,ny*sign*.04,0];
+     }
+    }
     if(interiorHidden&&(!surface.surfaceLightOffset||!fogPointVisible(
      surfaceLightPoint(fogFaceCenter(surface.world),surface.surfaceLightOffset),false)))continue;
     if(visibleParts)Object.assign(surface,{p,volumeTop:false});
