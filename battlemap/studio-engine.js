@@ -2132,6 +2132,7 @@ function drawTerrainVolume(p,preview,fill,side){
   Object.assign(faces.at(-1),{edge,...(natural?{naturalTerrain:natural}:{})});
  }
 }
+function heldGridSurface(f){return localGridOverride&&f.p&&!f.preview&&f.z!==null&&((f.shaped&&f.edge===4&&['cylinder','polygon'].includes(f.p.form))||f.volumeTop||f.p.type==='ropeBridge')}
 function drawVolumeGrid(f,paths){
  let levels=paths.get(f.p);
  if(!levels){levels=new Map();paths.set(f.p,levels)}
@@ -8702,6 +8703,9 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    }
    measurePaint('volumeGrid',()=>drawVolumeGrid(f,volumeGridPaths));
    if(fog)ctx.restore();
+  }
+  if(heldGridSurface(f)&&(!f.volumeTop||f.p.terrainYaw)){
+   ctx.save();ctx.beginPath();f.projected.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.clip();drawVolumeGrid(f,volumeGridPaths);ctx.restore();
   }
   const pigment=f.p?.wash?.[f.edge??4];
   if(pigment&&!f.preview){

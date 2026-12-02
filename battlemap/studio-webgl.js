@@ -609,7 +609,7 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
   const tint=f.rememberedFog?'#222936b0':!f.fogOverview&&showLighting&&f.world&&(!overviewFog||f.overviewLit)
    ?roomLighting(surfaceLightPoint(fogFaceCenter(f.world),f.surfaceLightOffset),blockers,true):null;
   const shaded=tint?blendStudioWebGLColor(color,studioWebGLColor(tint)):color.slice(0,3);
-  const grid=!overviewMasksFloor(f)&&gridVisible()&&(!f.p||f.volumeTop&&!f.p.terrainYaw)?gridOpacity():0;
+  const grid=!overviewMasksFloor(f)&&gridVisible()&&(!f.p||f.volumeTop&&!f.p.terrainYaw||heldGridSurface(f))?gridOpacity():0;
   if(f.world){
    const material=f.fogOverview?null:studioWebGLMaterial(f,appearance,style,theme,floorRooms);
    surfaces.push({world:f.world,color:shaded,grid,material,face:f,
