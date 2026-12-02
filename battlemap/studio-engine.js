@@ -2094,7 +2094,7 @@ function drawShapedVolume(p,preview,fill,side){
  const emit=(poly,color,edge,z=null)=>{
   const projected=turnTerrainPoints(poly,p).map(v=>point(...v));
   const winding=projected.reduce((sum,[x,y],i)=>{const [u,v]=projected[(i+1)%poly.length];return sum+x*v-y*u},0);
-  if(winding<=1e-5)return;
+  if(!studioWebGLCapture&&winding<=1e-5)return;
   const natural=edge===4?null:naturalTerrainSettings(p);
   face(poly,natural?naturalTerrainSideColor(p,color,edge):color,p,z,preview);
   Object.assign(faces.at(-1),{edge,shaped:true,...(natural?{naturalTerrain:natural}:{})});
@@ -2136,7 +2136,7 @@ function drawTerrainVolume(p,preview,fill,side){
  if(topDown)return;
  const cameraAngle=angle+(p.terrainYaw??0)*Math.PI/180,cos=Math.cos(cameraAngle),sin=Math.sin(cameraAngle);
  for(const [from,to,visibility,edge] of [[a,e,-sin,0],[b,c,sin,1],[a,b,-cos,2],[e,c,cos,3]]){
-  if(visibility<=1e-6)continue;
+  if(!studioWebGLCapture&&visibility<=1e-6)continue;
   const natural=naturalTerrainSettings(p),color=natural?naturalTerrainSideColor(p,side,edge):side;
   face([[...from,z],[...to,z],[...to,top],[...from,top]],color,p,null,preview);
   Object.assign(faces.at(-1),{edge,...(natural?{naturalTerrain:natural}:{})});
