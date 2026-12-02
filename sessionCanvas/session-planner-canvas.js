@@ -1,3 +1,4 @@
+// Session load safety: validate before replacing, block failed-render autosaves, recover offscreen view.
 // v1.3.114 — Add Beyond20 initiative rolls to encounter monsters.
 // v1.3.113 — Make the Focus button toggle Focus Mode.
 // v1.3.112 — Run Session sections with linked canvas cards and combat handoff.
@@ -1542,6 +1543,7 @@ let inFlightGen    = 0;
 let lastSavedGen   = 0;
 let saveTimer4c    = null;     // debounce timer
 let savePending    = false;    // true if a save fired while one was in flight
+let sessionLoadFailed = false;
 let loadingSession = false;    // suppress markDirty during deserialization
 const AUTOSAVE_DEBOUNCE_MS = 600;
 
@@ -1571,7 +1573,7 @@ function _scheduleEncounterFocusAutosave() {
 }
 
 function markDirty() {
-  if (loadingSession) return;
+  if (loadingSession || sessionLoadFailed) return;
   if (!sessionState.currentSessionId) return;   // nothing to save into
   saveGen++;
   setCanvasSavedState('dirty');
@@ -1586,6 +1588,7 @@ function markDirty() {
 
 async function attemptAutosave() {
   saveTimer4c = null;
+  if (loadingSession || sessionLoadFailed) return;
   if (!sessionState.currentSessionId) return;
   if (saveGen === lastSavedGen) return;        // nothing to do
 
@@ -3866,14 +3869,23 @@ window.toggleArc = function(id) {
 
 // ── PICKING / CREATING SESSIONS ──
 async function pickSession(id) {
+  if (loadingSession) return;
   // If the current session has unsaved changes, flush them before swapping.
   if (sessionState.currentSessionId && saveGen > lastSavedGen) {
     await flushSaveNow();
   }
-  closeSessionPicker();
+  if (!sessionLoadFailed && (inFlightGen !== 0 || saveGen > lastSavedGen)) {
+    alert('The previous session has unsaved changes. Please retry after saving.');
+    return;
+  }
   const row = sessionState.sessions.find(s => String(s.id) === String(id));
   if (!row) { console.warn('Session not in cached list:', id); return; }
-  await loadSessionData(row);
+  try {
+    await loadSessionData(row);
+    closeSessionPicker();
+  } catch (e) {
+    alert('Session could not be loaded. Autosave is blocked if rendering failed. Select the session again to retry.\n' + e.message);
+  }
 }
 
 async function createNewSession(campaignId, arcId) {
@@ -4160,11 +4172,11 @@ function deserializeCanvas(data) {
   // Merge home-native campaign-scope nodes into the canvas.
   const cid = sessionState.currentSessionId;
   (sessionState.campaignBlocks.nodes || []).forEach(nd => {
-    if (nd.home_session_id === cid) buildAndAttach(nd, 'campaign');
+    if (cid != null && String(nd.home_session_id) === String(cid)) buildAndAttach(nd, 'campaign');
   });
   // Merge home-native arc-scope nodes into the canvas.
   (sessionState.arcBlocks.nodes || []).forEach(nd => {
-    if (nd.home_session_id === cid) buildAndAttach(nd, 'arc');
+    if (cid != null && String(nd.home_session_id) === String(cid)) buildAndAttach(nd, 'arc');
   });
 
   if (maxIdSeq >= nodeIdSeq) nodeIdSeq = maxIdSeq + 1;
@@ -4368,18 +4380,29 @@ function exportFocusedSessionPdf() {
 
 // ── LOAD A SESSION INTO THE CANVAS ──
 async function loadSessionData(sessionRow) {
+  if (loadingSession) throw new Error('Another session is loading');
+  if (inFlightGen !== 0) throw new Error('A save is still in progress');
   loadingSession = true;
+  let replacingCanvas = false;
+  try {
   // v1.3.82: the session picker deliberately does not fetch blocks, because
   // image nodes can make blocks multi-megabyte. Fetch the heavy payload only
   // when the user opens a specific session.
   if (!sessionRow.blocks || typeof sessionRow.blocks !== 'object') {
     const rows = await sbFetch('sessions?id=eq.' + encodeURIComponent(sessionRow.id) + '&select=id,campaign_id,arc_id,title,session_date,status,blocks,sort_order&limit=1');
+    if (!Array.isArray(rows) || !rows[0] || String(rows[0].id) !== String(sessionRow.id)) throw new Error('Session content was not returned');
     if (rows && rows[0]) {
       Object.assign(sessionRow, rows[0]);
       const cached = (sessionState.sessions || []).find(s => String(s.id) === String(sessionRow.id));
       if (cached && cached !== sessionRow) Object.assign(cached, rows[0]);
     }
   }
+  const blocks = sessionRow.blocks;
+  if (!blocks || blocks.format !== 'canvas' || !Array.isArray(blocks.nodes) || !Array.isArray(blocks.edges)) {
+    throw new Error('Session content is missing, invalid, or in legacy format. No canvas was replaced.');
+  }
+  if (blocks.nodes.some(n => !n || n.id == null || !Number.isFinite(n.x) || !Number.isFinite(n.y)) || blocks.edges.some(e => !e || typeof e !== 'object')) throw new Error('Invalid saved canvas node or edge');
+  replacingCanvas = true;
   sessionState.currentSessionId = sessionRow.id;
   sessionState.currentCampaignId = sessionRow.campaign_id || null;
   sessionState.currentArcId = sessionRow.arc_id || null;
@@ -4397,15 +4420,20 @@ async function loadSessionData(sessionRow) {
   sessionState.diminishedArcNodeIds       = new Set(Array.isArray(fv.diminished_arc_node_ids)        ? fv.diminished_arc_node_ids        : []);
   sessionState.diminishedArcCollectionIds = new Set(Array.isArray(fv.diminished_arc_collection_ids)  ? fv.diminished_arc_collection_ids  : []);
 
-  const fmt = detectSessionFormat(sessionRow);
-  if (fmt === 'canvas') {
-    deserializeCanvas(sessionRow.blocks);
-  } else {
-    deserializeCanvas({ nodes: [], edges: [], view: { x: 0, y: 0, zoom: 1 } });
+  deserializeCanvas(blocks);
+  if (blocks.nodes.some(n => !state.nodes.has(n.id))) throw new Error('Not all saved nodes rendered');
+  if (state.nodes.size && wrap.clientWidth > 0 && wrap.clientHeight > 0) {
+    const visible = Number.isFinite(VIEW.x) && Number.isFinite(VIEW.y) && Number.isFinite(VIEW.zoom) && VIEW.zoom > 0 && [...state.nodes.values()].some(n => {
+      const {w,h} = nodeSize(n);
+      const x = VIEW.x + n.x * VIEW.zoom, y = VIEW.y + n.y * VIEW.zoom;
+      return x < wrap.clientWidth && y < wrap.clientHeight && x + w * VIEW.zoom > 0 && y + h * VIEW.zoom > 0;
+    });
+    if (!visible) frameSelection();
   }
   renderCampaignFrame();
   renderArcFrame();
   renderCanvasGroupBar();
+  sessionLoadFailed = false;
   loadingSession = false;
   saveGen = lastSavedGen = 0;
   sessionState.campaignSaveGen = sessionState.campaignLastSavedGen = 0;
@@ -4423,6 +4451,19 @@ async function loadSessionData(sessionRow) {
       mobileState.screen = 'nodes';
       if (typeof renderMobileScreen === 'function') renderMobileScreen();
     }
+  }
+  } catch (e) {
+    if (replacingCanvas) {
+      sessionLoadFailed = true;
+      if (saveTimer4c) clearTimeout(saveTimer4c);
+      saveTimer4c = null;
+      delete sessionState._emptyCanvasGroupsRemovedOnLaunch;
+      setCanvasSavedState('error');
+    }
+    console.error('Session load failed', {id: sessionRow.id, replacingCanvas, error: e.message});
+    throw e;
+  } finally {
+    loadingSession = false;
   }
 }
 
