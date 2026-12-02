@@ -3107,6 +3107,7 @@ for(const [id,spell] of [['hudLightSpell','light'],['hudDancingLights','dancing'
  el(id).onclick=async e=>{
   const token=hudToken,button=e.currentTarget;
   if(!token||!ownsRoomStandee(token)||roomState.paused)return;
+  if(spell==='light'){spellPlacement={token,spell:'create_light',tint:el('hudSpellColor').value,selectedElevation:token.z};closeStandeeHud();message('Choose a light destination within 5 ft. Tab cycles elevations. Esc cancels.');return;}
   button.disabled=true;
   try{
    await customizeRoomObject(token,'spell_light_create',{spell,tint:el('hudSpellColor').value});
@@ -3188,7 +3189,7 @@ function clearSpellPlacement(){
  eyeRangeLine=null;
  spellElevationLabel?.remove();spellElevationLabel=null;
 }
-const placementSpellRanges={arcane_eye:6,find_familiar:2,dimension_door:100};
+const placementSpellRanges={arcane_eye:6,find_familiar:2,dimension_door:100,create_light:1};
 function dimensionDoorIgnoredObject(object){
  return !!object&&(object.conditions?.includes('dead')||['light','torch','spellLight'].includes(object.type)||
   object.shape==='light'||object.terrainShape?.componentKind==='light');
@@ -3238,7 +3239,7 @@ function spellRangeTargetInGrid(rawU,rawV,z,token,spell,square=false){
  const dz=z-token.z;
  const range=placementSpellRanges[spell];
  const landing={...token,x:px,y:py,z,flying:false};
- const safe=!teleport||valid(landing,[...pieces,...tokens],token);
+ const safe=spell==='find_familiar'?valid({...landing,size:1},[...pieces,...tokens]):!teleport||valid(landing,[...pieces,...tokens],token);
  return {u,v,px,py,z,start,inRange:safe&&floorAcceptsDestination(px,py,width,width)&&
   (u-start[0])**2+(v-start[1])**2+dz**2<=range**2};
 }
@@ -3327,6 +3328,11 @@ async function placeStandeeSpell(e,target=null){
  const token=tokens.find(t=>t.roomId===placement.token.roomId)??placement.token;
  const {u,v,z,px,py,inRange}=target??spellRangeTarget(e,token,spell);
  if(!inRange){message('Choose an unobstructed destination within '+placementSpellRanges[spell]*5+' ft of the caster’s footprint. Esc cancels.');return}
+ if(spell==='create_light'){
+  placement.pending=true;
+  try{await customizeRoomObject(token,'spell_light_create',{spell:'light',tint:placement.tint,x:px,y:py,z});if(spellPlacement===placement)clearSpellPlacement();await pollRoom();refresh();message('Spell light created.');}catch(error){message(error.message);await pollRoom();}finally{placement.pending=false;}
+  return;
+ }
  if(spell==='arcane_eye'){
   placement.pending=true;
   try{
