@@ -3137,7 +3137,7 @@ for(const [id,spell] of [['dimensionDoor','dimension_door'],['arcaneEye','arcane
    let catalog;
    try{catalog=await roomRpc('familiar_catalog',{ticket:roomProfile.token})}
    catch(error){message(error.message);return}
-   if(hudToken!==caster||roomState.paused)return;
+   if(hudToken?.roomId!==caster.roomId||roomState.paused){message('Familiar selection interrupted. Reopen the standee controls.');return;}
    const options=catalog.map(entry=>({...entry,label:entry.name+' · '+entry.size+(entry.shared?' · GM catalog':'')}));
    options.push({size:'tiny',label:'New Tiny familiar'},{size:'small',label:'New Small familiar'});
    const answer=prompt('Choose a familiar by number.\n'+options.map(({label},i)=>(i+1)+'. '+label).join('\n'),'1');
@@ -3239,7 +3239,7 @@ function spellRangeTargetInGrid(rawU,rawV,z,token,spell,square=false){
  const dz=z-token.z;
  const range=placementSpellRanges[spell];
  const landing={...token,x:px,y:py,z,flying:false};
- const safe=spell==='find_familiar'?valid({...landing,size:1},[...pieces,...tokens]):!teleport||valid(landing,[...pieces,...tokens],token);
+ const safe=spell==='find_familiar'?valid({type:'standee',x:px,y:py,z,size:1,r:0,flying:false},[...pieces,...tokens],null):!teleport||valid(landing,[...pieces,...tokens],token);
  return {u,v,px,py,z,start,inRange:safe&&floorAcceptsDestination(px,py,width,width)&&
   (u-start[0])**2+(v-start[1])**2+dz**2<=range**2};
 }
@@ -3387,6 +3387,7 @@ async function placeStandeeSpell(e,target=null){
   const result=await customizeRoomObject(token,spell,{x:px,y:py,z,sizeCategory,allyId,templateId});
   for(const roll of result?.damage??[])postChat('Dimension Door · '+roll.name+' materialized in a blocked space and was redirected. Force damage: 4d6 ('+roll.dice.join(', ')+') = '+roll.total+'.','public');
   await pollRoom();
+  if(spell==='find_familiar'){const familiar=tokens.find(t=>t.roomId===result?.roomId);message(familiar?'Familiar summoned at '+(familiar.z*5)+' ft.':'Familiar creation returned '+(result?.roomId??'no ID')+'; awaiting scene synchronization.');}
   destinationGlow?.remove();
   if(spell==='dimension_door'){
    await Promise.all(departure);
