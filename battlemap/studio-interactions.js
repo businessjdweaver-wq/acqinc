@@ -2344,6 +2344,62 @@ el('journalPlace').onclick=()=>{
  exitTool();journalPlacing=true;message('Click the map to place a journal pin.');refresh();
 };
 const journalRevealAnimations=new WeakSet();
+const journalRevealDelays=new WeakMap();
+const journalManageSelection=new Set();
+let journalManageScene=null;
+function journalManagePins(){return canUseJournal()?areas.filter(a=>a.shape==='journal'):[]}
+function renderJournalManage(){
+ const pins=journalManagePins(),list=el('journalManageList');
+ for(const pin of journalManageSelection)if(!pins.includes(pin))journalManageSelection.delete(pin);
+ list.replaceChildren();
+ for(const [i,pin] of pins.entries()){
+  const row=document.createElement('label');row.className='journalManageRow';
+  const check=document.createElement('input');check.type='checkbox';check.checked=journalManageSelection.has(pin);
+  const name=document.createElement('span');name.textContent=(pin.marker||'•')+' '+(pin.title||'Untitled pin '+(i+1));
+  const status=document.createElement('small');status.textContent=journalVisibility(pin).revealed?'Marked for reveal':'Private';
+  check.onchange=()=>{if(check.checked)journalManageSelection.add(pin);else journalManageSelection.delete(pin);updateJournalManageCount()};
+  row.append(check,name,status);list.append(row);
+ }
+ if(!pins.length)list.textContent='No journal pins in this scene.';
+ updateJournalManageCount();
+}
+function updateJournalManageCount(){
+ const n=journalManageSelection.size;
+ el('journalManageCount').textContent=n+' of '+journalManagePins().length+' selected';
+ for(const id of ['journalBulkApply','journalBulkReveal','journalBulkHide'])el(id).disabled=!n;
+}
+function openJournalManage(){
+ if(!canUseJournal())return;
+ journalManageScene=currentSceneId;journalManageSelection.clear();
+ for(const key of ['Icon','Title','Description'])el('journalBulk'+key).value='';
+ renderJournalManage();el('journalManageDialog').showModal();
+}
+function applyJournalBulk(revealed){
+ if(!canUseJournal()||journalManageScene!==currentSceneId)return;
+ const pins=journalManagePins().filter(p=>journalManageSelection.has(p));
+ const changes={};
+ if(typeof revealed==='boolean')changes.revealed=revealed;
+ else for(const key of ['Icon','Title','Description']){
+  const value=el('journalBulk'+key).value;if(value)changes[key.toLowerCase()]=value==='show';
+ }
+ const changed=pins.filter(p=>Object.entries(changes).some(([k,v])=>journalVisibility(p)[k]!==v));
+ if(!changed.length)return;
+ remember();let index=0;
+ for(const pin of changed){
+  const previous=journalVisibility(pin);pin.playerVisibility={...previous,...changes};
+  if(!previous.revealed&&pin.playerVisibility.revealed){journalRevealAnimations.add(pin);journalRevealDelays.set(pin,Math.min(index++*100,1200))}
+ }
+ if(revealed===true)el('journalManageDialog').close();
+ refresh();renderJournalManage();
+ message(changed.length+' journal pin(s) updated (preview only).');
+}
+el('journalManageOpen').onclick=openJournalManage;
+el('journalSelectAll').onclick=()=>{for(const p of journalManagePins())journalManageSelection.add(p);renderJournalManage()};
+el('journalSelectNone').onclick=()=>{journalManageSelection.clear();renderJournalManage()};
+el('journalBulkApply').onclick=()=>applyJournalBulk();
+el('journalBulkReveal').onclick=()=>applyJournalBulk(true);
+el('journalBulkHide').onclick=()=>applyJournalBulk(false);
+el('journalManageClose').onclick=()=>el('journalManageDialog').close();
 function journalVisibility(pin){
  const v=pin.playerVisibility||{};
  return {revealed:v.revealed===true,icon:v.icon!==false,title:v.title!==false,description:v.description===true};
@@ -2368,6 +2424,8 @@ function openJournalPinContext(pin,x,y){
 }
 function drawJournalPins(){
  const layer=el('journalPins');
+ el('journalManageOpen').hidden=!canUseJournal();
+ if(el('journalManageDialog').open&&(!canUseJournal()||journalManageScene!==currentSceneId))el('journalManageDialog').close();
  layer.replaceChildren();
  playerNotesToggle.hidden=roomProfile?.gm!==true;
  playerNotesToggle.textContent=showPlayerNotes?'Player notes: On':'Player notes: Off';
@@ -2396,6 +2454,8 @@ function drawJournalPins(){
     journalRevealAnimations.delete(pin);
     const animation=document.createElement('span');
     animation.className='journalPushpinAnimation';
+    animation.style.animationDelay=(journalRevealDelays.get(pin)||0)+'ms';
+    journalRevealDelays.delete(pin);
     animation.setAttribute('aria-hidden','true');
     button.append(animation);
     animation.addEventListener('animationend',()=>animation.remove(),{once:true});
