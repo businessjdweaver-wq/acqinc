@@ -2498,7 +2498,7 @@ function drawJournalPins(){
   const [x,y]=point(...pin.origin);
   if(x<0||y<0||x>W||y>H)continue;
   const isPublic=pin.shape==='journal_public';
-  const button=catalogButton(isPublic?[pin.marker,pin.journalMarker,pin.title].filter(Boolean).join(' ')||'Read note':pin.marker||'•',()=>isPublic?openPublicJournalPin(pin):pin.shape==='player_note'?openPlayerNote(pin):editJournalPin(pin));
+  const button=catalogButton(isPublic?[pin.marker==='📍'?'🚩':pin.marker,pin.journalMarker,pin.title].filter(Boolean).join(' ')||'Read note':pin.marker||'•',()=>isPublic?openPublicJournalPin(pin):pin.shape==='player_note'?openPlayerNote(pin):editJournalPin(pin));
   if(isPublic){
    button.classList.add('journalRevealed','publicJournalPin');
    if(sameScene&&!playerJournalSeen.has(pin.roomId)){
@@ -2531,7 +2531,33 @@ function drawJournalPins(){
     animation.addEventListener('animationend',()=>animation.remove(),{once:true});
    }
   }
-  button.style.left=x+'px';button.style.top=y+'px';
+  const anchored=pin.shape==='journal'||isPublic;
+  if(anchored){
+   const anchor=document.createElement('div');
+   anchor.className='journalWorldAnchor';
+   anchor.style.left=x+'px';anchor.style.top=y+'px';
+   const flag=document.createElement('span');
+   flag.className='journalWorldFlag';
+   flag.textContent='🚩';
+   flag.setAttribute('aria-hidden','true');
+   const leader=document.createElement('span');
+   leader.className='journalWorldLeader';
+   leader.setAttribute('aria-hidden','true');
+   if(!isPublic||pin.marker){
+    anchor.append(flag);
+    for(const animation of button.querySelectorAll('.journalFlagAnimation'))anchor.append(animation);
+   }else{
+    flag.className='journalWorldDot';
+    flag.textContent='';
+    anchor.append(flag);
+    for(const animation of button.querySelectorAll('.journalFlagAnimation'))animation.remove();
+   }
+   anchor.append(leader);
+   layer.append(anchor);
+   button.style.left=x+'px';button.style.top=(y-48)+'px';
+  }else{
+   button.style.left=x+'px';button.style.top=y+'px';
+  }
   button.title=pin.title||'Journal flag';
   button.setAttribute('aria-label',button.title);
   layer.append(button);
