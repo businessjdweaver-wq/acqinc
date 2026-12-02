@@ -5602,7 +5602,9 @@ function drawVisibleGround(){
  }
 }
 function savedGridDisplay(){return areas.find(a=>a.shape==='appearance')?.appearance?.gridDisplay||{}}
-function gridDisplayValue(){return appearancePanel?.open&&appearanceDraft?.gridDisplay?appearanceDraft.gridDisplay:savedGridDisplay()}
+let localGridOverride=false;
+function gridDisplayValue(){const base=appearancePanel?.open&&appearanceDraft?.gridDisplay?appearanceDraft.gridDisplay:savedGridDisplay();return localGridOverride&&!appearancePanel?.open?{...base,visible:base.visible===false}:base}
+function toggleLocalGrid(){localGridOverride=!localGridOverride;drawFloorSceneOverlay();draw();message('Grid: '+(gridVisible()?'visible':'hidden')+(localGridOverride?' (local override)':' (scene default)'))}
 function gridVisible(){return !floorSceneEditing&&gridDisplayValue().visible!==false}
 function gridColor(){return gridDisplayValue().color||'#70faff'}
 function gridOpacity(){return Math.max(0,Math.min(1,(gridDisplayValue().opacity??65)/100))}

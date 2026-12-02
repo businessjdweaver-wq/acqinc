@@ -2465,13 +2465,10 @@ function guidepostsModeLabel(){
 function cycleGuideposts(){
  if(roomProfile?.gm===false)playerGuidepostsHidden=!playerGuidepostsHidden;
  else gmGuidepostsMode=(gmGuidepostsMode+1)%3;
- drawJournalPins();message('Guideposts: '+guidepostsModeLabel());
+ drawJournalPins();message('Flags: '+guidepostsModeLabel());
 }
 el('guidepostsToggle').onclick=cycleGuideposts;
-window.addEventListener('keydown',e=>{
- if(e.key.toLowerCase()!=='g'||e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target?.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
- e.preventDefault();e.stopImmediatePropagation();cycleGuideposts();
-},true);
+
 function drawJournalPins(){
  const layer=el('journalPins');
  el('journalManageOpen').hidden=!canUseJournal();
@@ -2482,7 +2479,7 @@ function drawJournalPins(){
  playerNotesToggle.setAttribute('aria-pressed',String(showPlayerNotes));
  const notes=visiblePlayerNotes();
  const pins=canUseJournal()?areas.filter(area=>area.shape==='journal'):areas.filter(area=>area.shape==='journal_public');
- const guide=el('guidepostsToggle');guide.textContent='Guideposts: '+guidepostsModeLabel()+' (G)';guide.setAttribute('aria-label',guide.textContent);
+ const guide=el('guidepostsToggle');guide.textContent='Flags: '+guidepostsModeLabel()+' ('+(window.battlemapDisplayKeys?.().flags||'f').toUpperCase()+')';guide.setAttribute('aria-label',guide.textContent);
  const player=roomProfile?.gm===false;
  const sameScene=playerJournalScene===roomState.sceneId;
  if(player){
