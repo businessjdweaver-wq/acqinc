@@ -8837,6 +8837,22 @@ function rulerPoint(x,y,free=false){
 function basePoint(p){return [p.x+p.size/2,p.y+p.size/2,p.z]}
 // Legacy grounded placements can overlap an explicitly walkable floor slab.
 // Correct only the optical origin, never movement coordinates or wall blockers.
+// GM-only diagnostic; does not alter visibility or reveal geometry to players.
+window.battlemapVisionDiagnostics=function(){
+ if(roomProfile?.gm!==true)return null;
+ const token=gmVisionObserver()||selected;
+ if(!token||token.type!=='standee')return 'Select a standee in GM mode first.';
+ const base=basePoint(token),optical=standeeVisionBase(token),eye=[optical[0],optical[1],optical[2]+.65],blockers=visionBlockers();
+ const describe=b=>({bounds:b.map(v=>[...v]),type:b.piece?.type|| (b.wallPrism?'pathWall':'opening'),groundSurface:b.piece?.groundSurface,openingCut:b.piece?.openingCut,form:b.piece?.form});
+ const hit=(b,a,c)=>b.wallPrism?(!wallPassage(b.wallPrism).sight&&wallSightInterval(b,a,c)):movementInterval(...(b.terrain?turnTerrainPoints([a,c],b.terrain,-b.terrain.terrainYaw):[a,c]),b);
+ const rays=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>{
+  const target=[eye[0]+dx,eye[1]+dy,eye[2]];
+  return {target,blockedBy:blockers.map(b=>({b,span:hit(b,eye,target)})).filter(v=>v.span).sort((a,b)=>a.span[0]-b.span[0]).slice(0,3).map(v=>({...describe(v.b),interval:v.span}))};
+ });
+ const nearby=pieces.filter(p=>{const [w,d]=dimensions(p);return base[0]>=p.x-1&&base[0]<=p.x+w+1&&base[1]>=p.y-1&&base[1]<=p.y+d+1}).map(p=>({type:p.type,origin:[p.x,p.y,p.z],dimensions:dimensions(p),groundSurface:p.groundSurface,openingCut:p.openingCut,form:p.form}));
+ const result={scene:currentSceneId,base,optical,eye,flying:token.flying,darkvision:token.darkvision,torch:token.torch,torchBright:token.torchBright,torchDim:token.torchDim,rays,nearby};
+ console.log('Battlemap vision diagnostics',JSON.stringify(result));return result;
+};
 function standeeVisionBase(p){
  const base=basePoint(p);
  if(p.flying)return base;
