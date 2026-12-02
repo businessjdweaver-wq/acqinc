@@ -13947,7 +13947,16 @@ function showRolls(open){
  el('rollsToggle').setAttribute('aria-expanded',String(open));queueRecovery();
 }
 el('rollsToggle').onclick=()=>{if(panelIsDetached('rolls'))detachedPanels.get('rolls').win.focus();else showRolls(el('rollsPanel').hidden)};
-el('rollsClear').onclick=()=>{if(roomProfile?.gm)publishRoom('clear_chat');else if(!roomProfile){el('rollsFeed').replaceChildren();applyChatFilters();queueRecovery()}};
+// Clear only this browser's current view; keep cards for moderation and restoration.
+el('rollsClear').onclick=()=>{
+ const feed=el('rollsFeed'),button=el('rollsClear');
+ const cleared=button.dataset.cleared==='true';
+ if(cleared){for(const card of feed.children)card.classList.remove('chat-locally-cleared');}
+ else{for(const card of feed.children)card.classList.add('chat-locally-cleared');}
+ button.dataset.cleared=String(!cleared);
+ button.textContent=cleared?'Clear my view':'Restore history';
+ applyChatFilters();
+};
 // Character health comes from Beyond20; Battlemap never writes to D&D Beyond.
 function beyond20Health(event){
  const args=Array.isArray(event.detail)?event.detail:[event.detail];
