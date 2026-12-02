@@ -12053,7 +12053,7 @@ for(const button of el('viewCube').querySelectorAll('[data-view]'))button.onclic
  if(drag||carry)return;
  const name=button.dataset.view;
  if(name==='Top')topDown=true;
- else{topDown=false;angle={N:0,NE:Math.PI/4,E:Math.PI/2,SE:Math.PI*3/4,S:Math.PI,SW:Math.PI*5/4,W:Math.PI*1.5,NW:-Math.PI/4}[name];tilt=.69}
+ else{topDown=false;angle={N:0,NE:Math.PI/4,E:Math.PI/2,SE:Math.PI*3/4,S:Math.PI,SW:Math.PI*5/4,W:Math.PI*1.5,NW:-Math.PI/4}[name];tilt=roomProfile?.gm!==false&&['NE','SE','SW','NW'].includes(name)?Math.asin(1/Math.sqrt(3)):.69}
  frameCompassView('Camera preset');
 };
 // Rotation arrows use the same safe recenter and preferred zoom behavior.
