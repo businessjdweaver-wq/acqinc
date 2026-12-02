@@ -1959,7 +1959,7 @@ function drawAreaTemplates(){
  areaCtx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
  const masksByHeight=new Map();
  for(const item of areaPreview?[...areas,areaPreview]:areas){
-  if(['appearance','room','opening','light','journal','journal_public','player_note'].includes(item.shape))continue;
+  if(['appearance','room','opening','light','journal','journal_public','player_note'].includes(item.shape)||item.shape==='difficult'&&roomProfile?.gm===false)continue;
   const area=(item===drag?.area||item===drag?.resizeTerrain?.area)&&drag.preview?drag.preview:item===editingArea?editedAreaPreview():displayedPlayerTemplate(item);
   const flatTemplate=['line','circle','square','cone'].includes(area.shape);
   const ownFlat=flatTemplate&&roomProfile?.gm===false&&(item===areaPreview||item.areaOwner===roomProfile.name);
@@ -1994,7 +1994,12 @@ function drawAreaTemplates(){
   }
   if(item!==areaPreview){
    const masks=masksByHeight.get(height);
-   drawAreaOrigin(area,masks);
+   if(area.shape==='difficult'){
+    const [px,py]=point(...area.origin);
+    if(areaOriginVisible(area,px,py,masks)){
+     ctx.save();ctx.globalAlpha=1;ctx.font='24px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('⛰️',px,py);ctx.restore();
+    }
+   }else drawAreaOrigin(area,masks);
    if(area.shape==='difficult'&&canEditDifficultTerrain()){
     const corners=difficultCorners(area);
     ctx.save();ctx.fillStyle='#f4ce73';ctx.strokeStyle='#67421c';
@@ -2077,7 +2082,7 @@ function drawAreaOrigin(area,masks){
 }
 function hitAreaOrigin(x,y){
  return areas.findLast(area=>{
-  if(!Object.hasOwn(areaSizes,area.shape))return false;
+  if(!Object.hasOwn(areaSizes,area.shape)||area.shape==='difficult'&&roomProfile?.gm===false)return false;
   area=effectiveArea(area);
   if(playerFogEnabled()&&!fogPointVisible(area.origin))return false;
   const [px,py]=point(...area.origin);
@@ -2088,7 +2093,7 @@ function hitArea(x,y){
  const origin=hitAreaOrigin(x,y);if(origin)return origin;
  for(let i=areas.length-1;i>=0;i--){
   const area=effectiveArea(areas[i]);
-  if(!Object.hasOwn(areaSizes,area.shape)||playerFogEnabled()&&!fogPointVisible(area.origin))continue;
+  if(!Object.hasOwn(areaSizes,area.shape)||area.shape==='difficult'&&roomProfile?.gm===false||playerFogEnabled()&&!fogPointVisible(area.origin))continue;
   areaCtx.save();
   areaCtx.setTransform(1,0,0,1,0,0);
   areaPath(areaOutline(area));
