@@ -7251,12 +7251,14 @@ function fadePreviousBattlefield(previous){
  fade.onfinish=()=>image.remove();
 }
 function draw(action,reusePan=false){
+ const rendererRedraw=action==='WebGL recovery'||action==='WebGL fallback';
  const webglUnavailableReason=studioWebGLUnavailableReason();
  const webglAvailable=!webglUnavailableReason;
  const webgl=studioWebGLEnabled&&webglAvailable;
  const toggle=el('studioWebGLToggle');
  toggle.hidden=roomProfile?.gm===false;
- toggle.textContent=webgl?'Renderer: WebGL':'Renderer: Standard';
+ const recovering=studioGraphicsRecovery.state==='waiting';
+ toggle.textContent=recovering?'Keep Standard renderer':webgl?'Renderer: WebGL':'Renderer: Standard';
  toggle.title=webglUnavailableReason||'Switch between the standard and WebGL renderers';
  toggle.setAttribute('aria-pressed',String(webgl));
  if(!webgl){
@@ -7268,8 +7270,8 @@ function draw(action,reusePan=false){
  cancelPanSettle();
  cancelMovementPaint();
  const homeScene=JSON.stringify([currentSceneId,roomProfile?.name]);
- if(W&&H&&loadedHomeScene!==homeScene){loadedHomeScene=homeScene;applyHomeView(chosenSessionView()||chosenHomeView())}
- if(!pathWallBenchmarkDrawing)scheduleSessionViewSave()
+ if(!rendererRedraw&&W&&H&&loadedHomeScene!==homeScene){loadedHomeScene=homeScene;applyHomeView(chosenSessionView()||chosenHomeView())}
+ if(!rendererRedraw&&!pathWallBenchmarkDrawing)scheduleSessionViewSave()
  if(action!=='Standee movement'){
   updateCameraCompass();
   el('playerShowAllies').hidden=!(playing&&roomProfile?.gm===false);
@@ -7336,6 +7338,13 @@ function draw(action,reusePan=false){
     paintedCamera={angle,tilt,topDown,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight,preview:false};
     if(handleLayer)handleLayer.style.visibility='';
    }catch(error){
+    if(action==='WebGL recovery')throw error;
+    if(studioWebGL?.isLost()){
+     studioWebGLCapture=false;
+     studioWebGLBoundedCapture=false;
+     studioGraphicsContextLost(studioWebGL);
+     return;
+    }
     console.error('Battlemap WebGL trial failed:',error);
     disableStudioWebGL('WebGL trial failed. Restored the standard view.');
     studioWebGLCapture=false;
@@ -8396,7 +8405,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  // v1.492: any newly explored patch must be persisted, even when there is
  // no pending travel trail (ordinary redraws, room polls, and refreshes).
  // Save locally immediately; defer remote synchronization to coalesce frames.
- if(fogMemoryState?.dirty){
+ if(fogMemoryState?.dirty&&action!=='WebGL recovery'&&action!=='WebGL fallback'){
   saveFogMemory();
   scheduleFogMemorySync(fogMemoryState);
  }
