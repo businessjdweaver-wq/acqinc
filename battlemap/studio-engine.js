@@ -1459,6 +1459,41 @@ function standeeProfileWidth(frontness,p,look){
  const thickness=standeeThicknessOptions.includes(setting)?setting/100:[.08,.1,.15,.3,.5][Math.min(4,standeeSizeIndex(p))];
  return Math.hypot(frontness,thickness*Math.sqrt(Math.max(0,1-frontness*frontness)));
 }
+const standeeSharedRearSurfaces=new WeakMap();
+function standeeSharedRearSurface(image){
+ // The same artwork on both faces needs a visual orientation cue.
+ // Cache one derived canvas per source image; never mutate or save the original.
+ const cached=standeeSharedRearSurfaces.get(image);
+ if(cached)return cached;
+ const width=image.naturalWidth||image.width,height=image.naturalHeight||image.height;
+ const scale=Math.min(1,768/Math.max(width,height));
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.max(1,Math.round(width*scale));
+ canvas.height=Math.max(1,Math.round(height*scale));
+ const g=canvas.getContext('2d');
+ g.drawImage(image,0,0,canvas.width,canvas.height);
+ // Source-atop keeps the shading and hatch inside the artwork's alpha silhouette.
+ g.globalCompositeOperation='source-atop';
+ g.fillStyle='rgba(20,28,38,.29)';
+ g.fillRect(0,0,canvas.width,canvas.height);
+ const spacing=Math.max(9,Math.round(Math.min(canvas.width,canvas.height)/19));
+ g.strokeStyle='rgba(210,220,225,.21)';
+ g.lineWidth=Math.max(1,spacing*.095);
+ g.beginPath();
+ for(let offset=-canvas.height;offset<canvas.width+canvas.height;offset+=spacing){
+  g.moveTo(offset,0);
+  g.lineTo(offset+canvas.height,canvas.height);
+ }
+ g.stroke();
+ const vignette=g.createRadialGradient(canvas.width/2,canvas.height*.45,0,canvas.width/2,canvas.height*.45,Math.max(canvas.width,canvas.height)*.72);
+ vignette.addColorStop(0,'rgba(0,0,0,0)');
+ vignette.addColorStop(1,'rgba(9,15,23,.31)');
+ g.fillStyle=vignette;
+ g.fillRect(0,0,canvas.width,canvas.height);
+ g.globalCompositeOperation='source-over';
+ standeeSharedRearSurfaces.set(image,canvas);
+ return canvas;
+}
 const standeeBackSurfaces=new WeakMap();
 function standeeBackSurface(image,look){
  const start=look.backColor||'#252d36',end=look.backFill==='gradient'?look.backEnd||'#708496':start;
@@ -1616,7 +1651,8 @@ function paintStandee(f){
   const fit=Math.min(f.baseWidth/art.naturalWidth,h/art.naturalHeight);
   const aw=art.naturalWidth*fit*(w/f.baseWidth),ah=art.naturalHeight*fit;
   f.artTop=y-ah;
-  const surface=useBackFill?standeeBackSurface(art,look):art;
+  const sharedRear=f.frontness<0&&!useBackFill&&art===frontArt&&(look?.sameImage||!back||back===front);
+  const surface=useBackFill?standeeBackSurface(art,look):sharedRear?standeeSharedRearSurface(art):art;
   ctx.save();
   standeeArtLighting(f);
   if(f.frontness<0&&(useBackFill||art===frontArt)){ctx.translate(2*x,0);ctx.scale(-1,1)}
