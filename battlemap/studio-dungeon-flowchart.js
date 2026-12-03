@@ -45,6 +45,24 @@ function showDungeonFlowchart(run){
  const selection=el('dungeonTravelSelection');
  selection.hidden=true;
  let busy=false;
+ const integrityButton=catalogButton('Check character placement',async()=>{
+  if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
+  busy=graph.inert=selection.inert=true;
+  try{
+   const report=await roomRpc('dungeon_integrity',{ticket});
+   selection.replaceChildren();
+   const group=document.createElement('fieldset');
+   group.append(combatText('legend','Character placement integrity'));
+   if(!report.supported)group.append(combatText('p',report.message));
+   else if(!maps.has(report.activeSceneId))group.append(combatText('p','The live scene is outside this flowchart.'));
+   else for(const c of report.characters){
+    group.append(combatText('p',c.name+' · '+c.status.replaceAll('_',' ')+(c.hp==null?'':' · HP '+c.hp)));
+   }
+   group.append(catalogButton('Close report',()=>{selection.hidden=true}));
+   selection.append(group);selection.hidden=false;
+  }catch(error){status.textContent=error.message;}
+  finally{busy=graph.inert=selection.inert=false;}
+ });
 
  function updateCard(scene,card){
   const live=roomState.activeSceneId===scene.id;
@@ -153,6 +171,7 @@ function showDungeonFlowchart(run){
  }
  graph.replaceChildren(canvas);
  paths.replaceChildren();
+ graph.append(integrityButton);
  for(const layer of layers){
   const row=document.createElement('div');
   row.className='dungeon-flowchart-layer';
