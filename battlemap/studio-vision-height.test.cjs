@@ -37,3 +37,42 @@ test('engine wires height-aware optical origin into visibility and fog',()=>{
  assert.ok(engine.includes('sightlineClear(standeeEyePoint(token),target,blockers)'));
  assert.ok(engine.includes('position[2]+standeeVisionEyeOffset(token,standeeScale(token))'));
 });
+
+function engineFunction(source,name){
+ const start=source.indexOf('function '+name+'(');
+ if(start<0)throw Error('Missing '+name);
+ const opening=source.indexOf('{',start);
+ let depth=0;
+ for(let i=opening;i<source.length;i++){
+  if(source[i]==='{')depth++;
+  if(source[i]==='}'&&!--depth)return source.slice(start,i+1);
+ }
+ throw Error('Unclosed '+name);
+}
+function actualSightline(){
+ const source=fs.readFileSync(path.join(__dirname,'studio-engine.js'),'utf8');
+ // Exercise the real production segment/box intersection; only the spatial
+ // candidate index is replaced with a direct exhaustive list.
+ return new Function('rayBlockerCandidates','turnTerrainPoints','wallPassage','wallSightInterval',
+  engineFunction(source,'movementInterval')+'\n'+engineFunction(source,'sightlineClear')+'\nreturn sightlineClear;'
+ )((blockers)=>blockers,(points)=>points,()=>({sight:false}),()=>null);
+}
+
+test('a head-high eye can see an adjacent raised surface that legacy .65 eyes cannot',()=>{
+ const ray=actualSightline();
+ const slab=[[[1,3],[-.5,.5],[0,1]]];
+ const raisedFloor=[2,0,1.035];
+ assert.equal(ray([0,0,.65],raisedFloor,slab),false);
+ assert.equal(ray([0,0,standeeVisionEyeOffset({size:1})],raisedFloor,slab),true);
+});
+
+test('upper giant remains visible over low cover, but not through complete walls',()=>{
+ const ray=actualSightline();
+ const eye=[0,0,standeeVisionEyeOffset({size:1})];
+ const targets=standeeVisibilityTargets({size:4},[3,0,0]);
+ const lowCover=[[[1,2],[-2,2],[0,2]]];
+ const fullWall=[[[1,2],[-2,2],[0,10]]];
+ assert.ok(targets.some(target=>ray(eye,target,lowCover)));
+ assert.ok(targets.some(target=>!ray(eye,target,lowCover)));
+ assert.ok(targets.every(target=>!ray(eye,target,fullWall)));
+});
