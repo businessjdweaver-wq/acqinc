@@ -2,6 +2,7 @@
 
 const el=id=>document.getElementById(id);
 el('studioWebGLToggle').onclick=toggleStudioWebGL;
+el('studioGraphicsDiagnostics').onclick=openStudioGraphicsDiagnostics;
 const types={
  terrace:['Grass terrace',3,2,1,'#718a55','#495539'],
  stone:['Stone platform',2,2,2,'#999e90','#626b64'],

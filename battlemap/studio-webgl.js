@@ -311,7 +311,7 @@ function createStudioWebGL(onContextLost) {
   event.preventDefault();
   onContextLost();
  });
- return {layer,setFloor,setCutaway,upload,draw,hide,destroy,miniaturePass};
+ return {layer,setFloor,setCutaway,upload,draw,hide,destroy,miniaturePass,diagnostics:()=>{const ext=gl.getExtension('WEBGL_debug_renderer_info');return {lost:gl.isContextLost(),vendor:gl.getParameter(ext?ext.UNMASKED_VENDOR_WEBGL:gl.VENDOR),renderer:gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER),maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE),maxArrayLayers:gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS),simulationAvailable:!!gl.getExtension('WEBGL_lose_context')};},simulateLoss:()=>{const ext=gl.getExtension('WEBGL_lose_context');if(!ext)throw Error('Context-loss simulation unavailable');ext.loseContext();}};
 }
 
 // Project planar faces to their dominant plane before triangulating. Path
@@ -351,6 +351,23 @@ function studioWebGLTriangles(points){
 
 let studioWebGLEnabled=true,studioWebGL=null,studioWebGLFrame=null,studioWebGLCapture=false;
 let studioWebGLOverlayTokens=null;
+let studioGraphicsLastFailure=null,studioGraphicsDevice=null,studioGraphicsSimulated=false,studioGraphicsFailures=0;
+function studioGraphicsReport(){
+ let device=studioGraphicsDevice;try{if(studioWebGL)device=studioWebGL.diagnostics()}catch(error){}
+ return {build:document.getElementById('battlemapBuild')?.textContent,renderer:canvas.classList.contains('studioWebGLActive')?'WebGL':'Standard',webglEnabled:studioWebGLEnabled,device,quality:preferences.graphicsQuality,browser:navigator.userAgent,pixelRatio:devicePixelRatio,viewport:[canvas.width,canvas.height],biologicalFaces:studioWebGLFrame?.terrain?.filter(f=>f.biologicalMaterial).length??null,lastFailure:studioGraphicsLastFailure,failures:studioGraphicsFailures};
+}
+function openStudioGraphicsDiagnostics(){
+ const dialog=document.createElement('dialog');dialog.style.cssText='max-width:min(90vw,640px);max-height:85vh;overflow:auto;background:#20242c;color:white;padding:20px;border:1px solid #999;z-index:99999';
+ const heading=document.createElement('h2');heading.textContent='Graphics diagnostics';dialog.append(heading);
+ const pre=document.createElement('pre');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;user-select:text';dialog.append(pre);
+ const refresh=()=>{pre.textContent=JSON.stringify(studioGraphicsReport(),null,2)};
+ const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.margin='4px';b.onclick=fn;dialog.append(b);return b};
+ button('Refresh report',refresh);button('Copy report',async()=>{refresh();try{await navigator.clipboard.writeText(pre.textContent);message('Graphics report copied.')}catch(error){message('Copy unavailable; select the report text manually.')}});
+ const simulate=button('Test WebGL context loss',()=>{if(!studioWebGL)return;if(!confirm('Simulate a local graphics failure? Standard mode will be used until you reload the page.'))return;try{studioGraphicsDevice=studioWebGL.diagnostics();studioGraphicsSimulated=true;studioWebGL.simulateLoss();simulate.disabled=true;setTimeout(refresh,500)}catch(error){studioGraphicsSimulated=false;message(error.message);refresh()}});
+ simulate.disabled=!studioWebGL||!studioGraphicsReport().device?.simulationAvailable;
+ button('Close',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();refresh();
+}
+
 let studioWebGLBoundedCapture=false;
 function studioWebGLCoverageContains(coverage,view){
  if(!coverage)return true;
@@ -370,6 +387,7 @@ function prepareStudioWebGL(){
   disableStudioWebGL('WebGL context lost. Restored the standard view.');
   requestAnimationFrame(()=>draw('WebGL fallback'));
  });
+ try{studioGraphicsDevice=studioWebGL.diagnostics()}catch(error){}
  if(!studioWebGL.layer.isConnected)canvas.before(studioWebGL.layer);
 }
 function toggleStudioWebGL(){
@@ -389,6 +407,7 @@ function toggleStudioWebGL(){
  draw('WebGL toggle');
 }
 function disableStudioWebGL(text){
+ studioGraphicsLastFailure={time:new Date().toISOString(),reason:String(text),simulated:studioGraphicsSimulated};studioGraphicsFailures++;studioGraphicsSimulated=false;
  studioWebGLEnabled=false;
  studioWebGLFrame=null;
  studioWebGL?.destroy();
