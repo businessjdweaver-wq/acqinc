@@ -2461,6 +2461,7 @@ function updateJournalAudience(scene,data){
  const changed=previous.scene!==scene||JSON.stringify(previous.data)!==JSON.stringify(data);
  if(changed){
   journalAudienceState={scene,data};
+  document.body.classList.toggle('journalAudienceAvailable',roomProfile?.gm===true&&Array.isArray(data?.characters));
   if(el('journalManageDialog').open&&journalManageScene===currentSceneId)renderJournalManage();
  }
  return changed;

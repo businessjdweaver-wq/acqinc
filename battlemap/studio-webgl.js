@@ -1,12 +1,15 @@
 // GPU terrain for the opt-in 3D play view. Studio still supplies the
 // authoritative, visibility-filtered surfaces and owns the interactive canvas.
-function createStudioWebGL(onContextLost) {
- const layer=document.createElement('canvas');
+let studioWebGLContextSequence=0;
+const studioWebGLContextIds=new WeakMap();
+function createStudioWebGL(onContextLost,onContextRestored,layer=document.createElement('canvas')) {
  layer.id='studioWebGL';
  layer.hidden=true;
  layer.setAttribute('aria-hidden','true');
  const gl=layer.getContext('webgl2',{antialias:true,alpha:false});
  if(!gl)throw new Error('WebGL 2 is unavailable.');
+ if(!studioWebGLContextIds.has(gl))studioWebGLContextIds.set(gl,'studio-webgl-'+(++studioWebGLContextSequence));
+ const contextId=studioWebGLContextIds.get(gl);
  function shader(type,source){
   const result=gl.createShader(type);
   gl.shaderSource(result,source);
@@ -301,17 +304,35 @@ function createStudioWebGL(onContextLost) {
   miniaturePass.retain(new Set());
  }
  function destroy(){
+  layer.removeEventListener('webglcontextlost',contextLost);
+  layer.removeEventListener('webglcontextrestored',onContextRestored);
   hide();
   layer.remove();
   miniaturePass.destroy();
   gl.deleteTexture(floorTexture);gl.deleteTexture(atlas);gl.deleteBuffer(cutawayBuffer);
   gl.deleteBuffer(positionBuffer);gl.deleteBuffer(styleBuffer);gl.deleteProgram(program);
  }
- layer.addEventListener('webglcontextlost',event=>{
+ function contextLost(event){
   event.preventDefault();
   onContextLost();
- });
- return {layer,setFloor,setCutaway,upload,draw,hide,destroy,miniaturePass,diagnostics:()=>{const ext=gl.getExtension('WEBGL_debug_renderer_info');return {lost:gl.isContextLost(),vendor:gl.getParameter(ext?ext.UNMASKED_VENDOR_WEBGL:gl.VENDOR),renderer:gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER),maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE),maxArrayLayers:gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS),simulationAvailable:!!gl.getExtension('WEBGL_lose_context')};},simulateLoss:()=>{const ext=gl.getExtension('WEBGL_lose_context');if(!ext)throw Error('Context-loss simulation unavailable');ext.loseContext();}};
+ }
+ layer.addEventListener('webglcontextlost',contextLost);
+ layer.addEventListener('webglcontextrestored',onContextRestored);
+ return {layer,contextId,isLost:()=>gl.isContextLost(),setFloor,setCutaway,upload,draw,hide,destroy,miniaturePass,
+  diagnostics:()=>{
+   const ext=gl.getExtension('WEBGL_debug_renderer_info');
+   return {contextId,lost:gl.isContextLost(),vendor:gl.getParameter(ext?ext.UNMASKED_VENDOR_WEBGL:gl.VENDOR),
+    renderer:gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
+    maxTextureSize:gl.getParameter(gl.MAX_TEXTURE_SIZE),maxArrayLayers:gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS),
+    simulationAvailable:!!gl.getExtension('WEBGL_lose_context')};
+  },
+  simulateLoss:()=>{
+   const ext=gl.getExtension('WEBGL_lose_context');
+   if(!ext)throw Error('Context-loss simulation unavailable');
+   ext.loseContext();
+   return ()=>ext.restoreContext();
+  }
+ };
 }
 
 // Project planar faces to their dominant plane before triangulating. Path
@@ -351,21 +372,78 @@ function studioWebGLTriangles(points){
 
 let studioWebGLEnabled=true,studioWebGL=null,studioWebGLFrame=null,studioWebGLCapture=false;
 let studioWebGLOverlayTokens=null;
-let studioGraphicsLastFailure=null,studioGraphicsDevice=null,studioGraphicsSimulated=false,studioGraphicsFailures=0;
+const studioGraphicsMaxAttempts=3;
+let studioGraphicsLastFailure=null,studioGraphicsFailures=0;
+let studioGraphicsRecovery={state:'idle',attempts:0};
+let studioGraphicsTimer=null,studioGraphicsSimulation=null;
+function studioGraphicsRecoveryEvent(state,detail={}){
+ studioGraphicsRecovery={...studioGraphicsRecovery,...detail,state};
+ if(detail.message)message(detail.message);
+ window.dispatchEvent(new CustomEvent('studio:graphics-recovery',{detail:{...studioGraphicsRecovery}}));
+}
+function studioGraphicsStopTimer(){
+ clearTimeout(studioGraphicsTimer);
+ studioGraphicsTimer=null;
+}
+function studioGraphicsCanRetry(){
+ return !studioWebGLEnabled&&studioGraphicsRecovery.state!=='attempting'&&!studioWebGLUnavailableReason();
+}
+function studioGraphicsRetry(){
+ if(!studioGraphicsCanRetry())return;
+ studioGraphicsStopTimer();
+ if(studioGraphicsRecovery.state!=='waiting'){
+  studioGraphicsRecovery={state:'waiting',attempts:0,startedAt:Date.now(),scene:currentSceneId,simulated:false};
+ }
+ studioGraphicsAttempt();
+}
+function studioGraphicsSimulateLoss(){
+ if(!studioWebGL||!studioWebGLEnabled||studioGraphicsSimulation)return;
+ studioGraphicsSimulation={renderer:studioWebGL,restore:studioWebGL.simulateLoss(),timer:null};
+ studioGraphicsRecoveryEvent('simulating',{message:'Testing WebGL context recovery.'});
+}
 function studioGraphicsReport(){
- let device=studioGraphicsDevice;try{if(studioWebGL)device=studioWebGL.diagnostics()}catch(error){}
- return {build:document.getElementById('battlemapBuild')?.textContent,renderer:canvas.classList.contains('studioWebGLActive')?'WebGL':'Standard',webglEnabled:studioWebGLEnabled,device,quality:preferences.graphicsQuality,browser:navigator.userAgent,pixelRatio:devicePixelRatio,viewport:[canvas.width,canvas.height],biologicalFaces:studioWebGLFrame?.terrain?.filter(f=>f.biologicalMaterial).length??null,lastFailure:studioGraphicsLastFailure,failures:studioGraphicsFailures};
+ let device=null;
+ try{device=studioWebGL?.diagnostics()??null}catch(error){}
+ const renderer=canvas.classList.contains('studioWebGLActive')?'WebGL':'Standard';
+ return {build:document.getElementById('battlemapBuild')?.textContent,renderer,webglEnabled:studioWebGLEnabled,device,
+  activeContextId:renderer==='WebGL'?studioWebGL?.contextId??null:null,quality:preferences.graphicsQuality,
+  browser:navigator.userAgent,pixelRatio:devicePixelRatio,viewport:[canvas.width,canvas.height],
+  biologicalFaces:studioWebGLFrame?.terrain?.filter(f=>f.biologicalMaterial).length??null,lastFailure:studioGraphicsLastFailure,
+  failures:studioGraphicsFailures,recovery:{...studioGraphicsRecovery,maxAttempts:studioGraphicsMaxAttempts},
+  canRetry:studioGraphicsCanRetry(),canSimulate:renderer==='WebGL'&&!studioGraphicsSimulation&&!!device?.simulationAvailable};
 }
 function openStudioGraphicsDiagnostics(){
  const dialog=document.createElement('dialog');dialog.style.cssText='max-width:min(90vw,640px);max-height:85vh;overflow:auto;background:#20242c;color:white;padding:20px;border:1px solid #999;z-index:99999';
  const heading=document.createElement('h2');heading.textContent='Graphics diagnostics';dialog.append(heading);
+ dialog.setAttribute('aria-label','Graphics diagnostics');
  const pre=document.createElement('pre');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;user-select:text';dialog.append(pre);
- const refresh=()=>{pre.textContent=JSON.stringify(studioGraphicsReport(),null,2)};
+ const status=document.createElement('p');status.setAttribute('role','status');dialog.append(status);
+ const refresh=()=>{
+  const report=studioGraphicsReport();
+  pre.textContent=JSON.stringify(report,null,2);
+  simulate.disabled=!report.canSimulate;
+  retry.disabled=!report.canRetry;
+ };
  const button=(label,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.style.margin='4px';b.onclick=fn;dialog.append(b);return b};
- button('Refresh report',refresh);button('Copy report',async()=>{refresh();try{await navigator.clipboard.writeText(pre.textContent);message('Graphics report copied.')}catch(error){message('Copy unavailable; select the report text manually.')}});
- const simulate=button('Test WebGL context loss',()=>{if(!studioWebGL)return;if(!confirm('Simulate a local graphics failure? Standard mode will be used until you reload the page.'))return;try{studioGraphicsDevice=studioWebGL.diagnostics();studioGraphicsSimulated=true;studioWebGL.simulateLoss();simulate.disabled=true;setTimeout(refresh,500)}catch(error){studioGraphicsSimulated=false;message(error.message);refresh()}});
- simulate.disabled=!studioWebGL||!studioGraphicsReport().device?.simulationAvailable;
- button('Close',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();refresh();
+ const run=action=>{
+  status.textContent='';
+  try{action()}catch(error){status.textContent=error.message}
+  refresh();
+ };
+ button('Refresh report',refresh);button('Copy report',async()=>{refresh();try{await navigator.clipboard.writeText(pre.textContent);status.textContent='Graphics report copied.'}catch(error){status.textContent='Copy unavailable. Select the report text manually.'}});
+ const simulate=button('Test WebGL context loss',()=>run(studioGraphicsSimulateLoss));
+ const retry=button('Retry WebGL',()=>run(studioGraphicsRetry));
+ const onRecovery=event=>{
+  if(event.detail?.message)status.textContent=event.detail.message;
+  refresh();
+ };
+ button('Close',()=>dialog.close());
+ window.addEventListener('studio:graphics-recovery',onRecovery);
+ dialog.addEventListener('close',()=>{
+  window.removeEventListener('studio:graphics-recovery',onRecovery);
+  dialog.remove();
+ },{once:true});
+ document.body.append(dialog);dialog.showModal();refresh();
 }
 
 let studioWebGLBoundedCapture=false;
@@ -382,39 +460,109 @@ function studioWebGLView(){
 const studioWebGLCameraAction=/^(Camera (pan|rotation|zoom|settled|focus|elevation focus)|Compass rotation|Test: (Orbit|Pan|Zoom)( .*)?)$/;
 const studioWebGLColors=new Map();
 let studioWebGLColorContext;
-function prepareStudioWebGL(){
- studioWebGL??=createStudioWebGL(()=>{
-  disableStudioWebGL('WebGL context lost. Restored the standard view.');
-  requestAnimationFrame(()=>draw('WebGL fallback'));
- });
- try{studioGraphicsDevice=studioWebGL.diagnostics()}catch(error){}
+function prepareStudioWebGL(layer){
+ if(!studioWebGL){
+  const renderer=createStudioWebGL(()=>studioGraphicsContextLost(renderer),()=>studioGraphicsContextRestored(renderer),layer);
+  studioWebGL=renderer;
+ }
  if(!studioWebGL.layer.isConnected)canvas.before(studioWebGL.layer);
+}
+function discardStudioWebGL(){
+ clearTimeout(studioGraphicsSimulation?.timer);
+ studioGraphicsSimulation=null;
+ studioWebGL?.destroy();
+ studioWebGL=null;
+ studioWebGLFrame=null;
+ studioWebGLHadMiniatures=false;
+ canvas.classList.remove('studioWebGLActive');
+}
+function studioGraphicsContextLost(renderer){
+ if(studioWebGL!==renderer||!studioWebGLEnabled)return;
+ studioGraphicsStopTimer();
+ const simulated=studioGraphicsSimulation?.renderer===renderer;
+ studioGraphicsFailures++;
+ studioGraphicsLastFailure={time:new Date().toISOString(),reason:'WebGL context lost',simulated,contextId:renderer.contextId};
+ studioGraphicsRecovery={state:'waiting',attempts:0,startedAt:Date.now(),scene:currentSceneId,simulated,lostContextId:renderer.contextId};
+ studioWebGLEnabled=false;
+ studioWebGLFrame=null;
+ renderer.hide();
+ canvas.classList.remove('studioWebGLActive');
+ studioGraphicsRecoveryEvent('waiting',{outcome:'context-lost',message:'WebGL context lost. Using Standard while recovery runs.'});
+ if(simulated){
+  const simulation=studioGraphicsSimulation;
+  simulation.timer=setTimeout(()=>{
+   if(studioGraphicsSimulation===simulation)simulation.restore();
+  },250);
+ }
+ studioGraphicsTimer=setTimeout(studioGraphicsAttempt,1000);
+ draw('WebGL fallback');
+}
+function studioGraphicsContextRestored(renderer){
+ if(studioWebGL!==renderer||studioGraphicsRecovery.state!=='waiting')return;
+ studioGraphicsRecovery.restoredAt=Date.now();
+ studioGraphicsAttempt(renderer.layer);
+}
+function studioGraphicsAttempt(restoredLayer){
+ studioGraphicsStopTimer();
+ const recovery=studioGraphicsRecovery;
+ const reason=studioWebGLUnavailableReason();
+ if(reason){
+  discardStudioWebGL();
+  // An eligible scene can initialize on its next normal draw.
+  studioWebGLEnabled=true;
+  studioGraphicsRecoveryEvent('deferred',{outcome:'ineligible',durationMs:Date.now()-recovery.startedAt,message:reason});
+  return;
+ }
+ try{
+  discardStudioWebGL();
+  studioGraphicsRecoveryEvent('attempting',{attempts:recovery.attempts+1,outcome:null,nextRetryAt:null,message:'Rebuilding WebGL graphics.'});
+  prepareStudioWebGL(restoredLayer);
+  studioWebGLEnabled=true;
+  draw('WebGL recovery');
+  if(studioWebGL.isLost()||!canvas.classList.contains('studioWebGLActive'))throw Error('WebGL did not finish drawing.');
+  studioGraphicsRecoveryEvent('recovered',{outcome:'success',contextId:studioWebGL.contextId,
+   durationMs:Date.now()-recovery.startedAt,message:'WebGL graphics restored.'});
+ }catch(error){
+  studioWebGLEnabled=false;
+  discardStudioWebGL();
+  draw('WebGL fallback');
+  const attempts=studioGraphicsRecovery.attempts;
+  if(attempts<studioGraphicsMaxAttempts){
+   const delay=500*2**(attempts-1);
+   studioGraphicsRecoveryEvent('waiting',{outcome:error.message,nextRetryAt:Date.now()+delay,message:'WebGL retry failed. Using Standard while recovery continues.'});
+   studioGraphicsTimer=setTimeout(studioGraphicsAttempt,delay);
+  }else{
+   studioGraphicsRecoveryEvent('failed',{outcome:error.message,nextRetryAt:null,
+    durationMs:Date.now()-recovery.startedAt,message:'WebGL could not recover. Using Standard.'});
+  }
+ }
 }
 function toggleStudioWebGL(){
  if(roomProfile?.gm===false)return;
+ if(studioGraphicsRecovery.state==='waiting'){
+  studioGraphicsStopTimer();
+  discardStudioWebGL();
+  studioGraphicsRecoveryEvent('cancelled',{outcome:'standard-selected',message:'Standard renderer selected.'});
+  draw('WebGL toggle');
+  return;
+ }
  if(!studioWebGLEnabled){
   const reason=studioWebGLUnavailableReason();
   if(reason){message(reason);return}
-  try{
-   prepareStudioWebGL();
-  }catch(error){
-   message('WebGL trial unavailable: '+error.message);
-   return;
-  }
+  studioGraphicsRetry();
+  return;
  }
- studioWebGLEnabled=!studioWebGLEnabled;
+ studioWebGLEnabled=false;
  studioWebGLFrame=null;
  draw('WebGL toggle');
 }
 function disableStudioWebGL(text){
- studioGraphicsLastFailure={time:new Date().toISOString(),reason:String(text),simulated:studioGraphicsSimulated};studioGraphicsFailures++;studioGraphicsSimulated=false;
+ studioGraphicsLastFailure={time:new Date().toISOString(),reason:String(text),simulated:false,contextId:studioWebGL?.contextId??null};
+ studioGraphicsFailures++;
  studioWebGLEnabled=false;
- studioWebGLFrame=null;
- studioWebGL?.destroy();
- studioWebGL=null;
- canvas.classList.remove('studioWebGLActive');
- el('studioWebGLToggle').setAttribute('aria-pressed','false');
- message(text);
+ studioGraphicsStopTimer();
+ discardStudioWebGL();
+ studioGraphicsRecoveryEvent('failed',{message:String(text),outcome:'render-failure'});
 }
 function studioWebGLUnavailableReason(){
  if(!playing||topDown)return 'WebGL is available in 3D Play.';
