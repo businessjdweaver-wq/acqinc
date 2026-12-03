@@ -1705,7 +1705,15 @@ function drawFurniture(p,preview,fill,kind,settings){
  const v={...terrainShapeDefaults,...settings},[w,d]=v.tableShape==='round'&&kind==='table'?furnitureFootprint(furnitureValues(p)):furnitureFootprint(v),h=furnitureHeight(v),c=v.furnColor||'#79563b',a=v.furnAccent||'#a79b75',cx=p.x+dimensions(p)[0]/2,cy=p.y+dimensions(p)[1]/2,ang=p.r*Math.PI/2;
  const emit=(pts,color)=>{face(pts.map(([x,y,z])=>[cx+x*Math.cos(ang)-y*Math.sin(ang),cy+x*Math.sin(ang)+y*Math.cos(ang),p.z+z]),preview?fill:color,p,null,preview);Object.assign(faces.at(-1),{special:true,biomeShape:true})};
  const box=(x,y,z,W,D,H,color)=>{const lo=[[x,y,z],[x+W,y,z],[x+W,y+D,z],[x,y+D,z]],hi=lo.map(q=>[q[0],q[1],q[2]+H]);if(!topDown)for(let i=0;i<4;i++)emit([lo[i],lo[(i+1)%4],hi[(i+1)%4],hi[i]],shadeTreeColor(color,.72+i*.07));emit(hi,color)};
- if(biologicalComponents[kind]){box(-w/2,-d/2,0,w,d,h,fill||'#886e69');return}
+ if(biologicalComponents[kind]){
+  const base=v.furnColor||biologicalComponents[kind][2];
+  // The WebGL upload expands this proxy at its own detail level.
+  if(studioWebGLCapture){box(-w/2,-d/2,0,w,d,h,base);return}
+  for(const part of biologicalMesh(kind,v.bioSeed??1,0)){
+   emit(part.points.map(([x,y,z])=>[x*w,y*d,z*h]),shadeTreeColor(base,part.tone));
+  }
+  return;
+ }
  const slab=(z,H,color)=>box(-w/2,-d/2,z,w,d,H,color),legs=(height)=>{for(const x of [-w/2,w/2-.09])for(const y of [-d/2,d/2-.09])box(x,y,0,.09,.09,height,c)};
  if(kind==='rug'){
   slab(0,.015,a);
