@@ -3919,11 +3919,44 @@ function positionPlayCombat(token){
  panel.style.setProperty('--combat-height',height+'px');
  return true;
 }
+// A server scene snapshot replaces token objects even when their character IDs are unchanged.
+// Keep the open sheet attached to the live standee instead of treating that replacement as removal.
+let playCombatSheetSceneId=null;
+function currentCombatSheetStandee(previous){
+ if(tokens.includes(previous))return previous;
+ if(previous?.roomId){
+  const exact=tokens.filter(item=>item.roomId===previous.roomId);
+  if(exact.length===1)return exact[0];
+ }
+ const characterId=previous?.characterRoomId||previous?.roomId;
+ if(characterId){
+  const linked=tokens.filter(item=>item.characterRoomId===characterId);
+  if(linked.length===1)return linked[0];
+ }
+ const ddbId=previous?.ddbCharacterId||ddbCharacterIdFromUrl(previous?.ddbCharacterUrl);
+ if(ddbId){
+  const linked=tokens.filter(item=>(item.ddbCharacterId||ddbCharacterIdFromUrl(item.ddbCharacterUrl))===ddbId);
+  if(linked.length===1)return linked[0];
+ }
+ return null;
+}
 function updatePlayCombatStats(){
  if(!playCombatStandee)return;
- const token=playCombatStandee;
- if(!playing||!tokens.includes(token)||roomProfile?.gm===false&&!canUsePlayerRolls(token)){
-  el('playCombatDialog').close();playCombatStandee=null;return;
+ let token=playCombatStandee;
+ const current=currentCombatSheetStandee(token);
+ if(current&&current!==token){
+  if(selected===token)selected=current;
+  playCombatStandee=token=current;
+ }
+ if(!playing||!tokens.includes(token)||standeeHidden(token)||roomProfile?.gm===false&&!canUsePlayerRolls(token)){
+  el('playCombatDialog').close();playCombatStandee=null;playCombatSheetSceneId=null;return;
+ }
+ if(playCombatSheetSceneId&&roomState.sceneId!==playCombatSheetSceneId){
+  playCombatSheetSceneId=roomState.sceneId;
+  // The profile is stored per scene; re-fetch the new scene's data without closing the sheet.
+  if(roomProfile?.gm===false)void openOwnedStandeeCombat(token);
+  else openPlayCombat(token);
+  return;
  }
  for(const input of playCombatStats?.querySelectorAll('input')??[]){
   const next=String(token[input.name]??'');
@@ -3936,7 +3969,8 @@ function updatePlayCombatStats(){
  const panel=el('playCombatDialog');
  if(panel.open&&!spellbookHost){
   const rect=panel.getBoundingClientRect(),target=playCombatTokenBounds(token);
-  if(combatPanelOverlaps(rect,target)&&!positionPlayCombat(token))panel.close();
+  // A crowded or narrow viewport must not dismiss an open character sheet.
+  if(combatPanelOverlaps(rect,target))positionPlayCombat(token);
  }
 }
 function combatPanelOverlaps(a,b){
@@ -4659,9 +4693,10 @@ async function loadSharedPlayerRollProfile(token,sharedBlock,session){
    ticket:session.ticket,scene_key:session.scene,standee_key:token.roomId
   });
  }catch(error){session.error=error.message}
- if(activePlayerRollProfile!==session||playCombatStandee!==token||!el('playCombatDialog').open||
+ const current=currentCombatSheetStandee(token);
+ if(activePlayerRollProfile!==session||playCombatStandee!==current||!el('playCombatDialog').open||
     roomProfile?.token!==session.ticket||roomState.sceneId!==session.scene)return;
- openPlayCombat(token,sharedBlock,session);
+ openPlayCombat(current,sharedBlock,session);
 }
 async function openOwnedStandeeCombat(token){
  const scene=roomState.sceneId,profile=roomProfile;
@@ -4686,6 +4721,7 @@ function openPlayCombat(token,sharedBlock=token.plannerCombat,session=null){
  const panel=el('playCombatDialog'),body=combatElement('playCombatBody');
  closeStandeeHud();
  playCombatStandee=selected=token;
+ playCombatSheetSceneId=roomState.sceneId;
  combatElement('playCombatTitle').textContent=token.displayName||token.name||'Standee';
  const player=roomProfile?.gm===false;
  playCombatStats=null;
