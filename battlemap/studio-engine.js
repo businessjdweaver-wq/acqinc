@@ -1015,21 +1015,20 @@ function drawFacingArrow(f){
  ctx.restore();
 }
 function standeeViewAngle(p){return angle+.64-(p.facing??0)*Math.PI/180}
+// A single optical origin is shared by creature visibility and terrain fog.
+function standeeEyePoint(p){
+ const eye=standeeVisionBase(p);
+ eye[2]+=standeeVisionEyeOffset(p,standeeScale(p));
+ return eye;
+}
 function standeeVisibleToObserver(token,blockers=visionBlockers()){
  const preview=gmVisionObserver();
- const [x,y,z]=basePoint(token);
- const dead=token.conditions?.includes('dead');
- const width=token.size*.3;
- const samples=dead?[[x,y,z+.08]]:[
-  [x,y,z+.65],[x,y,z+.95],[x,y,z+.08],
-  [x-width,y,z+.65],[x+width,y,z+.65],[x,y-width,z+.65],[x,y+width,z+.65]
- ];
+ const samples=standeeVisibilityTargets(token,standeeVisionBase(token),standeeScale(token));
  const observers=(preview?[preview]:visionObservers(tokens)).filter(observer=>
   (preview||ownsRoomStandee(observer)&&!observer.incognito)&&
   !observer.conditions?.includes('dead')&&(!observer.conditions?.includes('blinded')||observer.blindsight>0));
  return samples.some(target=>observers.some(observer=>{
-  const eye=standeeVisionBase(observer);
-  eye[2]+=.65;
+  const eye=standeeEyePoint(observer);
   return sightlineClear(eye,target,blockers)&&
    (darkvisionReaches(observer,target)||ambientAt(target,blockers)||lightAt(target,blockers));
  })||!preview&&eyeSees(target,blockers));
@@ -1281,7 +1280,7 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
  return result;
 }
 function darkvisionReaches(token,target){
- return Math.hypot(...standeeVisionBase(token).map((v,i)=>v-target[i]))*5<=Math.max(token.blindsight||0,token.conditions?.includes('blinded')?0:token.darkvision||0)&&Math.max(token.blindsight||0,token.darkvision||0)>0;
+ return Math.hypot(...standeeEyePoint(token).map((v,i)=>v-target[i]))*5<=Math.max(token.blindsight||0,token.conditions?.includes('blinded')?0:token.darkvision||0)&&Math.max(token.blindsight||0,token.darkvision||0)>0;
 }
 const ambientNames=['Total darkness','Starlight','Moonlight','Overcast','Cloudy','Bright full sun'];
 const ambientRanges=[0,2,4,5,7,9];
@@ -1365,7 +1364,7 @@ function computePlayerCanSeePoint(target,blockers,observers){
  const cache=lightingFrame?.visibility;
  if(cache?.has(key))return cache.get(key);
  const reachable=visionObservers(observers).filter(token=>ownsRoomStandee(token)&&!token.incognito&&!token.conditions?.includes('dead')&&
-  (!token.conditions?.includes('blinded')||token.blindsight>0)&&visionRayClear(standeeVisionBase(token),target,blockers));
+  (!token.conditions?.includes('blinded')||token.blindsight>0)&&sightlineClear(standeeEyePoint(token),target,blockers));
  const visible=eyeSees(target,blockers)||reachable.length>0&&(reachable.some(token=>darkvisionReaches(token,target))||
   !!ambientAt(target,blockers)||!!lightAt(target,blockers));
  cache?.set(key,visible);
@@ -5933,7 +5932,7 @@ function fogSeenDuringTravel(patch,blockers){
  return (cells?nearby:samples).some(position=>{
   const dx=position[0]-target[0],dy=position[1]-target[1];
   if(dx*dx+dy*dy>576)return false;
-  const eye=[position[0],position[1],position[2]+.65];
+  const eye=[position[0],position[1],position[2]+standeeVisionEyeOffset(token,standeeScale(token))];
   const observer={...token,x:position[0]-token.size/2,y:position[1]-token.size/2,z:position[2]};
   return sightlineClear(eye,target,blockers)&&(darkvisionReaches(observer,target)||ambientAt(target,blockers)||lightAt(target,blockers));
  });
@@ -6343,7 +6342,7 @@ function prepareFogObservers(){
    !token.conditions?.includes('dead')&&
    (!token.conditions?.includes('blinded')||!!token.blindsight));
  return {preview,observers:eligible.map(token=>{
-  const eye=standeeVisionBase(token);eye[2]+=.65;
+  const eye=standeeEyePoint(token);
   const distance=standeeVisionBase(token);
   const range=Math.max(Number(token.blindsight)||0,token.conditions?.includes('blinded')?0:Number(token.darkvision)||0)/5;
   return {eye,distance,range,grounded:!token.flying};
