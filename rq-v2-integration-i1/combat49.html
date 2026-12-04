@@ -3760,10 +3760,11 @@ async function runEnemyTurn(){if(ended)return;enemyAstralMatches=0;const beforeT
  if(patronDebtVictoryPending){await collectPatronDebtAnimated();round++;side='player';busy=false;if(party.every(p=>p.hp<=0)){finish(false);return;}if(!outstandingPatronDebts()){finish(true);return;}say('Patron Debt settlement: '+outstandingPatronDebts()+' debt tile(s) remain.');render();return;}
  await collectPatronDebtAnimated();await tickVegaConstellations();if(ended)return;if(merrixConfusion){
   const confusion=merrixConfusion;
-  if(!targetable(enemies[confusion.attacker])||!targetable(enemies[confusion.victim])){merrixConfusion=null;render();}
+  if(targetable(enemies[confusion.attacker])&&!targetable(enemies[confusion.victim]))confusion.victim=enemyOrder.slice().reverse().find(id=>id!==confusion.attacker&&targetable(enemies[id]))??confusion.attacker;
+  if(!targetable(enemies[confusion.attacker])){merrixConfusion=null;render();}
   else{
    side='enemy';busy=true;confusion.resolving=true;render();
-   say(enemies[confusion.attacker].name+' attacks its own second rank instead of the heroes.');
+   say(enemies[confusion.attacker].name+(confusion.attacker===confusion.victim?' attacks itself instead of the heroes.':' attacks its own ranks instead of the heroes.'));
    try{
     let options=moves();if(!options.length){reshufflePreservingTiles();options=moves();}
     if(options.length){options.sort((a,b)=>b.score-a.score);const m=options[0],a=tiles[m.i],b=tiles[m.j];a.el.classList.add('selected');b.el.classList.add('selected');await wait(450);a.el.classList.remove('selected');b.el.classList.remove('selected');await swap(a,b);await resolve('enemy',swapAttackColor(a,b),a,b);if(!ended)await tickAttackTiles('enemy');}
@@ -4952,9 +4953,9 @@ function merrixCastOutcome(kind,lv,owner){
  }
  case 'confusion':{
  const ranks=enemyOrder.slice().reverse().filter(id=>targetable(enemies[id]));
- if(ranks.length<2){say('Confusion needs a living front-rank and second-rank enemy. No effect.');break;}
- merrixConfusion={attacker:ranks[0],victim:ranks[1],resolving:false};
- say('Confusion: '+enemies[ranks[0]].name+' turns to face '+enemies[ranks[1]].name+'. On its next enemy turn, its matched damage will strike the second rank through every cascade.');
+ if(!ranks.length){say('Confusion needs a living enemy. No effect.');break;}
+ merrixConfusion={attacker:ranks[0],victim:ranks[1]??ranks[0],resolving:false};
+ say('Confusion: '+enemies[ranks[0]].name+(ranks.length===1?' turns away and will attack itself.':' turns to face '+enemies[ranks[1]].name+'.')+' Its next matched damage is redirected through every cascade.');
  banner('🌀 FRONT RANK CONFUSED!');
  render();break;
  }
