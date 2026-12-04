@@ -1,0 +1,766 @@
+/* RQV2 two-star minion-wave encounters. Sandbox-only; no production reward/admission writes. */
+(function(root,factory){
+ 'use strict';
+ const api=factory();
+ if(typeof module==='object'&&module.exports)module.exports=api;
+ else root.RQMinionWaves=api;
+})(globalThis,function(){
+ 'use strict';
+ const path={
+  "id": "minion_tide_01",
+  "title": "The Fractured Front",
+  "starRank": 2,
+  "startingRank": "class",
+  "sandboxOnly": true,
+  "nodes": [
+    {
+      "id": "rotting-grove",
+      "encounterId": "wave-rotting-grove",
+      "requiresAny": [],
+      "x": 0.5,
+      "y": 0.08
+    },
+    {
+      "id": "ashen-covenant",
+      "encounterId": "wave-ashen-covenant",
+      "requiresAny": [
+        "rotting-grove"
+      ],
+      "x": 0.25,
+      "y": 0.25
+    },
+    {
+      "id": "shattered-laboratory",
+      "encounterId": "wave-shattered-laboratory",
+      "requiresAny": [
+        "rotting-grove"
+      ],
+      "x": 0.75,
+      "y": 0.25
+    },
+    {
+      "id": "iron-brood",
+      "encounterId": "wave-iron-brood",
+      "requiresAny": [
+        "ashen-covenant",
+        "shattered-laboratory"
+      ],
+      "x": 0.5,
+      "y": 0.47
+    },
+    {
+      "id": "drowned-hunt",
+      "encounterId": "wave-drowned-hunt",
+      "requiresAny": [
+        "iron-brood"
+      ],
+      "x": 0.3,
+      "y": 0.67
+    },
+    {
+      "id": "fallen-constellation",
+      "encounterId": "wave-fallen-constellation",
+      "requiresAny": [
+        "drowned-hunt"
+      ],
+      "x": 0.7,
+      "y": 0.86
+    }
+  ]
+};
+ const factions=[
+  {
+    "id": "rotting-grove",
+    "title": "The Rotting Grove",
+    "background": "the-ashen-grove",
+    "intro": "A blighted forest stirs. Hold the line while roots and spores spread through the battle grid.",
+    "win": "The Rotting Grove minion waves have been scattered.",
+    "loss": "The party retreats before the second wave is defeated.",
+    "waves": [
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "minions": [
+      {
+        "id": "rootling",
+        "name": "Rootling",
+        "sprite": "assets/sprites/clean/rotting_grove_rootling.png",
+        "hp": 38,
+        "creatureSize": "small",
+        "power": {
+          "name": "Tangle Bloom",
+          "color": 4,
+          "cost": 4,
+          "duration": 3,
+          "effect": "convert",
+          "amount": 0,
+          "count": 3,
+          "colorTo": 4,
+          "shape": "cross"
+        }
+      },
+      {
+        "id": "sporeling",
+        "name": "Sporeling",
+        "sprite": "assets/sprites/clean/rotting_grove_sporeling.png",
+        "hp": 34,
+        "creatureSize": "small",
+        "power": {
+          "name": "Spore Cough",
+          "color": 3,
+          "cost": 5,
+          "duration": 2,
+          "effect": "damage-all",
+          "amount": 5,
+          "count": 0,
+          "colorTo": 0,
+          "shape": ""
+        }
+      },
+      {
+        "id": "thorncrawler",
+        "name": "Thorncrawler",
+        "sprite": "assets/sprites/clean/rotting_grove_thorncrawler.png",
+        "hp": 52,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Briar Cross",
+          "color": 0,
+          "cost": 4,
+          "duration": 2,
+          "effect": "destroy",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "cross"
+        }
+      },
+      {
+        "id": "briar-moth",
+        "name": "Briar Moth",
+        "sprite": "assets/sprites/clean/rotting_grove_briar_moth.png",
+        "hp": 30,
+        "creatureSize": "small",
+        "power": {
+          "name": "Flutter Shift",
+          "color": 2,
+          "cost": 5,
+          "duration": 3,
+          "effect": "swap",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "cross"
+        }
+      },
+      {
+        "id": "rotcap-spitter",
+        "name": "Rotcap Spitter",
+        "sprite": "assets/sprites/clean/rotting_grove_rotcap_spitter.png",
+        "hp": 43,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Rotcap Spores",
+          "color": 4,
+          "cost": 4,
+          "duration": 2,
+          "effect": "fortify",
+          "amount": 0,
+          "count": 1,
+          "colorTo": 0,
+          "shape": "square"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ashen-covenant",
+    "title": "The Ashen Covenant",
+    "background": "the-burning-lumbermill",
+    "intro": "The burning outposts send skirmishers in two waves. Escape their embers and falling ash.",
+    "win": "The Ashen Covenant minion waves have been scattered.",
+    "loss": "The party retreats before the second wave is defeated.",
+    "waves": [
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "minions": [
+      {
+        "id": "cinderling",
+        "name": "Cinderling",
+        "sprite": "assets/sprites/clean/ashen_covenant_cinderling.png",
+        "hp": 35,
+        "creatureSize": "small",
+        "power": {
+          "name": "Cinder Pop",
+          "color": 0,
+          "cost": 4,
+          "duration": 3,
+          "effect": "damage",
+          "amount": 8,
+          "count": 0,
+          "colorTo": 0,
+          "shape": ""
+        }
+      },
+      {
+        "id": "ash-hound",
+        "name": "Ash Hound",
+        "sprite": "assets/sprites/clean/ashen_covenant_ash_hound.png",
+        "hp": 48,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Ashen Swipe",
+          "color": 0,
+          "cost": 5,
+          "duration": 2,
+          "effect": "destroy",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "row"
+        }
+      },
+      {
+        "id": "flame-leech",
+        "name": "Flame Leech",
+        "sprite": "assets/sprites/clean/ashen_covenant_flame_leech.png",
+        "hp": 33,
+        "creatureSize": "small",
+        "power": {
+          "name": "Ember Drain",
+          "color": 3,
+          "cost": 4,
+          "duration": 2,
+          "effect": "drain",
+          "amount": 3,
+          "count": 0,
+          "colorTo": 0,
+          "shape": ""
+        }
+      },
+      {
+        "id": "sootblade",
+        "name": "Sootblade",
+        "sprite": "assets/sprites/clean/ashen_covenant_sootblade.png",
+        "hp": 43,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Smoke Feint",
+          "color": 2,
+          "cost": 5,
+          "duration": 3,
+          "effect": "swap",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "cross"
+        }
+      },
+      {
+        "id": "coalback",
+        "name": "Coalback",
+        "sprite": "assets/sprites/clean/ashen_covenant_coalback.png",
+        "hp": 55,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Coal Armor",
+          "color": 4,
+          "cost": 4,
+          "duration": 2,
+          "effect": "fortify",
+          "amount": 0,
+          "count": 2,
+          "colorTo": 0,
+          "shape": "square"
+        }
+      }
+    ]
+  },
+  {
+    "id": "shattered-laboratory",
+    "title": "The Shattered Laboratory",
+    "background": "research-forgotten-lore",
+    "intro": "Loose alchemy and fractured time distort the puzzle board. Survive the living experiments.",
+    "win": "The Shattered Laboratory minion waves have been scattered.",
+    "loss": "The party retreats before the second wave is defeated.",
+    "waves": [
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "minions": [
+      {
+        "id": "flaskling",
+        "name": "Flaskling",
+        "sprite": "assets/sprites/clean/shattered_laboratory_flaskling.png",
+        "hp": 34,
+        "creatureSize": "small",
+        "power": {
+          "name": "Unstable Reagent",
+          "color": 3,
+          "cost": 4,
+          "duration": 3,
+          "effect": "convert",
+          "amount": 0,
+          "count": 3,
+          "colorTo": 3,
+          "shape": "square"
+        }
+      },
+      {
+        "id": "glitch-mite",
+        "name": "Glitch Mite",
+        "sprite": "assets/sprites/clean/shattered_laboratory_glitch_mite.png",
+        "hp": 32,
+        "creatureSize": "small",
+        "power": {
+          "name": "Reality Skip",
+          "color": 2,
+          "cost": 5,
+          "duration": 2,
+          "effect": "rotate",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "square"
+        }
+      },
+      {
+        "id": "glassjaw",
+        "name": "Glassjaw",
+        "sprite": "assets/sprites/clean/shattered_laboratory_glassjaw.png",
+        "hp": 44,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Glass Cascade",
+          "color": 0,
+          "cost": 4,
+          "duration": 2,
+          "effect": "destroy",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "diagonal"
+        }
+      },
+      {
+        "id": "mutagen-slug",
+        "name": "Mutagen Slug",
+        "sprite": "assets/sprites/clean/shattered_laboratory_mutagen_slug.png",
+        "hp": 48,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Mutagen Seep",
+          "color": 4,
+          "cost": 5,
+          "duration": 3,
+          "effect": "convert",
+          "amount": 0,
+          "count": 3,
+          "colorTo": 4,
+          "shape": "cross"
+        }
+      },
+      {
+        "id": "fractureling",
+        "name": "Fractureling",
+        "sprite": "assets/sprites/clean/shattered_laboratory_fractureling.png",
+        "hp": 46,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Fracture Line",
+          "color": 6,
+          "cost": 4,
+          "duration": 2,
+          "effect": "destroy",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "column"
+        }
+      }
+    ]
+  },
+  {
+    "id": "iron-brood",
+    "title": "The Iron Brood",
+    "background": "the-signal-tower",
+    "intro": "Clockwork scouts descend from the watchtower. Their gears turn the board against you.",
+    "win": "The Iron Brood minion waves have been scattered.",
+    "loss": "The party retreats before the second wave is defeated.",
+    "waves": [
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "minions": [
+      {
+        "id": "gearling",
+        "name": "Gearling",
+        "sprite": "assets/sprites/clean/iron_brood_gearling.png",
+        "hp": 38,
+        "creatureSize": "small",
+        "power": {
+          "name": "Gear Rotation",
+          "color": 1,
+          "cost": 4,
+          "duration": 3,
+          "effect": "rotate",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "square"
+        }
+      },
+      {
+        "id": "rivet-beetle",
+        "name": "Rivet Beetle",
+        "sprite": "assets/sprites/clean/iron_brood_rivet_beetle.png",
+        "hp": 45,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Rivet Plating",
+          "color": 4,
+          "cost": 5,
+          "duration": 2,
+          "effect": "fortify",
+          "amount": 0,
+          "count": 2,
+          "colorTo": 0,
+          "shape": "cross"
+        }
+      },
+      {
+        "id": "scrap-crawler",
+        "name": "Scrap Crawler",
+        "sprite": "assets/sprites/clean/iron_brood_scrap_crawler.png",
+        "hp": 48,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Scrap Collapse",
+          "color": 0,
+          "cost": 4,
+          "duration": 2,
+          "effect": "destroy",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "square"
+        }
+      },
+      {
+        "id": "needle-wasp",
+        "name": "Needle Wasp",
+        "sprite": "assets/sprites/clean/iron_brood_needle_wasp.png",
+        "hp": 34,
+        "creatureSize": "small",
+        "power": {
+          "name": "Needle Volley",
+          "color": 2,
+          "cost": 5,
+          "duration": 3,
+          "effect": "damage-all",
+          "amount": 5,
+          "count": 0,
+          "colorTo": 0,
+          "shape": ""
+        }
+      },
+      {
+        "id": "sentry-orb",
+        "name": "Sentry Orb",
+        "sprite": "assets/sprites/clean/iron_brood_sentry_orb.png",
+        "hp": 41,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Sentry Suppression",
+          "color": 6,
+          "cost": 4,
+          "duration": 2,
+          "effect": "drain",
+          "amount": 4,
+          "count": 0,
+          "colorTo": 0,
+          "shape": ""
+        }
+      }
+    ]
+  },
+  {
+    "id": "drowned-hunt",
+    "title": "The Drowned Hunt",
+    "background": "the-broken-sluice",
+    "intro": "The flooded road is haunted by the drowned. Break their grip before the waters close.",
+    "win": "The Drowned Hunt minion waves have been scattered.",
+    "loss": "The party retreats before the second wave is defeated.",
+    "waves": [
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "minions": [
+      {
+        "id": "mireling",
+        "name": "Mireling",
+        "sprite": "assets/sprites/clean/drowned_hunt_mireling.png",
+        "hp": 40,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Mire Flood",
+          "color": 2,
+          "cost": 4,
+          "duration": 3,
+          "effect": "convert",
+          "amount": 0,
+          "count": 3,
+          "colorTo": 2,
+          "shape": "cross"
+        }
+      },
+      {
+        "id": "drowned-thrall",
+        "name": "Drowned Thrall",
+        "sprite": "assets/sprites/clean/drowned_hunt_drowned_thrall.png",
+        "hp": 51,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Sodden Blow",
+          "color": 0,
+          "cost": 5,
+          "duration": 2,
+          "effect": "damage",
+          "amount": 9,
+          "count": 0,
+          "colorTo": 0,
+          "shape": ""
+        }
+      },
+      {
+        "id": "silt-crawler",
+        "name": "Silt Crawler",
+        "sprite": "assets/sprites/clean/drowned_hunt_silt_crawler.png",
+        "hp": 43,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Silt Shift",
+          "color": 1,
+          "cost": 4,
+          "duration": 2,
+          "effect": "shift",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "row"
+        }
+      },
+      {
+        "id": "lantern-toad",
+        "name": "Lantern Toad",
+        "sprite": "assets/sprites/clean/drowned_hunt_lantern_toad.png",
+        "hp": 37,
+        "creatureSize": "small",
+        "power": {
+          "name": "Bog-Hop",
+          "color": 4,
+          "cost": 5,
+          "duration": 3,
+          "effect": "swap",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "cross"
+        }
+      },
+      {
+        "id": "gloom-eel",
+        "name": "Gloom Eel",
+        "sprite": "assets/sprites/clean/drowned_hunt_gloom_eel.png",
+        "hp": 36,
+        "creatureSize": "small",
+        "power": {
+          "name": "Gloom Siphon",
+          "color": 3,
+          "cost": 4,
+          "duration": 2,
+          "effect": "drain",
+          "amount": 4,
+          "count": 0,
+          "colorTo": 0,
+          "shape": ""
+        }
+      }
+    ]
+  },
+  {
+    "id": "fallen-constellation",
+    "title": "The Fallen Constellation",
+    "background": "the-signal-tower",
+    "intro": "Fragments of a fallen star awaken. Weather two assaults of shifting cosmic creatures.",
+    "win": "The Fallen Constellation minion waves have been scattered.",
+    "loss": "The party retreats before the second wave is defeated.",
+    "waves": [
+      [
+        0,
+        1,
+        2
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "minions": [
+      {
+        "id": "stardustling",
+        "name": "Stardustling",
+        "sprite": "assets/sprites/clean/fallen_constellation_stardustling.png",
+        "hp": 34,
+        "creatureSize": "small",
+        "power": {
+          "name": "Stardust Fall",
+          "color": 6,
+          "cost": 4,
+          "duration": 3,
+          "effect": "convert",
+          "amount": 0,
+          "count": 3,
+          "colorTo": 6,
+          "shape": "square"
+        }
+      },
+      {
+        "id": "orbit-mite",
+        "name": "Orbit Mite",
+        "sprite": "assets/sprites/clean/fallen_constellation_orbit_mite.png",
+        "hp": 37,
+        "creatureSize": "small",
+        "power": {
+          "name": "Orbital Shuffle",
+          "color": 2,
+          "cost": 5,
+          "duration": 2,
+          "effect": "rotate",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "square"
+        }
+      },
+      {
+        "id": "eclipse-bat",
+        "name": "Eclipse Bat",
+        "sprite": "assets/sprites/clean/fallen_constellation_eclipse_bat.png",
+        "hp": 40,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Eclipse Pulse",
+          "color": 3,
+          "cost": 4,
+          "duration": 2,
+          "effect": "damage-all",
+          "amount": 5,
+          "count": 0,
+          "colorTo": 0,
+          "shape": ""
+        }
+      },
+      {
+        "id": "comet-hound",
+        "name": "Comet Hound",
+        "sprite": "assets/sprites/clean/fallen_constellation_comet_hound.png",
+        "hp": 52,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Comet Trail",
+          "color": 0,
+          "cost": 5,
+          "duration": 3,
+          "effect": "destroy",
+          "amount": 0,
+          "count": 0,
+          "colorTo": 0,
+          "shape": "diagonal"
+        }
+      },
+      {
+        "id": "void-shard",
+        "name": "Void Shard",
+        "sprite": "assets/sprites/clean/fallen_constellation_void_shard.png",
+        "hp": 43,
+        "creatureSize": "medium",
+        "power": {
+          "name": "Void Hunger",
+          "color": 6,
+          "cost": 4,
+          "duration": 2,
+          "effect": "drain",
+          "amount": 4,
+          "count": 0,
+          "colorTo": 0,
+          "shape": ""
+        }
+      }
+    ]
+  }
+];
+ const byId=new Map(factions.map(f=>[f.id,f]));
+ function find(node){return typeof node==='string'&&node.startsWith('wave-')?byId.get(node.slice(5))||null:null;}
+ function waveFoes(faction,index){
+  if(!faction||!Number.isInteger(index)||index<0||index>=faction.waves.length)throw Error('Unknown minion wave');
+  return faction.waves[index].map(i=>{
+   const m=faction.minions[i];
+   return {name:m.name,icon:'⚔️',max:m.hp,hp:m.hp,sandboxSprite:m.sprite,creatureSize:m.creatureSize,minionPower:m.power};
+  });
+ }
+ function cells(origin,shape){
+  const {r,c}=origin;const positions=[];
+  if(shape==='row')for(let i=0;i<8;i++)positions.push([r,i]);
+  else if(shape==='column')for(let i=0;i<8;i++)positions.push([i,c]);
+  else if(shape==='diagonal')for(let d=-2;d<=2;d++)positions.push([r+d,c+d]);
+  else if(shape==='square'){const top=Math.min(6,r),left=Math.min(6,c);positions.push([top,left],[top,left+1],[top+1,left+1],[top+1,left]);}
+  else positions.push([r,c],[r-1,c],[r+1,c],[r,c-1],[r,c+1]);
+  return positions.filter(([row,col])=>row>=0&&row<8&&col>=0&&col<8);
+ }
+ function passiveEnergy(foes,energy,cap=20){
+  const added=Array(7).fill(0);
+  for(const foe of foes)if(foe.hp>0&&foe.minionPower){
+   const color=foe.minionPower.color;
+   if(energy[color]<cap){energy[color]++;added[color]++;}
+  }
+  return added;
+ }
+ return Object.freeze({path,factions,find,waveFoes,cells,passiveEnergy});
+});
