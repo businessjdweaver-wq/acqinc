@@ -19,8 +19,8 @@ The path includes the first Rotting Grove fight, an Ashen Covenant/Shattered Lab
 
 ## Balance and ability contract
 
-- Each minion has **30–55 HP**, one countdown power, and individual power damage of 5–9 or no direct damage. Existing two-star bosses have substantially more HP and multiple powers.
-- Minions gain **one resource of their own power color per enemy turn even when no correct-color match occurs**, up to 20 in the shared bucket. Regular enemy matching also charges the existing shared pools.
+- Each minion has **48–88 HP**, one countdown power, and individual power damage of 5–9 or no direct damage. Existing two-star bosses have substantially more HP and multiple powers.
+- Minions gain **one resource of their own power color per enemy turn even when no correct-color match occurs**, up to 20 in the shared bucket. Regular enemy matching also charges the existing shared pools. Move selection favors colors needed by living, unstunned minions and preserves countdown tiles on dead-board reshuffles.
 - Up to two countdowns may be placed per enemy turn, with a hard cap of four active. Each costs 4–5 resource and telegraphs a two- or three-enemy-turn delay; a freshly placed tile does not count down immediately.
 - Clearing the tile or defeating its owner removes the pending attack. Hero Watcher counterspell can cancel creation or detonation, using the existing combat animation path.
 - Countdown effects include frontline and team damage, color conversion, tile destruction by cross/row/column/diagonal/2×2 patterns, swapping, rotating 2×2 areas, shifting a row, temporary tactical resource drains and fortifying ordinary tiles.
