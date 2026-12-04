@@ -92,7 +92,7 @@
         "id": "rootling",
         "name": "Rootling",
         "sprite": "assets/sprites/clean/rotting_grove_rootling.png",
-        "hp": 38,
+        "hp": 61,
         "creatureSize": "small",
         "power": {
           "name": "Tangle Bloom",
@@ -110,7 +110,7 @@
         "id": "sporeling",
         "name": "Sporeling",
         "sprite": "assets/sprites/clean/rotting_grove_sporeling.png",
-        "hp": 34,
+        "hp": 54,
         "creatureSize": "small",
         "power": {
           "name": "Spore Cough",
@@ -128,7 +128,7 @@
         "id": "thorncrawler",
         "name": "Thorncrawler",
         "sprite": "assets/sprites/clean/rotting_grove_thorncrawler.png",
-        "hp": 52,
+        "hp": 83,
         "creatureSize": "medium",
         "power": {
           "name": "Briar Cross",
@@ -146,7 +146,7 @@
         "id": "briar-moth",
         "name": "Briar Moth",
         "sprite": "assets/sprites/clean/rotting_grove_briar_moth.png",
-        "hp": 30,
+        "hp": 48,
         "creatureSize": "small",
         "power": {
           "name": "Flutter Shift",
@@ -164,7 +164,7 @@
         "id": "rotcap-spitter",
         "name": "Rotcap Spitter",
         "sprite": "assets/sprites/clean/rotting_grove_rotcap_spitter.png",
-        "hp": 43,
+        "hp": 69,
         "creatureSize": "medium",
         "power": {
           "name": "Rotcap Spores",
@@ -203,7 +203,7 @@
         "id": "cinderling",
         "name": "Cinderling",
         "sprite": "assets/sprites/clean/ashen_covenant_cinderling.png",
-        "hp": 35,
+        "hp": 56,
         "creatureSize": "small",
         "power": {
           "name": "Cinder Pop",
@@ -221,7 +221,7 @@
         "id": "ash-hound",
         "name": "Ash Hound",
         "sprite": "assets/sprites/clean/ashen_covenant_ash_hound.png",
-        "hp": 48,
+        "hp": 77,
         "creatureSize": "medium",
         "power": {
           "name": "Ashen Swipe",
@@ -239,7 +239,7 @@
         "id": "flame-leech",
         "name": "Flame Leech",
         "sprite": "assets/sprites/clean/ashen_covenant_flame_leech.png",
-        "hp": 33,
+        "hp": 53,
         "creatureSize": "small",
         "power": {
           "name": "Ember Drain",
@@ -257,7 +257,7 @@
         "id": "sootblade",
         "name": "Sootblade",
         "sprite": "assets/sprites/clean/ashen_covenant_sootblade.png",
-        "hp": 43,
+        "hp": 69,
         "creatureSize": "medium",
         "power": {
           "name": "Smoke Feint",
@@ -275,7 +275,7 @@
         "id": "coalback",
         "name": "Coalback",
         "sprite": "assets/sprites/clean/ashen_covenant_coalback.png",
-        "hp": 55,
+        "hp": 88,
         "creatureSize": "medium",
         "power": {
           "name": "Coal Armor",
@@ -314,7 +314,7 @@
         "id": "flaskling",
         "name": "Flaskling",
         "sprite": "assets/sprites/clean/shattered_laboratory_flaskling.png",
-        "hp": 34,
+        "hp": 54,
         "creatureSize": "small",
         "power": {
           "name": "Unstable Reagent",
@@ -332,7 +332,7 @@
         "id": "glitch-mite",
         "name": "Glitch Mite",
         "sprite": "assets/sprites/clean/shattered_laboratory_glitch_mite.png",
-        "hp": 32,
+        "hp": 51,
         "creatureSize": "small",
         "power": {
           "name": "Reality Skip",
@@ -350,7 +350,7 @@
         "id": "glassjaw",
         "name": "Glassjaw",
         "sprite": "assets/sprites/clean/shattered_laboratory_glassjaw.png",
-        "hp": 44,
+        "hp": 70,
         "creatureSize": "medium",
         "power": {
           "name": "Glass Cascade",
@@ -368,7 +368,7 @@
         "id": "mutagen-slug",
         "name": "Mutagen Slug",
         "sprite": "assets/sprites/clean/shattered_laboratory_mutagen_slug.png",
-        "hp": 48,
+        "hp": 77,
         "creatureSize": "medium",
         "power": {
           "name": "Mutagen Seep",
@@ -386,7 +386,7 @@
         "id": "fractureling",
         "name": "Fractureling",
         "sprite": "assets/sprites/clean/shattered_laboratory_fractureling.png",
-        "hp": 46,
+        "hp": 74,
         "creatureSize": "medium",
         "power": {
           "name": "Fracture Line",
@@ -425,7 +425,7 @@
         "id": "gearling",
         "name": "Gearling",
         "sprite": "assets/sprites/clean/iron_brood_gearling.png",
-        "hp": 38,
+        "hp": 61,
         "creatureSize": "small",
         "power": {
           "name": "Gear Rotation",
@@ -443,7 +443,7 @@
         "id": "rivet-beetle",
         "name": "Rivet Beetle",
         "sprite": "assets/sprites/clean/iron_brood_rivet_beetle.png",
-        "hp": 45,
+        "hp": 72,
         "creatureSize": "medium",
         "power": {
           "name": "Rivet Plating",
@@ -461,7 +461,7 @@
         "id": "scrap-crawler",
         "name": "Scrap Crawler",
         "sprite": "assets/sprites/clean/iron_brood_scrap_crawler.png",
-        "hp": 48,
+        "hp": 77,
         "creatureSize": "medium",
         "power": {
           "name": "Scrap Collapse",
@@ -479,7 +479,7 @@
         "id": "needle-wasp",
         "name": "Needle Wasp",
         "sprite": "assets/sprites/clean/iron_brood_needle_wasp.png",
-        "hp": 34,
+        "hp": 54,
         "creatureSize": "small",
         "power": {
           "name": "Needle Volley",
@@ -497,7 +497,7 @@
         "id": "sentry-orb",
         "name": "Sentry Orb",
         "sprite": "assets/sprites/clean/iron_brood_sentry_orb.png",
-        "hp": 41,
+        "hp": 66,
         "creatureSize": "medium",
         "power": {
           "name": "Sentry Suppression",
@@ -536,7 +536,7 @@
         "id": "mireling",
         "name": "Mireling",
         "sprite": "assets/sprites/clean/drowned_hunt_mireling.png",
-        "hp": 40,
+        "hp": 64,
         "creatureSize": "medium",
         "power": {
           "name": "Mire Flood",
@@ -554,7 +554,7 @@
         "id": "drowned-thrall",
         "name": "Drowned Thrall",
         "sprite": "assets/sprites/clean/drowned_hunt_drowned_thrall.png",
-        "hp": 51,
+        "hp": 82,
         "creatureSize": "medium",
         "power": {
           "name": "Sodden Blow",
@@ -572,7 +572,7 @@
         "id": "silt-crawler",
         "name": "Silt Crawler",
         "sprite": "assets/sprites/clean/drowned_hunt_silt_crawler.png",
-        "hp": 43,
+        "hp": 69,
         "creatureSize": "medium",
         "power": {
           "name": "Silt Shift",
@@ -590,7 +590,7 @@
         "id": "lantern-toad",
         "name": "Lantern Toad",
         "sprite": "assets/sprites/clean/drowned_hunt_lantern_toad.png",
-        "hp": 37,
+        "hp": 59,
         "creatureSize": "small",
         "power": {
           "name": "Bog-Hop",
@@ -608,7 +608,7 @@
         "id": "gloom-eel",
         "name": "Gloom Eel",
         "sprite": "assets/sprites/clean/drowned_hunt_gloom_eel.png",
-        "hp": 36,
+        "hp": 58,
         "creatureSize": "small",
         "power": {
           "name": "Gloom Siphon",
@@ -647,7 +647,7 @@
         "id": "stardustling",
         "name": "Stardustling",
         "sprite": "assets/sprites/clean/fallen_constellation_stardustling.png",
-        "hp": 34,
+        "hp": 54,
         "creatureSize": "small",
         "power": {
           "name": "Stardust Fall",
@@ -665,7 +665,7 @@
         "id": "orbit-mite",
         "name": "Orbit Mite",
         "sprite": "assets/sprites/clean/fallen_constellation_orbit_mite.png",
-        "hp": 37,
+        "hp": 59,
         "creatureSize": "small",
         "power": {
           "name": "Orbital Shuffle",
@@ -683,7 +683,7 @@
         "id": "eclipse-bat",
         "name": "Eclipse Bat",
         "sprite": "assets/sprites/clean/fallen_constellation_eclipse_bat.png",
-        "hp": 40,
+        "hp": 64,
         "creatureSize": "medium",
         "power": {
           "name": "Eclipse Pulse",
@@ -701,7 +701,7 @@
         "id": "comet-hound",
         "name": "Comet Hound",
         "sprite": "assets/sprites/clean/fallen_constellation_comet_hound.png",
-        "hp": 52,
+        "hp": 83,
         "creatureSize": "medium",
         "power": {
           "name": "Comet Trail",
@@ -719,7 +719,7 @@
         "id": "void-shard",
         "name": "Void Shard",
         "sprite": "assets/sprites/clean/fallen_constellation_void_shard.png",
-        "hp": 43,
+        "hp": 69,
         "creatureSize": "medium",
         "power": {
           "name": "Void Hunger",
@@ -762,5 +762,9 @@
   }
   return added;
  }
- return Object.freeze({path,factions,find,waveFoes,cells,passiveEnergy});
+ function matchScore(foes,energy,matched){
+ const colors=new Set(foes.filter(f=>f.hp>0&&f.minionPower&&energy[f.minionPower.color]<f.minionPower.cost).map(f=>f.minionPower.color));
+ return matched.reduce((score,t)=>score+(colors.has(t.v)?8:0)-(t.minionCountdown?12:0),0);
+ }
+ return Object.freeze({path,factions,find,waveFoes,cells,passiveEnergy,matchScore});
 });

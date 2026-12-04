@@ -16,7 +16,7 @@ for(const faction of waves.factions){
  for(const minion of faction.minions){
   assert.ok(!seen.has(faction.id+'/'+minion.id));seen.add(faction.id+'/'+minion.id);
   assert.ok(fs.existsSync(path.join(__dirname,minion.sprite)),minion.sprite);
-  assert.ok(minion.hp>=25&&minion.hp<90);
+  assert.ok(minion.hp>=48&&minion.hp<=88);
   assert.ok(['damage','damage-all','destroy','convert','rotate','swap','shift','fortify','drain'].includes(minion.power.effect));
   assert.ok(minion.power.duration>=2&&minion.power.duration<=3);
  }
@@ -24,6 +24,8 @@ for(const faction of waves.factions){
 const energy=Array(7).fill(0);
 const trial=waves.waveFoes(waves.factions[0],0);
 assert.equal(waves.passiveEnergy(trial,energy).reduce((a,b)=>a+b,0),3);
+assert.equal(waves.matchScore(trial,Array(7).fill(0),[{v:4},{v:4},{v:4}]),24);
+assert.equal(waves.matchScore(trial,Array(7).fill(20),[{v:4}]),0);
 trial[0].hp=0;assert.equal(waves.passiveEnergy(trial,energy).reduce((a,b)=>a+b,0),2);
 assert.deepEqual(waves.cells({r:0,c:0},'cross'),[[0,0],[1,0],[0,1]]);
 console.log('minion-wave catalog tests passed');
