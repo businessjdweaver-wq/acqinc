@@ -37,3 +37,5 @@ The path includes the first Rotting Grove fight, an Ashen Covenant/Shattered Lab
 6. Run `node minion-waves.test.js`, the existing Node test suites, `node tools/validate-content.js`, and `node tools/check-build-version.js`.
 
 **Limitations:** this is not a production adventure chapter. Cloud progression, award receipts, checkpoint recovery across wave boundaries and multi-stage persistent admission require separate work before a live release. The backgrounds are chosen from the existing approved set, not newly generated art.
+
+Countdown balance (I1.16.429): triple direct damage and drain; expanded patterns, up to seven conversions, three to five fortifications, multiple swaps, 3×3 perimeter rotation and row shifts. Board-changing effects resolve enemy cascades. Hold a countdown for 550 ms to inspect its owner, remaining duration, effect and countermeasures.

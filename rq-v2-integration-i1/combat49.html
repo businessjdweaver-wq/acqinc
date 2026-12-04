@@ -3670,12 +3670,9 @@ async function applyMinionCountdown(power,origin){
  if(power.effect==='damage-all'){for(const i of party.map((_,i)=>i))if(!ended&&targetable(party[i]))damageParty(power.amount,{areaTarget:i});return;}
  if(power.effect==='drain'){const max=Math.max(...energy),color=energy.indexOf(max);if(max>0){const taken=Math.min(power.amount,max);energy[color]-=taken;say(power.name+' drains '+taken+' '+labels[color]+' energy.');}return;}
  if(power.effect==='destroy'){
-  for(const [r,c] of positions){
-   if(ended)return;
-   const tile=tiles[r*8+c];
-   if(monsterTileEligible(tile,'ordinary'))await collapseRemovedTile(tile);
-  }
-  say(power.name+' destroys a '+power.shape+' pattern of ordinary tiles.');return;
+  const targets=eligible();for(const t of targets){t.el.remove();tiles[t.r*8+t.c]=null;}
+  say(power.name+' destroys '+targets.length+' ordinary tiles.');
+  if(targets.length)await settlePatternBoard('enemy');return;
  }
  if(power.effect==='convert'||power.effect==='fortify'){
   let count=0;
@@ -3685,25 +3682,25 @@ async function applyMinionCountdown(power,origin){
    else tile.effectFortified=true;
    paint(tile);count++;
   }
-  say(power.name+' '+(power.effect==='convert'?'transforms':'fortifies')+' '+count+' ordinary tiles.');return;
+  say(power.name+' '+(power.effect==='convert'?'transforms':'fortifies')+' '+count+' ordinary tiles.');
+  if(count&&power.effect==='convert')await resolve('enemy');return;
  }
- if(power.effect==='rotate'){
-  if(positions.length!==4)return;
-  const values=positions.map(([r,c])=>tiles[r*8+c]);
-  if(values.some(t=>!monsterTileEligible(t,'ordinary')))return;
-  const rotated=[values[3],values[0],values[1],values[2]];
-  positions.forEach(([r,c],i)=>{const t=rotated[i];t.r=r;t.c=c;tiles[r*8+c]=t;place(t);paint(t);});
-  say(power.name+' rotates a 2×2 square clockwise.');return;
+ if(power.effect==='rotate'||power.effect==='shift'){
+  const ring=power.effect==='rotate'?[0,1,2,5,8,7,6,3].map(i=>positions[i]):positions;
+  const slots=ring.filter(([r,c])=>monsterTileEligible(tiles[r*8+c],'ordinary'));
+  if(slots.length<2)return;
+  const values=slots.map(([r,c])=>tiles[r*8+c]);values.unshift(values.pop());
+  slots.forEach(([r,c],i)=>{const t=values[i];t.r=r;t.c=c;tiles[r*8+c]=t;place(t);paint(t);});
+  say(power.name+' rearranges '+slots.length+' ordinary tiles.');await resolve('enemy');return;
  }
- if(power.effect==='swap'||power.effect==='shift'){
-  const candidates=power.effect==='shift'?RQMinionWaves.cells(origin,'row'):positions;
-  for(let i=0;i<candidates.length;i++)for(let j=i+1;j<candidates.length;j++){
-   const [r1,c1]=candidates[i],[r2,c2]=candidates[j];
-   if(Math.abs(r1-r2)+Math.abs(c1-c2)!==1)continue;
-   const a=tiles[r1*8+c1],b=tiles[r2*8+c2];
-   if(!monsterTileEligible(a,'ordinary')||!monsterTileEligible(b,'ordinary'))continue;
-   await swap(a,b);say(power.name+' rearranges two adjacent ordinary tiles.');return;
+ if(power.effect==='swap'){
+  const used=new Set();let count=0;
+  for(const [r,c] of positions){
+   const a=tiles[r*8+c];if(used.has(a)||!monsterTileEligible(a,'ordinary'))continue;
+   const next=positions.find(([y,x])=>Math.abs(y-r)+Math.abs(x-c)===1&&!used.has(tiles[y*8+x])&&monsterTileEligible(tiles[y*8+x],'ordinary'));
+   if(!next)continue;const b=tiles[next[0]*8+next[1]];used.add(a);used.add(b);await swap(a,b);if(++count>=3)break;
   }
+  say(power.name+' swaps '+count+' adjacent pairs.');if(count)await resolve('enemy');
  }
 }
 async function castMinionCountdowns(stunnedEnemy,sporeStunned){
@@ -4066,12 +4063,13 @@ $('closeTileInspector').onclick=()=>{$('tileInspector').classList.add('hidden');
 let swipeGesture=null,suppressSwipeClick=false;
 const SWIPE_THRESHOLD=23;
 let specialHoldTimer=null,specialHoldTriggered=false;
-function isInspectableSpecial(t){return !!(t&&(t.corvinEcho||t.smoke||t.special||t.effectFortified||t.fortified||t.sporeSlumber||t.sporeBloom||t.lumberFire||isAshenFire(t)||t.sluiceGear||t.sluiceWaterlock||t.groveRoot||t.groveVillager||t.towerBrazier||t.trap||t.rat||t.lore||t.hay||t.hiddenTrap));}
+function isInspectableSpecial(t){return !!(t&&(t.minionCountdown||t.corvinEcho||t.smoke||t.special||t.effectFortified||t.fortified||t.sporeSlumber||t.sporeBloom||t.lumberFire||isAshenFire(t)||t.sluiceGear||t.sluiceWaterlock||t.groveRoot||t.groveVillager||t.towerBrazier||t.trap||t.rat||t.lore||t.hay||t.hiddenTrap));}
 function dismissSpecialTileModal(){const modal=$('specialTileModal');modal.classList.add('hidden');modal.style.display='none';}
 function openSpecialTileModal(t){
  if(!isInspectableSpecial(t))return;
  const title=$('specialTileModalTitle'),body=$('specialTileModalBody');
- if(t.smoke){const count=tiles.filter(x=>x?.smoke).length;title.textContent='☁ Smoke defense';body.textContent='Selected cloud: 1 defense. Board-wide smoke defense: '+count+' ('+count+' clouds × 1). Smoke disappears when its tile is matched.';}
+ if(t.minionCountdown){const cd=t.minionCountdown;title.textContent='⏳ '+cd.power.name+' · '+(enemies[cd.owner]?.name||'Minion');body.textContent='Detonates in '+cd.remaining+' enemy turn(s). '+RQMinionWaves.describe(cd.power,labels)+' Match or remove this tile, defeat its owner, or counterspell the activation to prevent it.';}
+ else if(t.smoke){const count=tiles.filter(x=>x?.smoke).length;title.textContent='☁ Smoke defense';body.textContent='Selected cloud: 1 defense. Board-wide smoke defense: '+count+' ('+count+' clouds × 1). Smoke disappears when its tile is matched.';}
  else if(t.special){const energyTile=tileMatchEnergy(t)>1,owner=t.specialOwner==='enemy'?'enemy':'player',group=tiles.filter(x=>(energyTile?tileMatchEnergy(x)>1:x?.special===t.special)&&(x.specialOwner==='enemy'?'enemy':'player')===owner),value=tileDisplayStrength(t),total=group.reduce((n,x)=>n+tileDisplayStrength(x),0);title.textContent=(owner==='enemy'?'Enemy ':'Ally ')+(energyTile?'energy':t.special)+' tile';body.textContent=energyTile?'Selected tile: '+value+' '+labels[t.v]+' energy when matched. Board-wide '+(owner==='enemy'?'enemy':'ally')+' energy tile value: '+total+' across '+group.length+' tile(s).':'Selected strength: '+value+'. Board-wide '+t.special+' strength: '+total+' across '+group.length+' tile(s).';}
  else if(t.trap>0){const friendly=t.trapOwner==='player';title.textContent=storeMode?'🪙 Countdown Fee':friendly?'Hidden Trap':'⚠ Countdown Hazard';body.textContent=storeMode?'Expires in '+t.trap+' turn(s). When it reaches zero, the shopkeeper steals 2 or 3 energy from up to three resource colors. Match the tile to remove it before activation.':friendly?'Friendly spike trap: '+t.trap+' turn(s) remaining. It triggers when an enemy matches the tile; if its countdown expires first, it disappears without triggering.':'Visible enemy countdown: '+t.trap+' turn(s) remaining. At zero, it deals 18 damage to your party'+(t.thornclawFire?' and sets a village building ablaze':'')+'. Match the tile before expiration to prevent activation.';if(Number.isInteger(t.linkedEnemy))body.textContent+=' Linked to '+(enemies[t.linkedEnemy]?.name||'an enemy')+'; removed when that enemy is defeated.';else body.textContent+=' This hazard is independent of enemy defeat.';}
  else if(t.effectFortified||t.fortified){title.textContent='Fortified tile';body.textContent='This tile has fortification protection.';}

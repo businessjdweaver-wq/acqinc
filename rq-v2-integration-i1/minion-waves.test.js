@@ -27,5 +27,8 @@ assert.equal(waves.passiveEnergy(trial,energy).reduce((a,b)=>a+b,0),3);
 assert.equal(waves.matchScore(trial,Array(7).fill(0),[{v:4},{v:4},{v:4}]),24);
 assert.equal(waves.matchScore(trial,Array(7).fill(20),[{v:4}]),0);
 trial[0].hp=0;assert.equal(waves.passiveEnergy(trial,energy).reduce((a,b)=>a+b,0),2);
-assert.deepEqual(waves.cells({r:0,c:0},'cross'),[[0,0],[1,0],[0,1]]);
+assert.deepEqual(waves.cells({r:0,c:0},'cross'),[[0,0],[1,0],[0,1],[2,0],[0,2]]);
 console.log('minion-wave catalog tests passed');
+
+assert.equal(waves.cells({r:7,c:7},'square').length,9);
+for(const f of waves.factions)for(const m of f.minions){assert.notEqual(waves.describe(m.power,['red','yellow','blue','purple','green','black','gray']),'Unknown countdown effect.');if(m.power.effect==='damage')assert.ok(m.power.amount>=24);if(m.power.effect==='damage-all')assert.equal(m.power.amount,15);}
