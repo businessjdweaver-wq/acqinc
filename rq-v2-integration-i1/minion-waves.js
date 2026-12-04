@@ -101,7 +101,7 @@
           "duration": 3,
           "effect": "convert",
           "amount": 0,
-          "count": 3,
+          "count": 7,
           "colorTo": 4,
           "shape": "cross"
         }
@@ -118,7 +118,7 @@
           "cost": 5,
           "duration": 2,
           "effect": "damage-all",
-          "amount": 5,
+          "amount": 15,
           "count": 0,
           "colorTo": 0,
           "shape": ""
@@ -173,7 +173,7 @@
           "duration": 2,
           "effect": "fortify",
           "amount": 0,
-          "count": 1,
+          "count": 3,
           "colorTo": 0,
           "shape": "square"
         }
@@ -211,7 +211,7 @@
           "cost": 4,
           "duration": 3,
           "effect": "damage",
-          "amount": 8,
+          "amount": 24,
           "count": 0,
           "colorTo": 0,
           "shape": ""
@@ -247,7 +247,7 @@
           "cost": 4,
           "duration": 2,
           "effect": "drain",
-          "amount": 3,
+          "amount": 9,
           "count": 0,
           "colorTo": 0,
           "shape": ""
@@ -284,7 +284,7 @@
           "duration": 2,
           "effect": "fortify",
           "amount": 0,
-          "count": 2,
+          "count": 5,
           "colorTo": 0,
           "shape": "square"
         }
@@ -323,7 +323,7 @@
           "duration": 3,
           "effect": "convert",
           "amount": 0,
-          "count": 3,
+          "count": 7,
           "colorTo": 3,
           "shape": "square"
         }
@@ -377,7 +377,7 @@
           "duration": 3,
           "effect": "convert",
           "amount": 0,
-          "count": 3,
+          "count": 7,
           "colorTo": 4,
           "shape": "cross"
         }
@@ -452,7 +452,7 @@
           "duration": 2,
           "effect": "fortify",
           "amount": 0,
-          "count": 2,
+          "count": 5,
           "colorTo": 0,
           "shape": "cross"
         }
@@ -487,7 +487,7 @@
           "cost": 5,
           "duration": 3,
           "effect": "damage-all",
-          "amount": 5,
+          "amount": 15,
           "count": 0,
           "colorTo": 0,
           "shape": ""
@@ -505,7 +505,7 @@
           "cost": 4,
           "duration": 2,
           "effect": "drain",
-          "amount": 4,
+          "amount": 12,
           "count": 0,
           "colorTo": 0,
           "shape": ""
@@ -545,7 +545,7 @@
           "duration": 3,
           "effect": "convert",
           "amount": 0,
-          "count": 3,
+          "count": 7,
           "colorTo": 2,
           "shape": "cross"
         }
@@ -562,7 +562,7 @@
           "cost": 5,
           "duration": 2,
           "effect": "damage",
-          "amount": 9,
+          "amount": 27,
           "count": 0,
           "colorTo": 0,
           "shape": ""
@@ -616,7 +616,7 @@
           "cost": 4,
           "duration": 2,
           "effect": "drain",
-          "amount": 4,
+          "amount": 12,
           "count": 0,
           "colorTo": 0,
           "shape": ""
@@ -656,7 +656,7 @@
           "duration": 3,
           "effect": "convert",
           "amount": 0,
-          "count": 3,
+          "count": 7,
           "colorTo": 6,
           "shape": "square"
         }
@@ -691,7 +691,7 @@
           "cost": 4,
           "duration": 2,
           "effect": "damage-all",
-          "amount": 5,
+          "amount": 15,
           "count": 0,
           "colorTo": 0,
           "shape": ""
@@ -727,7 +727,7 @@
           "cost": 4,
           "duration": 2,
           "effect": "drain",
-          "amount": 4,
+          "amount": 12,
           "count": 0,
           "colorTo": 0,
           "shape": ""
@@ -749,9 +749,9 @@
   const {r,c}=origin;const positions=[];
   if(shape==='row')for(let i=0;i<8;i++)positions.push([r,i]);
   else if(shape==='column')for(let i=0;i<8;i++)positions.push([i,c]);
-  else if(shape==='diagonal')for(let d=-2;d<=2;d++)positions.push([r+d,c+d]);
-  else if(shape==='square'){const top=Math.min(6,r),left=Math.min(6,c);positions.push([top,left],[top,left+1],[top+1,left+1],[top+1,left]);}
-  else positions.push([r,c],[r-1,c],[r+1,c],[r,c-1],[r,c+1]);
+  else if(shape==='diagonal')for(let d=-3;d<=3;d++)positions.push([r+d,c+d]);
+  else if(shape==='square'){const top=Math.max(0,Math.min(5,r-1)),left=Math.max(0,Math.min(5,c-1));for(let y=0;y<3;y++)for(let x=0;x<3;x++)positions.push([top+y,left+x]);}
+  else {positions.push([r,c]);for(let d=1;d<=2;d++)positions.push([r-d,c],[r+d,c],[r,c-d],[r,c+d]);}
   return positions.filter(([row,col])=>row>=0&&row<8&&col>=0&&col<8);
  }
  function passiveEnergy(foes,energy,cap=20){
@@ -766,5 +766,20 @@
  const colors=new Set(foes.filter(f=>f.hp>0&&f.minionPower&&energy[f.minionPower.color]<f.minionPower.cost).map(f=>f.minionPower.color));
  return matched.reduce((score,t)=>score+(colors.has(t.v)?8:0)-(t.minionCountdown?12:0),0);
  }
- return Object.freeze({path,factions,find,waveFoes,cells,passiveEnergy,matchScore});
+ function describe(power,labels){
+ const shape=power.shape==='square'?'3×3 square':power.shape==='cross'?'radius-two cross':power.shape==='diagonal'?'seven-cell diagonal':power.shape;
+ switch(power.effect){
+ case 'damage':return 'Deals '+power.amount+' raw damage to the frontline hero.';
+ case 'damage-all':return 'Deals '+power.amount+' raw damage to each targetable hero.';
+ case 'drain':return 'Removes up to '+power.amount+' energy from your fullest resource pool.';
+ case 'destroy':return 'Destroys eligible ordinary tiles in a '+shape+'; resulting matches benefit the enemy.';
+ case 'convert':return 'Changes up to '+power.count+' ordinary tiles in a '+shape+' to '+labels[power.colorTo]+'; resulting matches benefit the enemy.';
+ case 'fortify':return 'Fortifies up to '+power.count+' ordinary tiles in a '+shape+'.';
+ case 'rotate':return 'Rotates eligible ordinary tiles in a 3×3 square clockwise; resulting matches benefit the enemy.';
+ case 'swap':return 'Swaps up to three adjacent pairs in a radius-two cross; resulting matches benefit the enemy.';
+ case 'shift':return 'Shifts eligible ordinary tiles in the row one position right; resulting matches benefit the enemy.';
+ default:return 'Unknown countdown effect.';
+ }
+ }
+ return Object.freeze({path,factions,find,waveFoes,cells,passiveEnergy,matchScore,describe});
 });
