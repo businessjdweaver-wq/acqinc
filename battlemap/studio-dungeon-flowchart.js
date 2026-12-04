@@ -45,6 +45,60 @@ function showDungeonFlowchart(run){
  const selection=el('dungeonTravelSelection');
  selection.hidden=true;
  let busy=false;
+ const integrityButton=catalogButton('Check character placement',checkIntegrity);
+ async function checkIntegrity(){
+  if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
+  busy=graph.inert=selection.inert=true;
+  try{
+   const report=await roomRpc('dungeon_integrity',{ticket});
+   selection.replaceChildren();
+   const group=document.createElement('fieldset');
+   group.append(combatText('legend','Character placement integrity'));
+   if(!report.supported)group.append(combatText('p',report.message));
+   else if(!maps.has(report.activeSceneId))group.append(combatText('p','The live scene is outside this flowchart.'));
+   else {
+    for(const c of report.characters){
+     group.append(combatText('p',c.name+' · '+c.status.replaceAll('_',' ')+(c.hp==null?'':' · HP '+c.hp)));
+    }
+    const recoverable=report.characters.filter(c=>c.status==='inactive_conflict');
+    if(recoverable.length){
+     group.append(combatText('p','Recovery restores all listed inactive conflicts in this scene only. Characters registered elsewhere will not move.'));
+     group.append(catalogButton('Review recovery',()=>{
+      if(busy)return;
+      const confirmGroup=document.createElement('fieldset');
+      confirmGroup.append(combatText('legend','Confirm recovery'));
+      for(const c of recoverable)confirmGroup.append(combatText('p',c.name));
+      confirmGroup.append(catalogButton('Confirm recovery',()=>recoverPlacements(report,recoverable)),catalogButton('Cancel',checkIntegrity));
+      selection.replaceChildren(confirmGroup);
+     }));
+    }
+   }
+   group.append(catalogButton('Close report',()=>{selection.hidden=true}));
+   selection.append(group);selection.hidden=false;
+  }catch(error){status.textContent=error.message;}
+  finally{busy=graph.inert=selection.inert=false;}
+ }
+ async function recoverPlacements(report,characters){
+  if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
+  busy=graph.inert=selection.inert=true;
+  let recovered=false;
+  try{
+   await outboundRoom;await privateCombatWrite;await flushRoomPatch();
+   if(roomPatchBusy||roomPatchPending||savingScenes)throw Error('Wait for scene edits to finish syncing.');
+   if(!await flushSceneAutosave())throw Error('Save the current scene before recovery.');
+   const result=await roomRpc('dungeon_recover',{ticket,expected_scene:report.activeSceneId,expected_revision:report.revision,selected_ids:characters.map(c=>c.identity)});
+   recovered=true;
+   if(roomPollTask)await roomPollTask;
+   const record=await roomRpc('saved_scene',{ticket,operation:'load',requested_scene:report.activeSceneId});
+   scenes=scenes.map(item=>item.id===record.scene.id?record.scene:item);
+   await refreshSceneCatalog();
+   await pollRoom();
+   for(const [id,card] of cards){const scene=scenes.find(item=>item.id===id);if(scene)updateCard(scene,card);}
+   status.textContent=result.recovered+' character placements recovered.';
+  }catch(error){status.textContent=(recovered?'Recovery committed; refresh the scene: ':'')+error.message;}
+  finally{busy=graph.inert=selection.inert=false;}
+  await checkIntegrity();
+ }
 
  function updateCard(scene,card){
   const live=roomState.activeSceneId===scene.id;
@@ -103,7 +157,7 @@ function showDungeonFlowchart(run){
    selection.replaceChildren();
    const group=document.createElement('fieldset');
    group.append(combatText('legend','Move characters to '+scene.name));
-   if(!preview.characters.length)group.append(combatText('p','No characters will transfer. You can still activate this map.'));
+   if(!preview.characters.length){group.append(combatText('p','No characters will transfer. If this is unexpected, check character placement before activating.'));group.append(catalogButton('Check character placement',checkIntegrity));}
    const inputs=[];
    for(const character of preview.characters){
     const label=document.createElement('label'),input=document.createElement('input');
@@ -153,6 +207,7 @@ function showDungeonFlowchart(run){
  }
  graph.replaceChildren(canvas);
  paths.replaceChildren();
+ graph.append(integrityButton);
  for(const layer of layers){
   const row=document.createElement('div');
   row.className='dungeon-flowchart-layer';
