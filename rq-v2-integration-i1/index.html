@@ -1367,7 +1367,7 @@ window.addEventListener('hashchange',launchReview);
   reportCombatLaunch('party picker opened',node.id);
   pendingNode=node;pendingUser=user;picker.hidden=false;modal.classList.add('party-mode');
   document.getElementById('adventurePartyHeading').textContent='Choose party · '+node.name;document.getElementById('adventurePartyHeading').style.color='';
-  window.replaceEmbeddedView(partyFrame,RQRelease.url('character-manager.html?adventureParty=1&rank='+(selectedAdventurePath==='ashes_01'?'class':'background')));
+  window.replaceEmbeddedView(partyFrame,RQRelease.url('character-manager.html?adventureParty=1&rank='+(selectedAdventurePath==='ashes_01'||selectedAdventurePath===RQMinionWaves.story.pathId?'class':'background')));
   modal.scrollTop=0;
  }
  window.addEventListener('message',async event=>{
@@ -1378,6 +1378,7 @@ window.addEventListener('hashchange',launchReview);
   const frontId=ids.includes(event.data.frontId)?event.data.frontId:ids[1];
   launching=true;reportCombatLaunch('party selected; requesting admission',pendingNode.id);status.textContent='Validating your selected heroes…';
   try{
+   if(selectedAdventurePath===RQMinionWaves.story.pathId){const node=pendingNode;picker.hidden=true;modal.classList.remove('party-mode');window.replaceEmbeddedView(partyFrame,'about:blank');pendingNode=null;launchStoryPreview(node,ids,frontId);return;}
    const {data:admission,error}=await api.schema('rq_v2').rpc('adventure_admit',{p_path_id:selectedAdventurePath,p_node_id:pendingNode.id,p_party_ids:ids});
    if(error)throw Error(error.message);
    reportCombatLaunch('admission granted',pendingNode.id);activeAdmission=admission;activeAdventureNode=pendingNode.id;activeAdventureUser=pendingUser.id;activeAdventureResult=null;picker.hidden=true;modal.classList.remove('party-mode');window.replaceEmbeddedView(partyFrame,'about:blank');modal.close();
@@ -1465,14 +1466,14 @@ window.addEventListener('hashchange',launchReview);
   activeAdventureResult=event.data.encounterResult||null;
   void settleAdventureVictory(activeAdmission);
  });
- function launchStoryPreview(node){
+ function launchStoryPreview(node,ids,frontId){
   activeStoryPreview=true;
   modal.close();
   document.getElementById('battleReward').hidden=true;
   frame.hidden=false;
   frame.style.display='block';
   window.rqCheckBattleResult=null;
-  navigateCombatWithoutHistory(frame,RQRelease.url('combat49.html?adventurePreview='+encodeURIComponent(node.encounterId)));
+  navigateCombatWithoutHistory(frame,RQRelease.url('combat49.html?adventurePreview='+encodeURIComponent(node.encounterId)+'&adventureParty='+encodeURIComponent(ids.join(','))+'&adventureFront='+encodeURIComponent(frontId)));
   battle.showModal();
  }
  battle.addEventListener('close',()=>{reportCombatLaunch('battle CLOSE event','admission='+Boolean(activeAdmission)+'; returnValue='+battle.returnValue);if(activeAdmission){void cancelAdmission();}reportCombatLaunch('iframe BLANK requested by battle close');delete frame.dataset.launchToken;frame.removeAttribute('srcdoc');replaceEmbeddedView(frame,'about:blank');adventureSettlement=null;settleNotice.remove();if(activeStoryPreview){activeStoryPreview=false;modal.showModal();}});
@@ -1554,7 +1555,7 @@ window.addEventListener('hashchange',launchReview);
        button.textContent='Play preview →';
        button.setAttribute('aria-label','Play preview: '+node.name);
        button.style.cssText='margin-top:12px;width:100%;min-height:42px';
-       button.onclick=()=>launchStoryPreview(preview);
+       button.onclick=()=>selectParty(node,user);
        card.append(button);
       }
      }else if(node.encounterId&&state!=='locked'&&(pathId!=='ashes_01'||['lumbermill','sluice','scavengers','grove','tower','captain'].includes(id))){
@@ -1595,7 +1596,7 @@ window.addEventListener('hashchange',launchReview);
    }
    requestAnimationFrame(paintLinks);
    if(typeof ResizeObserver!=='undefined'){mapObserver=new ResizeObserver(paintLinks);mapObserver.observe(mapGrid);}
-   status.textContent=isStoryPreview?'Two-star preview · Battles use a preset party and award no rewards.':pathId==='ashes_01'?(previewUnlocked?'Chapter II · ★★ Ashes of the Raid':'Chapter II · ★★ Ashes of the Raid · Defeat The Ashen Captain to unlock Chapter III.'):'Chapter I · ★ Background-rank party required · Finish either branch to reach Village Crisis.';
+   status.textContent=isStoryPreview?'Two-star preview · Choose three recruited two-star heroes. Battles award no rewards.':pathId==='ashes_01'?(previewUnlocked?'Chapter II · ★★ Ashes of the Raid':'Chapter II · ★★ Ashes of the Raid · Defeat The Ashen Captain to unlock Chapter III.'):'Chapter I · ★ Background-rank party required · Finish either branch to reach Village Crisis.';
 
   }catch(err){status.textContent='Progression unavailable: '+err.message;}
  }
