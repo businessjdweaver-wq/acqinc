@@ -1185,13 +1185,26 @@ async function startRoomScene(operation,scene){
 }
 el('roomActivate').onclick=()=>startRoomScene('activate',scenes.find(scene=>scene.id===currentSceneId));
 el('roomPause').onclick=()=>startRoomScene(roomState.paused?'resume':'pause',scenes.find(scene=>scene.id===roomState.sceneId));
+async function reconnectSavedGmSession(profile){
+ const maxAttempts=3;
+ for(let attempt=1;attempt<=maxAttempts;attempt++){
+  try{
+   await roomRpc('gm',{ticket:profile.token,operation:'heartbeat'});
+   return;
+  }catch(error){
+   if(!error.transient||attempt===maxAttempts)throw error;
+   roomConnection('Reconnecting to GM session…',true);
+   await new Promise(resolve=>setTimeout(resolve,roomBackoff(attempt,500)));
+  }
+ }
+}
 async function startRoom(){
  let saved;
  try{saved=JSON.parse(sessionStorage.getItem('battlemap.roomProfile'))}catch{}
  updateRoomPicker();
  if(saved?.gm&&saved.token){
   try{
-   await roomRpc('gm',{ticket:saved.token,operation:'heartbeat'});
+   await reconnectSavedGmSession(saved);
   }catch(error){
    if(error.message==='GM session expired.'){
     sessionStorage.removeItem('battlemap.roomProfile');
