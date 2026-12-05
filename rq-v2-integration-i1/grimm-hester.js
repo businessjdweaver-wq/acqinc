@@ -52,7 +52,7 @@
     tile.grovePetrified||tile.sluiceGear||tile.sluiceWaterlock||tile.lumberFire||
     tile.smoke||tile.supply||tile.friendlyRat||tile.hiddenTrap?.owner==='player'||
     (tile.trap>0&&tile.trapOwner==='player')||(tile.special&&tile.specialOwner==='player'))return false;
-  return !!(tile.special&&tile.specialOwner==='enemy'||tile.trap>0||tile.rat);
+  return !!(tile.minionCountdown||tile.special&&tile.specialOwner==='enemy'||tile.trap>0||tile.rat);
  }
  function clearBleedOut(tile){
   if(!tile.bleedOut)return;

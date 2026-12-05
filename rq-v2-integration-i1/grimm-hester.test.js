@@ -162,3 +162,12 @@ test('enemy Leafspeech targets player specials and preserves monster specials',(
  assert.equal(hero.v,4);
  assert.equal(monster.special,'defense');
 });
+
+test('Bleed Out recognizes a minion countdown and uses its linked owner', () => {
+  const {eligibleBleedOut}=require('./grimm-hester.js');
+  const tile={minionCountdown:{owner:1,remaining:2},linkedEnemy:1};
+  assert.equal(eligibleBleedOut(tile),true);
+  assert.equal(bleedTarget(tile,()=>true,0),1);
+  delete tile.minionCountdown;
+  assert.equal(eligibleBleedOut(tile),false);
+});
