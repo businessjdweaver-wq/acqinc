@@ -236,6 +236,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
  uniform vec2 origin;
  uniform float width,scale,smoothing;
  uniform bool dashedSilhouette;
+ uniform vec2 dashAnchor;
  uniform vec3 color;
  out vec4 pixel;
  vec4 sampleN(vec2 p){return texture(normals,p);}
@@ -256,12 +257,16 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
  edge=max(edge,max(smoothstep(.10+scale*.55,.25+scale*.65,bend),smoothstep(.0015,.006,dz)));
  }
  float alpha=edge*min(1.,width);if(alpha<.01)discard;
- if(dashedSilhouette&&mod(gl_FragCoord.x*.80+gl_FragCoord.y*.60,12.)>7.)discard;
+ if(dashedSilhouette){
+ vec2 relative=gl_FragCoord.xy-dashAnchor;
+ float phase=mod(dot(relative,vec2(.8,.6))+3.,15.)-3.;
+ alpha*=.48*smoothstep(-1.,1.,phase)*(1.-smoothstep(8.,10.,phase));
+ }
  gl_FragDepth=max(0.,z-.00003);pixel=vec4(color,alpha);
  }`);
  gl.attachShader(celProgram,sv);gl.attachShader(celProgram,sf);gl.linkProgram(celProgram);gl.deleteShader(sv);gl.deleteShader(sf);
  if(!gl.getProgramParameter(celProgram,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(celProgram));
- const su=Object.fromEntries(['normals','depths','origin','width','scale','smoothing','color','dashedSilhouette'].map(n=>[n,gl.getUniformLocation(celProgram,n)]));
+ const su=Object.fromEntries(['normals','depths','origin','width','scale','smoothing','color','dashedSilhouette','dashAnchor'].map(n=>[n,gl.getUniformLocation(celProgram,n)]));
  const celVao=gl.createVertexArray();let target=null;
  function releaseTarget(){if(target){gl.deleteFramebuffer(target.fbo);gl.deleteTexture(target.normal);gl.deleteTexture(target.depth);target=null;}}
  function ensureTarget(w,h){if(target?.w===w&&target.h===h)return target;releaseTarget();
@@ -475,6 +480,10 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
        gl.uniform1i(uniforms.normalPass,0);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,drawFbo);gl.bindFramebuffer(gl.READ_FRAMEBUFFER,readFbo);gl.viewport(...viewport);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.depthMask(false);
        gl.useProgram(celProgram);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,t.normal);gl.uniform1i(su.normals,0);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,t.depth);gl.uniform1i(su.depths,1);gl.uniform2f(su.origin,viewport[0],viewport[1]);gl.uniform1f(su.width,i.edgeWidth);gl.uniform1f(su.scale,i.edgeSensitivity??.65);gl.uniform1f(su.smoothing,i.edgeSmoothing??.6);
        gl.uniform1i(su.dashedSilhouette,!!i.invisibleOutline);
+       const x=i.transform[12],y=i.transform[13],z=i.transform[14];
+       const w=matrix[3]*x+matrix[7]*y+matrix[11]*z+matrix[15];
+       const ax=matrix[0]*x+matrix[4]*y+matrix[8]*z+matrix[12],ay=matrix[1]*x+matrix[5]*y+matrix[9]*z+matrix[13];
+       gl.uniform2f(su.dashAnchor,viewport[0]+viewport[2]*(.5+.5*ax/(w||1)),viewport[1]+viewport[3]*(.5+.5*ay/(w||1)));
        gl.uniform3fv(su.color,i.invisibleOutline?[1,1,1]:
         studioMiniatureBaseColor(i.edgeColor||'#202020').slice(0,3).map((v,j)=>v*i.light[j]));
        gl.bindVertexArray(celVao);gl.drawArrays(gl.TRIANGLES,0,3);
