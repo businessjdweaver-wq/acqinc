@@ -4173,7 +4173,7 @@ function setWallTool(mode,pasteOpening=false){
   Window:'Click a straight portion of a wall to place a window.',
   scale:'Click two points on the image whose distance you know.',
   room:'Click inside an enclosed room at the selected elevation.',
-  inspect:'Right-click a door or window to edit it.',
+  inspect:'Click a door or window to edit it, or click its wall to list openings.' ,
   view:'Orbit to inspect walls, openings, and lighting.'
  }[mode]);
  updateWallList();draw();
@@ -4336,7 +4336,19 @@ function deleteFinalWallPart(p,kind){
  if(updateSceneWallPaths([...next,...parts])){wallSelection.clear();wallOpeningIndex=-1;wallStatus('Finalized wall '+kind+' deleted. Undo is available.')}
 }
 function handleWallPointerDown(event){
- if(!wallTool||['view','inspect'].includes(wallTool.mode)||!wallCanEdit()||!topDown||event.button!==0||carry)return;
+ if(!wallTool||wallTool.mode==='view'||!wallCanEdit()||event.button!==0||carry)return;
+ if(wallTool.mode==='inspect'){
+  if(wallOpeningContext(event))return;
+  if(!topDown)return;
+  const hit=nearestWall(wallMapPoint(event));
+  if(!hit)return;
+  event.stopImmediatePropagation();event.preventDefault();
+  wallSelection.clear();wallSelection.add(hit.wall.id);
+  const opening=hit.wall.openings.find(o=>Math.abs(o.at-hit.at)*hit.path.length<=o.width/2);
+  wallOpeningIndex=opening?hit.wall.openings.indexOf(opening):-1;
+  updateWallList();draw();return;
+ }
+ if(!topDown)return;
  event.stopImmediatePropagation();event.preventDefault();
  const p=wallMapPoint(event),mode=wallTool.mode;
  if(mode==='scale'){
@@ -4654,7 +4666,8 @@ function editPathOpening(wall,opening){
  wallSelection.clear();wallSelection.add(wall.id);
  wallOpeningIndex=wall.openings.indexOf(opening);
  updateWallList();
- wallStatus(opening.kind+' selected. Edit its dimensions or change its open state below.');
+ draw();
+ wallStatus(opening.kind+' selected. Edit its dimensions, appearance or open state below.');
  el('wallOpeningFields').scrollIntoView({block:'nearest'});
 }
 let playerPathDoorPending=false;
@@ -4780,13 +4793,21 @@ function initializeWallPaths(){
  window.addEventListener('resize',()=>{
   if(!panel.hidden&&panel.style.left)position(panel.offsetLeft,panel.offsetTop);
  });
- for(const [id] of tabs)el('wall-tab-'+id).onclick=()=>showWallTab(id);
+ function activateWallTab(id){
+  if(id==='openings'&&wallCanEdit()){
+   if(wallTool?.mode==='trace'&&wallTool.nodes.length){
+    wallStatus('Finish the current wall with Enter before selecting openings.');return;
+   }
+   setWallTool('inspect');
+  }else showWallTab(id);
+ }
+ for(const [id] of tabs)el('wall-tab-'+id).onclick=()=>activateWallTab(id);
  el('wallPathTabs').onkeydown=event=>{
   const index=tabs.findIndex(([id])=>event.target.id==='wall-tab-'+id);
   if(index<0||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
   event.preventDefault();
   const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:(index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length;
-  showWallTab(tabs[next][0]);el('wall-tab-'+tabs[next][0]).focus();
+  activateWallTab(tabs[next][0]);el('wall-tab-'+tabs[next][0]).focus();
  };
  for(const id of ['wallRoomColor','wallRoomPattern','wallRoomAccent'])el(id).oninput=()=>{el('wallRoomFloor').checked=true};
  showWallTab('walls');
