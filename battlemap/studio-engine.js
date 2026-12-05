@@ -1588,7 +1588,14 @@ function paintFlatStandee(f){
  }
  const artRadius=base&&base.shape!=='off'?Math.max(r,standeeGridPixelSize()*p.size*.425*base.size)*(.94-(base.ringCount?base.ringWidth:0)):r;
  if(p.conditions?.includes('invisible')){
-  const outlineRadius=base&&base.shape!=='off'?Math.max(r,standeeGridPixelSize()*p.size*.425*base.size):r;
+  const customBase=base&&base.shape!=='off';
+  const outlineRadius=customBase?Math.max(r,standeeGridPixelSize()*p.size*.425*base.size):r+4;
+  if(!customBase){
+   // Default top-down tokens have no separate base surface. Provide a small
+   // dark backing ring so the second dashed perimeter remains distinguishable.
+   ctx.save();ctx.beginPath();ctx.arc(x,y,outlineRadius,0,Math.PI*2);
+   ctx.fillStyle='#19211a';ctx.fill();ctx.restore();
+  }
   f.invisibleBase={x,y,rx:outlineRadius,ry:outlineRadius,shape:base?.shape==='square'?'square':'round'};
   f.invisibleArtRadius=artRadius;
  }
