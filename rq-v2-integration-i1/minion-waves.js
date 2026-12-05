@@ -737,7 +737,13 @@
   }
 ];
  const grove=factions[0];
- const [rootling,sporeling,thorncrawler,briarMoth,rotcap]=grove.minions;
+ const storyMinions=grove.minions.map(minion=>({
+  ...minion,
+  power:minion.power.effect==='damage-all'
+   ? {...minion.power,amount:24}
+   : {...minion.power,impactDamage:32}
+ }));
+ const [rootling,sporeling,thorncrawler,briarMoth,rotcap]=storyMinions;
  const returning=(id,name,hp,creatureSize,sprite)=>({id,name,hp,creatureSize,sprite:'assets/sprites/clean/'+sprite+'.png',returningPower:id});
  const skirmishers=returning('thornclaw-skirmishers','Thornclaw Skirmishers',110,'small','village_crisis_thornclaw_skirmishers');
  const breaker=returning('thornclaw-breaker','Thornclaw Breaker',170,'medium','village_crisis_thornclaw_breaker');
@@ -755,7 +761,7 @@
    {id:'whispers-in-the-wood',title:'Whispers in the Wood',background:'a_wide_panoramic_pixel_art_fantasy_forest_clearin',
     intro:'Follow the first signs of corruption into the woods. Five creatures of the Rotting Grove guard the trail.',
     win:'The minions fall, revealing roots that lead toward an abandoned watchpost.',
-    minions:grove.minions,waves:grove.waves},
+    minions:storyMinions,waves:grove.waves},
    {id:'abandoned-watchpost',title:'The Abandoned Watchpost',background:'a_wide_detailed_pixel_art_fantasy_forest_battlegr',pending:'Rootbound Recovery puzzle'},
    {id:'servants-of-the-blight',title:'Servants of the Blight',background:'a_richly_detailed_pixel_art_fantasy_forest_battleg',
     intro:'Thornclaw soldiers guard the fungal network. Watch for burning countdowns and fortified attack tiles.',
@@ -765,7 +771,7 @@
    {id:'spore-cathedral',title:'The Spore Cathedral',background:'a_wide_detailed_pixel_art_fantasy_landscape_a_mo',
     intro:'Scavengers shelter under the fungal canopy. Smoke obscures the board, and the second wave brings denser Rotcap spores.',
     win:'The canopy clears, revealing the passage to the Withering Heart.',
-    minions:[rootling,stalker,sporeling,hauler,{...rotcap,power:{...rotcap.power,count:6,cost:3}}],waves:[[0,1,2],[3,4]],smoke:true},
+    minions:[rootling,stalker,sporeling,hauler,{...rotcap,power:{...rotcap.power,count:6,cost:3,impactDamage:36}}],waves:[[0,1,2],[3,4]],smoke:true},
    {id:'withering-heart',title:'The Withering Heart',background:'a_wide_detailed_pixel_art_fantasy_environment_a',pending:'Germination, Growth, Bloom and Dormancy capstone'}
   ].map(node=>({...node,encounterId:'wave-'+node.id,loss:'The party retreats from the spreading blight.'}))
  };
@@ -801,6 +807,10 @@
  return matched.reduce((score,t)=>score+(colors.has(t.v)?8:0)-(t.minionCountdown?12:0),0);
  }
  function describe(power,labels){
+ const effect=describeEffect(power,labels);
+ return power.impactDamage?'Deals '+power.impactDamage+' raw damage to the frontline hero. '+effect:effect;
+ }
+ function describeEffect(power,labels){
  const shape=power.shape==='square'?'3×3 square':power.shape==='cross'?'radius-two cross':power.shape==='diagonal'?'seven-cell diagonal':power.shape;
  switch(power.effect){
  case 'damage':return 'Deals '+power.amount+' raw damage to the frontline hero.';
