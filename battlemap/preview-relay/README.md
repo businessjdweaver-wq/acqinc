@@ -21,3 +21,9 @@ Run the loopback integration test with its built-in authorization fixture:
 ```sh
 deno test --allow-net=127.0.0.1 --allow-env=SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,PREVIEW_ALLOWED_ORIGINS server_integration_test.ts
 ```
+
+## Supabase-hosted transport
+
+The browser's Supabase mode uses the `battlemap-movement-preview` Edge Function and private Realtime Broadcast. The public ping topic and its room polling remain independent. This mode needs the preview authorization and private broadcast migrations. Deploy the function with gateway JWT verification disabled because the function validates the Battlemap room ticket and scoped publishing lease.
+
+Once staging passes, enable this mode by setting the Battlemap HTML meta tag `battlemap-movement-preview-endpoint` to `supabase` and republishing the page. Leave it empty to disable it. The GM receives a private topic derived from the active GM ticket and encounter. Players receive encrypted four-second leases bound to their room ticket, scene and standee. The function validates packets and sends them using the Realtime Broadcast HTTP API without persisting routes or changing room state. The existing client caps updates at eight per second and drops out-of-order or expired previews. The standalone relay above remains available for reference testing.
