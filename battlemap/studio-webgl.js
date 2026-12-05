@@ -993,7 +993,7 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
    const invisible=token.conditions?.includes('invisible');
     instances.push({...studioMiniatureBaseInstance(pass,baseAsset,base,position,token.size,heading,[intensity,intensity,intensity],0),
      opacity:invisible?.48:1,invisibleOutline:invisible,edgeStyle:invisible?'cel':'off',
-     edgeWidth:invisible?2.25:0,edgeColor:'#ffffff'});
+     edgeWidth:invisible?1.75:0,edgeColor:'#ffffff'});
    nativeBases.add(token);
    continue;
   }
@@ -1023,13 +1023,13 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
    baseAssets.add(baseAsset);
    instances.push({...studioMiniatureBaseInstance(pass,baseAsset,base,position,token.size,heading,[1,1,1],0),
      opacity,combatTint:targeted?combatTint:undefined,invisibleOutline:opacity<1,
-     edgeStyle:opacity<1?'cel':'off',edgeWidth:opacity<1?2.25:0,edgeColor:'#ffffff'});
+     edgeStyle:opacity<1?'cel':'off',edgeWidth:opacity<1?1.75:0,edgeColor:'#ffffff'});
    position[2]+=studioMiniatureBaseHeight(token.size);
   }
   markAnchors.set(token,point(position[0],position[1],position[2]+height+.002));
   instances.push({resource,light,desaturate,combatTint,opacity,paint:settings.paint,sculptShade:enhancedFinishes?(settings.sculptShade??.65):0,
    edgeStyle:opacity<1?'cel':settings.edgeStyle,edgeSmoothing:settings.edgeSmoothing,edgeSensitivity:settings.edgeSensitivity,
-   edgeWidth:opacity<1?2.25:enhancedFinishes?settings.edgeWidth:0,
+   edgeWidth:opacity<1?1.75:enhancedFinishes?settings.edgeWidth:0,
    edgeColor:opacity<1?'#ffffff':settings.edgeColor,invisibleOutline:opacity<1,doubleSided:settings.doubleSided!==false,forceOpaque:settings.forceOpaque!==false,
    finishes:enhancedFinishes&&asset.sourceTriangles?studioMiniatureFinishSettings(settings.finishes):null,
    transform:studioMiniatureTransform(asset,position,height,heading+Math.PI/2,base.shape!=='off',settings.rotation)});
