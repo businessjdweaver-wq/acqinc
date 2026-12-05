@@ -69,5 +69,15 @@ for(const node of story.nodes){
  playable.push(node);
 }
 assert.deepEqual(playable.map(node=>story.nodes.indexOf(node)+1),[1,3,5]);
-assert.deepEqual(playable[0].minions,waves.factions[0].minions);
+assert.deepEqual(playable[0].minions.map(({id,hp})=>({id,hp})),waves.factions[0].minions.map(({id,hp})=>({id,hp})));
+for(const node of playable){
+ for(const minion of node.minions.filter(entry=>entry.power)){
+  const source=waves.factions[0].minions.find(entry=>entry.id===minion.id);
+  assert.equal(minion.hp,source.hp);
+  assert.equal(minion.power.duration,source.power.duration);
+  const damage=minion.power.effect==='damage-all'?minion.power.amount:minion.power.impactDamage;
+  assert.equal(damage,minion.id==='sporeling'?24:node.smoke&&minion.id==='rotcap-spitter'?36:32);
+  assert.match(waves.describe(minion.power,['red','yellow','blue','purple','green','black','gray']),new RegExp('Deals '+damage+' raw damage'));
+ }
+}
 assert.ok(playable[2].minions.at(-1).power.count>waves.factions[0].minions.at(-1).power.count);
