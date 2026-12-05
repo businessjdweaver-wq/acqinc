@@ -24,5 +24,5 @@ assert.throws(()=>store.remove(piece.id),/Unlock/);
 assert.throws(()=>store.add({assetId:'asset-2',id:piece.id}),/Duplicate/);
 assert.throws(()=>api.normalizePiece({assetId:'a',width:0}),/positive/);
 assert.throws(()=>api.normalizePiece({assetId:'a',calibration:{ox:0,oy:0,xx:1,xy:1,yx:1,yy:1}}),/invertible/);
-assert.equal(api.normalizeCrop({type:'rect',x:.9,y:.9,width:1,height:1}).width,.1);
+assert(Math.abs(api.normalizeCrop({type:'rect',x:.9,y:.9,width:1,height:1}).width - .1) < 1e-9);
 console.log('Map Composer core tests passed');
