@@ -14,6 +14,7 @@ function resetScenePanel(){
  scenePanelCacheKey=null;
  scenePanelAuthorized=null;
  scenePanelSession=null;
+ closeSceneMapPreview();
  renderActiveDungeonRun(null);
  el('sceneList').replaceChildren();
  el('dungeonRuns').replaceChildren();
@@ -93,6 +94,113 @@ function bindScenePanelDetails(details,body,load){
  });
 }
 
+const sceneMapPreviewDialog=el('sceneMapPreviewDialog');
+let sceneMapPreviewRequest=0;
+
+function closeSceneMapPreview(){
+ sceneMapPreviewRequest++;
+ if(sceneMapPreviewDialog.open)sceneMapPreviewDialog.close();
+ el('sceneMapPreviewImage').replaceChildren();
+}
+
+el('sceneMapPreviewClose').onclick=closeSceneMapPreview;
+sceneMapPreviewDialog.addEventListener('click',event=>{
+ if(event.target===sceneMapPreviewDialog)closeSceneMapPreview();
+});
+sceneMapPreviewDialog.addEventListener('close',()=>{
+ if(!sceneMapPreviewDialog.open){
+  sceneMapPreviewRequest++;
+  el('sceneMapPreviewImage').replaceChildren();
+ }
+});
+
+async function showSceneMapPreview(scene,pieces){
+ const request=++sceneMapPreviewRequest,body=el('sceneMapPreviewImage');
+ el('sceneMapPreviewTitle').textContent=scene.name+' · Map preview';
+ body.replaceChildren(combatText('p','Loading preview…'));
+ sceneMapPreviewDialog.showModal();
+ try{
+  const {canvas:image}=await renderSceneMapPreview(pieces,840);
+  if(request===sceneMapPreviewRequest&&sceneMapPreviewDialog.open)body.replaceChildren(image);
+ }catch{
+  if(request===sceneMapPreviewRequest&&sceneMapPreviewDialog.open){
+   body.replaceChildren(combatText('p','Map preview unavailable.'));
+  }
+ }
+}
+
+function scenePanelMapSource(session,scene,version){
+ if(!session.profile)return scene.map;
+ const catalogVersion=JSON.parse(version)[0];
+ if(workspaceVersions.get(scenesKey)===catalogVersion){
+  if(session.mapCatalogSource!==scenes){
+   session.mapCatalogSource=scenes;
+   session.mapCatalog=new Map(scenes.map(item=>[item.id,item]));
+  }
+  return session.mapCatalog.get(scene.id)?.map;
+ }
+}
+
+function addSceneMapPreview(session,scene,details,row){
+ const version=session.version,button=catalogButton('Loading preview…',enqueue);
+ button.className='scene-map-thumbnail';
+ button.disabled=true;
+ row.append(button);
+ const visible=()=>scenePanelVisible(session)&&session.version===version&&row.isConnected&&
+  details.open&&!details.parentElement?.closest('details:not([open])');
+ const cache=session.mapPreviews;
+ async function load(){
+  if(!visible())return;
+  button.disabled=true;
+  button.textContent='Loading preview…';
+  try{
+   let entry=cache.get(scene.id);
+   if(!session.profile||entry?.version!==version||!entry.complete){
+    const map=scenePanelMapSource(session,scene,version)??(session.profile?
+     (await roomRpc('saved_scene',{ticket:session.profile.token,operation:'load',requested_scene:scene.id})).scene?.map:null);
+    if(!visible())return;
+    if(!map)throw Error('Saved map unavailable.');
+    const pieces=sceneMapPreviewPieces(map);
+    const floorSource=pieces.floor?.src;
+    const signature=JSON.stringify({...pieces,floor:pieces.floor?{...pieces.floor,src:undefined}:null});
+    const result=entry?.signature===signature&&entry.pieces.floor?.src===floorSource&&entry.complete?{canvas:entry.thumbnail,complete:true}:
+     await renderSceneMapPreview(pieces,224);
+    if(!visible())return;
+    entry={version,signature,pieces,thumbnail:result.canvas,complete:result.complete};
+   }
+   cache.delete(scene.id);
+   cache.set(scene.id,entry);
+   if(cache.size>48)cache.delete(cache.keys().next().value);
+   const image=document.createElement('canvas');
+   image.width=entry.thumbnail.width;
+   image.height=entry.thumbnail.height;
+   image.getContext('2d').drawImage(entry.thumbnail,0,0);
+   image.setAttribute('aria-hidden','true');
+   button.replaceChildren(image);
+   button.setAttribute('aria-label','Preview map: '+scene.name);
+   button.title='Preview map';
+   button.onclick=()=>{
+    if(visible())void showSceneMapPreview(scene,entry.pieces);
+   };
+   button.disabled=false;
+  }catch(error){
+   if(!visible())return;
+   if(['authentication','authorization'].includes(error.kind)){
+    resetScenePanel();
+    return;
+   }
+   button.textContent='Retry preview';
+   button.disabled=false;
+  }
+ }
+ // Serialize preview work so opening a large folder never starts a burst of scene reads.
+ function enqueue(){
+  button.disabled=true;
+  session.mapPreviewQueue=session.mapPreviewQueue.then(()=>new Promise(resolve=>setTimeout(resolve,0))).then(load);
+ }
+ enqueue();
+}
+
 function renderSceneFolders(session,data){
  const root=el('sceneList'),input=el('sceneFolders');
  const expanded=new Set([...root.querySelectorAll('details[open]')].map(node=>node.dataset.folder));
@@ -115,7 +223,13 @@ function renderSceneFolders(session,data){
   }
   bindScenePanelDetails(details,body,async()=>{
    const rows=await scenePanelEntry(session,'folder',path,{folder:path});
-   return rows.length?rows.map(renderSceneRow):[combatText('p','No scenes in this folder.')];
+   if(!scenePanelVisible(session)||!details.open||!details.isConnected||
+    details.parentElement?.closest('details:not([open])'))return [];
+   return rows.length?rows.map(scene=>{
+    const row=renderSceneRow(scene);
+    addSceneMapPreview(session,scene,details,row);
+    return row;
+   }):[combatText('p','No scenes in this folder.')];
   });
   details.open=expanded.has(path);
   return details;
@@ -259,6 +373,7 @@ async function refreshScenePanel(session,force=false){
   }
   const sameVersion=scenePanelSameVersion(session,data);
   if(!sameVersion){
+   closeSceneMapPreview();
    session.entries.clear();
    session.version=session.profile?panelVersion(data.version):data.version;
   }
@@ -323,13 +438,14 @@ function renderScenes(){
 
 scenePanelDialog.addEventListener('close',()=>{
  clearInterval(scenePanelTimer);
+ if(!scenePanelDialog.open)closeSceneMapPreview();
  renderActiveDungeonRun(null);
 });
 
 function openScenesPanel(){
  if(roomProfile&&!roomProfile.gm||scenePanelDialog.open)return;
  if(!scenePanelSession||scenePanelSession.profile!==roomProfile){
-  scenePanelSession={profile:roomProfile,entries:new Map(),request:0};
+  scenePanelSession={profile:roomProfile,entries:new Map(),request:0,mapPreviews:new Map(),mapPreviewQueue:Promise.resolve()};
  }
  const session=scenePanelSession;
  session.rendered=null;
