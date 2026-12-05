@@ -66,8 +66,9 @@ test('invisible art and round base receive the same white dashed stroke',()=>{
   invisibleArt:{image,x:40,y:60,w:40,h:60}
  });
  assert.equal(h.strokes,2);
- assert.equal(h.ctx.strokeStyle,'#ffffff');
- assert.deepEqual(Array.from(h.ctx.dashes),[7,5]);
+ assert.equal(h.ctx.strokeStyle,'rgba(255,255,255,0.48)');
+ assert.equal(h.ctx.lineWidth,1.75);
+ assert.deepEqual(Array.from(h.ctx.dashes),[9,6]);
  assert.ok(h.contexts.some(item=>item[0]==='ellipse'));
 });
 

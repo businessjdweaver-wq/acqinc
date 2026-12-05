@@ -1,6 +1,6 @@
 // A presentation-only indicator for invisible standees. Geometry is never
 // written to an encounter or exposed before the existing visibility checks.
-const invisibleStandeeDash=[7,5];
+const invisibleStandeeDash=[9,6];
 const invisibleStandeeContourCache=new WeakMap();
 
 // Trace the alpha silhouette once per image. All subsequent camera frames
@@ -79,8 +79,8 @@ function paintInvisibleStandeeOutline(face){
  if(!face.p.conditions?.includes('invisible')||standeeObscured(face.p)||face.dead)return;
  ctx.save();
  ctx.filter='none';
- ctx.strokeStyle='#ffffff';
- ctx.lineWidth=2.25;
+ ctx.strokeStyle='rgba(255,255,255,0.48)';
+ ctx.lineWidth=1.75;
  ctx.lineJoin='round';
  ctx.lineCap='round';
  ctx.setLineDash(invisibleStandeeDash);
