@@ -749,12 +749,13 @@ async function syncRoomOnce(){
   const previousFog=fogSettings();
   const wasFogEnabled=previousFog?.fogOfWar===true,previousFogRevision=previousFog?.fogRevision;
   const previousFogPresentation=previousFog?.fogPresentation;
-  if(sceneChanged){if(typeof cancelSharedMiniatureLoads==='function')cancelSharedMiniatureLoads();gmVisionArmed=false;gmVisionStandee=null;pendingAreaSpell=null;seenRoomPings.clear();carry=null;ghost=null;drag=null;route=null;selected=null;closeStandeeHud();}
+  if(sceneChanged){endMovementPreview();if(typeof cancelSharedMiniatureLoads==='function')cancelSharedMiniatureLoads();gmVisionArmed=false;gmVisionStandee=null;pendingAreaSpell=null;seenRoomPings.clear();carry=null;ghost=null;drag=null;route=null;selected=null;closeStandeeHud();}
   roomState={...roomState,sceneId:null,...update};
+  movementPreviewSyncSession();
   if(typeof refreshSharedStandeeBases==='function')void refreshSharedStandeeBases(sceneChanged||!!update.scene);
   if(playerScenePaused()&&(!wasPaused||sceneChanged)){
    if(carry||drag&&!drag.pan&&!drag.orbit){
-    clearTimeout(drag?.pingTimer);carry=null;ghost=null;drag=null;route=null;
+    endMovementPreview();clearTimeout(drag?.pingTimer);carry=null;ghost=null;drag=null;route=null;
    }
    facingTarget=null;pendingPolymorph=null;
    if(spellPlacement)clearSpellPlacement();
@@ -836,7 +837,7 @@ async function syncRoomOnce(){
    el('roomLobbyStatus').textContent=update.followsDm?'Waiting for the GM to open a scene.':
     update.gmOnline?'Waiting for the GM to activate a scene.':'Waiting for the GM to activate the first scene.';
    if(update.scene){
-    carry=null;ghost=null;drag=null;route=null;selected=null;
+    endMovementPreview();carry=null;ghost=null;drag=null;route=null;selected=null;
     const hudId=hudToken?.roomId;
     ({pieces,tokens,areas}=update.scene);areas??=[];
     if(hudId){
@@ -845,10 +846,10 @@ async function syncRoomOnce(){
     }
    }
    if(!ready){
-    carry=null;ghost=null;drag=null;route=null;selected=null;
+    endMovementPreview();carry=null;ghost=null;drag=null;route=null;selected=null;
     if(pieces.length||tokens.length||areas.length){pieces=[];tokens=[];areas=[];closeStandeeHud();draw()}
    }
-   if(update.paused&&carry){carry=null;ghost=null;drag=null;route=null}
+   if(update.paused&&carry){endMovementPreview();carry=null;ghost=null;drag=null;route=null}
 
   }
   el('roomTurnState').hidden=!roomProfile.gm&&!ready;
@@ -889,7 +890,7 @@ async function syncRoomOnce(){
  }catch(err){
   if(roomProfile&&['GM session expired.','Choose your profile again.'].includes(err.message)){
    sessionStorage.setItem('battlemap.signOutNotice',err.message);
-   roomProfile=null;sessionStorage.removeItem('battlemap.viewedScene');
+   endMovementPreview();movementPreviewDisconnect();roomProfile=null;sessionStorage.removeItem('battlemap.viewedScene');
   if(typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
  sessionStorage.removeItem('battlemap.roomProfile');location.reload();return;
   }
@@ -1067,7 +1068,7 @@ campaignSpellButtons[1].onclick=()=>changeCampaignSpellSharing('unshare');
 function enterRoom(profile){
  sessionStorage.removeItem('battlemap.signOutNotice');
  if(roomProfile?.token!==profile.token&&typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
- roomProfile=profile;roomRevision=-1;roomCursor=-1;
+ movementPreviewDisconnect();roomProfile=profile;roomRevision=-1;roomCursor=-1;
  el('playerPreloadPreference').hidden=profile.gm!==false;
  if(profile.gm)void restoreSharedSceneQueue(profile);
  el('openGroupChallenge').hidden=!profile.gm;
@@ -1124,6 +1125,7 @@ async function leaveRoom(idleNotice){
  if(roomProfile?.gm){
   try{await roomRpc('gm',{ticket:roomProfile.token,operation:'logout'})}catch(err){if(!idleNotice){message(err.message);return}}
  }
+ movementPreviewDisconnect();
  if(idleNotice)sessionStorage.setItem('battlemap.signOutNotice',idleNotice);
  sessionStorage.removeItem(roomActivityKey);
  sessionStorage.removeItem('battlemap.viewedScene');

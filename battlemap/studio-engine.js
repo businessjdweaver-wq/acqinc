@@ -7297,6 +7297,7 @@ function fadePreviousBattlefield(previous){
  fade.onfinish=()=>image.remove();
 }
 function draw(action,reusePan=false){
+ movementPreviewSyncSession();
  const rendererRedraw=action==='WebGL recovery'||action==='WebGL fallback';
  const webglUnavailableReason=studioWebGLUnavailableReason();
  const webglAvailable=!webglUnavailableReason;
@@ -7494,6 +7495,7 @@ function draw(action,reusePan=false){
   }
  }finally{
   if(action==='Camera settled')lastCameraDraw=cameraReleasedAt=null;
+  drawRemoteMovementPreviews();
   lightingFrame=null;performanceDraw=null;
   if(!pathWallBenchmarkDrawing&&progressiveLight&&!action?.startsWith?.('Test: '))scheduleProgressiveLightSlice();
   if(!pathWallBenchmarkDrawing&&!action?.startsWith?.('Test: '))sendRepaintRays();
@@ -9414,6 +9416,12 @@ function drawRoute(){
   ctx.fillStyle='#fff2d2';ctx.fillText(label,x,y-17);
  }
  ctx.restore();
+ if(carry&&visible===route&&roomProfile?.gm===false&&movementPreviewEndpoint()&&movementPreviewOwnsCarry()){
+  movementPreviewState.renderedRoute=points.length<=64?points.map(point=>point.slice(0,3)):null;
+  movementPreviewState.renderedDistance=total;
+  movementPreviewState.renderedCarry=carry;
+  sendMovementPreview();
+ }
 }
 function updateCarry(x,y,altKey=false){
  const gridSpell=carry.arcaneEye||carry.light?.spell==='dancing'||carry.piece?.familiarCaster;
@@ -9464,6 +9472,7 @@ function resumeMove(){
 }
 function cancelMove(){
  if(!carry)return;
+ endMovementPreview();
  route=null;carry=null;ghost=null;drag=null;
  message('Move canceled.');refresh();
 }
@@ -9594,6 +9603,7 @@ async function commitCarry(confirmedAt=performance.now()){
  const blocker=movementBlocked();
  if(blocker){message(carryBlockerLabel(blocker)+' blocks this route. Choose a waypoint around it.');draw();return}
  if(!validCarryDestination()){reportCarryDestinationFailure();draw();return}
+ endMovementPreview();
  const piece=carry.piece;
  if(carry.arcaneEye){
   if(roomMoving||playerScenePaused())return;
@@ -11249,6 +11259,7 @@ canvas.onpointerleave=()=>{
 };
 canvas.onpointercancel=()=>{
  if(drag?.pan&&!carry){finishCameraPan();return}
+ if(carry)endMovementPreview();
  drag=null;ghost=null;if(carry){route=carry.previousRoute;carry=null}refresh();
 };
 function openCombatOnStandeeDoubleClick(e){
