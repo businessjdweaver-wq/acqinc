@@ -9121,11 +9121,6 @@ function movementSegment(start,end,mover,members=[]){
   }
   stairCrossings.sort((a,b)=>a.span[0]-b.span[0]);
   const changingElevation=Math.abs(start[2]-end[2])>1e-7;
-  if(Math.abs(start[2]-end[2])>1&&!stairCrossings.length&&!carry?.gmMovementOverride){
-   const onBridge=pieces.some(p=>p.type==='ropeBridge'&&Math.abs((bridgeSurfaceHeight(p,start[0],start[1])??Infinity)-start[2])<.3&&Math.abs((bridgeSurfaceHeight(p,end[0],end[1])??Infinity)-end[2])<.3);
-   const onLadder=pieces.some(p=>isFurniture(p)&&p.terrainShape.componentKind==='ropeLadder'&&p.terrainShape.ladderBottom&&p.terrainShape.ladderTop&&(()=>{const a=p.terrainShape.ladderBottom,b=p.terrainShape.ladderTop,dist=q=>{const v=b.map((n,i)=>n-a[i]),l2=v.reduce((sum,n)=>sum+n*n,0),t=Math.max(0,Math.min(1,q.reduce((sum,n,i)=>sum+(n-a[i])*v[i],0)/Math.max(1e-8,l2)));return Math.hypot(...q.map((n,i)=>n-(a[i]+v[i]*t)))};return dist(start)<1.1&&dist(end)<1.1})());
-   if(!onLadder&&!onBridge)return {cost:distance,hazards:[],blocked:true,blocker:{name:'A rope ladder is required for this climb'}};
-  }
   let stairHeight=start[2];
   const walkableStairs=new Set();
   let lastStairSpan=null;
@@ -9320,10 +9315,8 @@ function routeWithDetours(points){
   const start=points[i-1],direct=carrySegment(start,end);
   if(!direct.blocked)return [end];
   if(direct.blocker.type==='standee')return [...standeeDetour(start,end,direct.blocker),end];
-  const climbsByRopeBridge=direct.blocker.name==='A rope ladder is required for this climb';
-  if(direct.blocker.type==='ropeBridge'||climbsByRopeBridge){
-   const bridges=pieces.filter(piece=>piece.type==='ropeBridge');
-   const waypoints=bestRopeBridgeRoute(start,end,direct.blocker.type==='ropeBridge'?[direct.blocker]:bridges);
+  if(direct.blocker.type==='ropeBridge'){
+   const waypoints=bestRopeBridgeRoute(start,end,[direct.blocker]);
    if(waypoints)return [...waypoints,end];
   }
   if(!movementTerrainBlock(direct.blocker))return [end];
@@ -9809,7 +9802,8 @@ function candidate(x,y,p,dx=0,dy=0,snap=null,alt=false){
   }
   const xNext=Math.floor(a)-dx+offset,yNext=Math.floor(b)-dy+offset;return p.terrainShape?.componentKind==='ropeLadder'?translateTerrainPiece(p,xNext-p.x,yNext-p.y,z-p.z):{...p,x:xNext,y:yNext,z};
  }
- if(carry?.gmMovementOverride&&carry.piece===p){
+ if(roomProfile?.gm&&p.type==='standee'&&carry?.piece===p&&!carry.light&&!carry.arcaneEye&&
+  (carry.gmMovementOverride||!p.flying&&el(playing?'playLayer':'layer').value!=='ground')){
   const surface=furniturePlacementSurface(x,y,excluded);
   if(isFurniture(surface?.p)){
    const z=surface.z;
