@@ -35,7 +35,10 @@ for(const f of waves.factions)for(const m of f.minions){assert.notEqual(waves.de
 
 const {story}=waves;
 assert.equal(story.starRank,2);
-assert.equal(story.sandboxOnly,true);
+assert.equal(story.previewOnly,true);
+require('./adventure-path.js');
+const chapter=globalThis.RQV2AdventurePath.paths[story.pathId];
+assert.equal(chapter.finaleId,story.afterNodeId);
 assert.deepEqual(story.nodes.map(node=>node.title),[
  'Whispers in the Wood','The Abandoned Watchpost','Servants of the Blight',
  'The Hollow Eye','The Spore Cathedral','The Withering Heart'
@@ -46,11 +49,12 @@ const returningRosters=[[],['thornclaw-skirmishers','thornclaw-breaker'],['smoke
 const playable=[];
 for(const node of story.nodes){
  assert.ok(fs.existsSync(path.join(backgrounds,node.background+'.png')),node.background);
+ assert.equal(waves.find(node.encounterId),null);
  if(node.pending){
-  assert.equal(waves.find(node.encounterId),null);
+  assert.equal(waves.findStory(node.encounterId),null);
   continue;
  }
- assert.equal(waves.find(node.encounterId),node);
+ assert.equal(waves.findStory(node.encounterId),node);
  const lineup=node.waves.map((_,index)=>waves.waveFoes(node,index));
  assert.deepEqual(lineup.map(wave=>wave.length),[3,2]);
  const returning=lineup.flat().filter(foe=>foe.returningPower);

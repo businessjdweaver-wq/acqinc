@@ -2,7 +2,7 @@
 
 The Ashen Captain’s fires awakened an ancient fungal corruption. Its roots connect the blighted grove to a heart deep beneath the forest.
 
-Choose **The Withering Heart · 2★ Story Preview** in the encounter menu of the Two-Star Combat Sandbox. Playable battles can be selected in any order. The preview is independent of live adventure admission, progression and rewards.
+Open **Adventure Path → Chapter II: Ashes of the Raid**. The Withering Heart continues from **The Ashen Captain**. Once the Captain is cleared, all three playable fights can be selected in any order while the puzzles and capstone are pending. Each fight uses a preset two-star party, and closing it returns to the map. The preview does not spend tickets or record clears or rewards.
 
 | Node | Stage 1 status |
 | --- | --- |

@@ -746,7 +746,9 @@
  const story={
   title:'The Withering Heart',
   starRank:2,
-  sandboxOnly:true,
+  previewOnly:true,
+  pathId:'ashes_01',
+  afterNodeId:'captain',
   intro:'The Ashen Captain’s fires awakened an ancient fungal corruption. Its roots connect the blighted grove to a heart deep beneath the forest.',
   nodes:[
    {id:'whispers-in-the-wood',title:'Whispers in the Wood',background:'a_wide_panoramic_pixel_art_fantasy_forest_clearin',
@@ -766,7 +768,8 @@
    {id:'withering-heart',title:'The Withering Heart',background:'a_wide_detailed_pixel_art_fantasy_environment_a',pending:'Germination, Growth, Bloom and Dormancy capstone'}
   ].map(node=>({...node,encounterId:'wave-'+node.id,loss:'The party retreats from the spreading blight.'}))
  };
- const byId=new Map([...factions,...story.nodes.filter(node=>node.waves)].map(node=>[node.id,node]));
+ const byId=new Map(factions.map(node=>[node.id,node]));
+ function findStory(node){return story.nodes.find(entry=>entry.waves&&entry.encounterId===node)||null;}
  function find(node){return typeof node==='string'&&node.startsWith('wave-')?byId.get(node.slice(5))||null:null;}
  function waveFoes(faction,index){
   if(!faction||!Number.isInteger(index)||index<0||index>=faction.waves.length)throw Error('Unknown minion wave');
@@ -811,5 +814,5 @@
  default:return 'Unknown countdown effect.';
  }
  }
- return Object.freeze({path,factions,story,find,waveFoes,cells,passiveEnergy,matchScore,describe});
+ return Object.freeze({path,factions,story,find,findStory,waveFoes,cells,passiveEnergy,matchScore,describe});
 });

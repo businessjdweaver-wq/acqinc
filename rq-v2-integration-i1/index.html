@@ -819,7 +819,7 @@ window.addEventListener('pageshow',()=>setTimeout(recoverBlankCombatFrame,80));
 window.addEventListener('popstate',()=>{reportCombatLaunch('parent history popstate','dialog='+Boolean($('battleDialog')?.open));setTimeout(recoverBlankCombatFrame,80)});
 window.addEventListener('focus',()=>{reportCombatLaunch('parent focus','dialog='+Boolean($('battleDialog')?.open));setTimeout(recoverBlankCombatFrame,80)});
 $('embeddedCombatTools').addEventListener('click',e=>{const key=e.target.closest('[data-combat-tool]')?.dataset.combatTool;if(!key)return;try{$('combatFrame').contentWindow.postMessage({type:'rq-combat-toolbar',key},location.origin)}catch(err){}});
-$('combatFrame').onload=()=>{try{const d0=$('combatFrame').contentDocument;reportCombatLaunch('iframe loaded',(d0?.location?.href||'no document').slice(0,100)+'; dialog='+Boolean($('battleDialog')?.open));}catch(e){reportCombatLaunch('iframe inaccessible',e.message)}recoverBlankCombatFrame();try{const d=$('combatFrame').contentDocument;const result=d.getElementById('results');if(!result)return;const check=async()=>{if(observedResult||!currentTicket||new URL(d.location.href).searchParams.has('adventureAdmission')||result.classList.contains('hidden'))return;observedResult=true;if(currentTicket.source==='gold'){try{const {error}=await client().schema('rq_v2').rpc('complete_gold_encounter',{p_encounter_id:currentTicket.id});if(error)throw error;localStorage.removeItem(ACTIVE_ENCOUNTER_KEY);$('resumeBattle').hidden=true;}catch(e){$('integrationStatus').textContent='Completion error: '+e.message;observedResult=false;return}}else if(currentTicket.source==='server'){try{const {error}=await client().schema('rq_v2').rpc('spend_encounter_ticket',{p_ticket_key:'battle:'+currentTicket.id});if(error)throw error;serverTicketCount=Math.max(0,serverTicketCount-1);saveTickets();}catch(e){$('integrationStatus').textContent='Server ticket could not be redeemed: '+e.message;observedResult=false;return}}else{const ticket=tickets.find(x=>x.id===currentTicket.localId&&x.state==='available');if(!ticket){$('integrationStatus').textContent='Local ticket no longer available; cannot redeem.';observedResult=false;return;}ticket.state='redeemed';ticket.redeemedAt=new Date().toISOString();saveTickets()}const won=(d.getElementById('resultTitle')?.textContent||'').includes('· Complete');rewardAfterCombat(won);const resultTitle=d.getElementById('resultTitle')?.textContent||'';const resultText=d.getElementById('resultText')?.textContent||'';battleSupportReward(resultText);const combatSummary=document.createElement('details');combatSummary.className='panel battle-reward-collapsible';const summary=document.createElement('summary');summary.textContent=resultTitle;combatSummary.append(summary);combatSummary.append(el('p','',resultText));$('battleRewardBody').prepend(combatSummary);$('combatFrame').hidden=true;$('battleReward').hidden=false;};window.rqCheckBattleResult=check;new MutationObserver(check).observe(result,{attributes:true,attributeFilter:['class']});check()}catch(e){$('integrationStatus').textContent='Combat bridge error: '+e.message}};
+$('combatFrame').onload=()=>{try{const d0=$('combatFrame').contentDocument;reportCombatLaunch('iframe loaded',(d0?.location?.href||'no document').slice(0,100)+'; dialog='+Boolean($('battleDialog')?.open));}catch(e){reportCombatLaunch('iframe inaccessible',e.message)}recoverBlankCombatFrame();try{const d=$('combatFrame').contentDocument;const result=d.getElementById('results');if(!result)return;const check=async()=>{if(observedResult||!currentTicket||['adventureAdmission','adventurePreview'].some(key=>new URL(d.location.href).searchParams.has(key))||result.classList.contains('hidden'))return;observedResult=true;if(currentTicket.source==='gold'){try{const {error}=await client().schema('rq_v2').rpc('complete_gold_encounter',{p_encounter_id:currentTicket.id});if(error)throw error;localStorage.removeItem(ACTIVE_ENCOUNTER_KEY);$('resumeBattle').hidden=true;}catch(e){$('integrationStatus').textContent='Completion error: '+e.message;observedResult=false;return}}else if(currentTicket.source==='server'){try{const {error}=await client().schema('rq_v2').rpc('spend_encounter_ticket',{p_ticket_key:'battle:'+currentTicket.id});if(error)throw error;serverTicketCount=Math.max(0,serverTicketCount-1);saveTickets();}catch(e){$('integrationStatus').textContent='Server ticket could not be redeemed: '+e.message;observedResult=false;return}}else{const ticket=tickets.find(x=>x.id===currentTicket.localId&&x.state==='available');if(!ticket){$('integrationStatus').textContent='Local ticket no longer available; cannot redeem.';observedResult=false;return;}ticket.state='redeemed';ticket.redeemedAt=new Date().toISOString();saveTickets()}const won=(d.getElementById('resultTitle')?.textContent||'').includes('· Complete');rewardAfterCombat(won);const resultTitle=d.getElementById('resultTitle')?.textContent||'';const resultText=d.getElementById('resultText')?.textContent||'';battleSupportReward(resultText);const combatSummary=document.createElement('details');combatSummary.className='panel battle-reward-collapsible';const summary=document.createElement('summary');summary.textContent=resultTitle;combatSummary.append(summary);combatSummary.append(el('p','',resultText));$('battleRewardBody').prepend(combatSummary);$('combatFrame').hidden=true;$('battleReward').hidden=false;};window.rqCheckBattleResult=check;new MutationObserver(check).observe(result,{attributes:true,attributeFilter:['class']});check()}catch(e){$('integrationStatus').textContent='Combat bridge error: '+e.message}};
 $('closeBattle').onclick=()=>{$('embeddedCombatTools').style.display='none';if(!observedResult&&currentTicket){$('integrationStatus').textContent=currentTicket.source==='gold'?'Battle interrupted; resume the paid encounter without another charge.':'Battle interrupted; ticket has not been redeemed.'}replaceEmbeddedView($('combatFrame'),'about:blank');$('battleDialog').close();currentTicket=null;};
 $('finishBattle').onclick=()=>{replaceEmbeddedView($('combatFrame'),'about:blank');$('battleDialog').close();currentTicket=null;};
 // E3.1 checkpoint bridge: only messages from the embedded same-origin combat frame.
@@ -1332,7 +1332,7 @@ const launchReview=()=>{if(location.hash.startsWith('#daily-review')&&!document.
 if(location.hash.startsWith('#daily-review'))setTimeout(launchReview,900);
 window.addEventListener('hashchange',launchReview);
 })();
-</script><script>RQRelease.loadScripts("adventure-path.js");</script><script>
+</script><script>RQRelease.loadScripts("adventure-path.js","minion-waves.js");</script><script>
 (function(){
  const reportCombatLaunch=window.reportCombatLaunch||(()=>{});
  const navigateCombatWithoutHistory=window.navigateCombatWithoutHistory;
@@ -1340,12 +1340,16 @@ window.addEventListener('hashchange',launchReview);
  const battle=document.getElementById('battleDialog'),frame=document.getElementById('combatFrame');
  open.addEventListener('click',()=>reportCombatLaunch('adventure map button tapped'),true);
  modal.addEventListener('click',event=>{const button=event.target.closest('button');if(button)reportCombatLaunch('adventure map button click',button.textContent.trim().slice(0,70));},true);
- modal.addEventListener('close',()=>reportCombatLaunch('adventure map closed'));
+ let mapObserver;
+ modal.addEventListener('close',()=>{
+  reportCombatLaunch('adventure map closed');
+  if(!activeStoryPreview)mapObserver?.disconnect();
+ });
  window.addEventListener('error',event=>reportCombatLaunch('SCRIPT ERROR',event.message));
  if(!open||!modal||!window.RQV2AdventurePath){reportCombatLaunch('adventure initializer unavailable','open='+!!open+' modal='+!!modal+' path='+!!window.RQV2AdventurePath);return;}
  reportCombatLaunch('adventure initializer ready');
  const api=window.supabase.createClient('https://burtvenqfzextswpjziw.supabase.co','sb_publishable_eKBLY77ZQR4GKCKAuuMu_g_NCYupdt1',{db:{schema:'rq_v2'},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
- let activeAdmission=null,launching=false,selectedAdventurePath='village_01',activeAdventureNode=null,activeAdventureUser=null,activeAdventureResult=null,adventureClearKeys=[],adventurePuzzleResults={};
+ let activeStoryPreview=false,activeAdmission=null,launching=false,selectedAdventurePath='village_01',activeAdventureNode=null,activeAdventureUser=null,activeAdventureResult=null,adventureClearKeys=[],adventurePuzzleResults={};
  const puzzleResultStorageKey=userId=>'rq_v2_adventure_puzzle_results_'+userId;
  function readPuzzleResults(userId){try{const value=JSON.parse(localStorage.getItem(puzzleResultStorageKey(userId))||'{}');return value&&typeof value==='object'?value:{}}catch(_){return {}}}
  function savePuzzleResult(userId,nodeId,payload){const normalized=RQV2AdventurePath.puzzleResult(nodeId,payload);if(!normalized)return;const results=readPuzzleResults(userId);results[nodeId]=normalized;try{localStorage.setItem(puzzleResultStorageKey(userId),JSON.stringify(results));}catch(error){console.warn('Could not persist adventure puzzle result locally:',error.message)}}
@@ -1461,10 +1465,21 @@ window.addEventListener('hashchange',launchReview);
   activeAdventureResult=event.data.encounterResult||null;
   void settleAdventureVictory(activeAdmission);
  });
- battle.addEventListener('close',()=>{reportCombatLaunch('battle CLOSE event','admission='+Boolean(activeAdmission)+'; returnValue='+battle.returnValue);if(activeAdmission){void cancelAdmission();}reportCombatLaunch('iframe BLANK requested by battle close');delete frame.dataset.launchToken;frame.removeAttribute('srcdoc');replaceEmbeddedView(frame,'about:blank');adventureSettlement=null;settleNotice.remove();});
+ function launchStoryPreview(node){
+  activeStoryPreview=true;
+  modal.close();
+  document.getElementById('battleReward').hidden=true;
+  frame.hidden=false;
+  frame.style.display='block';
+  window.rqCheckBattleResult=null;
+  navigateCombatWithoutHistory(frame,RQRelease.url('combat49.html?adventurePreview='+encodeURIComponent(node.encounterId)));
+  battle.showModal();
+ }
+ battle.addEventListener('close',()=>{reportCombatLaunch('battle CLOSE event','admission='+Boolean(activeAdmission)+'; returnValue='+battle.returnValue);if(activeAdmission){void cancelAdmission();}reportCombatLaunch('iframe BLANK requested by battle close');delete frame.dataset.launchToken;frame.removeAttribute('srcdoc');replaceEmbeddedView(frame,'about:blank');adventureSettlement=null;settleNotice.remove();if(activeStoryPreview){activeStoryPreview=false;modal.showModal();}});
  document.getElementById('closeBattle')?.addEventListener('click',()=>{reportCombatLaunch('Exit battle tapped');if(activeAdmission&&!adventureSettlement)void cancelAdmission();});
  document.getElementById('finishBattle')?.addEventListener('click',()=>{if(activeAdmission&&!adventureSettlement)void cancelAdmission();});
  async function showAdventurePath(pathId){
+  mapObserver?.disconnect();
   selectedAdventurePath=pathId;host.replaceChildren();status.textContent='Loading cloud progression…';
   try{
    const {data:auth,error:authError}=await api.auth.getUser();
@@ -1481,15 +1496,21 @@ window.addEventListener('hashchange',launchReview);
    // Responsive two-lane map: explicit connections, accessible node buttons,
    // and locked prerequisites.
    host.style.cssText='display:block;width:100%;min-width:0;margin-top:18px;box-sizing:border-box;isolation:isolate';
-   const nodes=RQV2AdventurePath.paths[pathId].nodes;
+   const story=RQMinionWaves.story;
+   const previewNodes=pathId===story.pathId?story.nodes:[];
+   const previewUnlocked=states[story.afterNodeId]==='completed';
+   const previewById=Object.fromEntries(previewNodes.map(node=>[node.id,node]));
+   const nodes=[...RQV2AdventurePath.paths[pathId].nodes,...previewNodes.map(node=>({...node,name:node.title}))];
    const byId=Object.fromEntries(nodes.map(n=>[n.id,n]));
    const rows=pathId==='ashes_01'?[['lumbermill',null],['sluice','scavengers'],['grove','tower'],['captain',null]]:[['village',null],['harvest','merchant'],['granary','lore'],['crisis',null]];
+   rows.push(...previewNodes.map(node=>[node.id,null]));
    const mapGrid=document.createElement('div');
-   mapGrid.style.cssText='position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(4,minmax(105px,auto));column-gap:10px;row-gap:38px;padding:8px 0 22px;min-width:0;width:100%;box-sizing:border-box';
+   mapGrid.style.cssText='position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(105px,auto);column-gap:10px;row-gap:38px;padding:8px 0 22px;min-width:0;width:100%;box-sizing:border-box';
    const connectors=document.createElementNS('http://www.w3.org/2000/svg','svg');
    connectors.setAttribute('viewBox','0 0 100 100');connectors.setAttribute('preserveAspectRatio','none');connectors.setAttribute('aria-hidden','true');
    connectors.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;overflow:visible';
    const links=pathId==='ashes_01'?[['lumbermill','sluice'],['lumbermill','scavengers'],['sluice','grove'],['scavengers','tower'],['grove','captain'],['tower','captain']]:[['village','harvest'],['village','merchant'],['harvest','granary'],['merchant','lore'],['granary','crisis'],['lore','crisis']];
+   previewNodes.forEach((node,index)=>links.push([index?previewNodes[index-1].id:story.afterNodeId,node.id]));
    // Draw lines after layout, using actual card coordinates so mobile text wrapping
    // never causes a connector to miss its node.
    const cardById={};
@@ -1517,18 +1538,42 @@ window.addEventListener('hashchange',launchReview);
    for(let row=0;row<rows.length;row++){
     for(let col=0;col<2;col++){
      const id=rows[row][col];if(!id)continue;
-     const node=byId[id],state=states[id];
+     const node=byId[id],preview=previewById[id];
+     const state=preview?(previewUnlocked?'available':'locked'):states[id];
      const card=document.createElement('article');cardById[id]=card;
      card.style.cssText='position:relative;z-index:1;min-width:0;box-sizing:border-box;padding:12px 10px;border:2px solid '+(state==='completed'?'#61c6a4':state==='available'?'#d7b36c':'#68788b')+';border-radius:12px;background:'+(state==='completed'?'#173b34':state==='available'?'#303441':'#222a35')+';overflow-wrap:normal;word-break:normal';
      card.style.gridColumn=col===0&&!rows[row][1]?'1 / 3':String(col+1);
      if(col===0&&!rows[row][1]){card.style.width='min(100%,260px)';card.style.justifySelf='center';}
      card.style.gridRow=String(row+1);
      const title=document.createElement('strong');title.style.cssText='display:block;font-size:clamp(14px,3.4vw,18px);line-height:1.3';
-     title.textContent=(state==='completed'?'✓ ':state==='locked'?'🔒 ':'◇ ')+({harvest:'Harvest',merchant:'Merchant',granary:'Granary',lore:'Archives',crisis:'Village Crisis',village:'Village Square'}[id]||node.name);title.setAttribute('aria-label',node.name);
+     title.textContent=(preview?.pending?'':state==='completed'?'✓ ':state==='locked'?'🔒 ':'◇ ')+({harvest:'Harvest',merchant:'Merchant',granary:'Granary',lore:'Archives',crisis:'Village Crisis',village:'Village Square'}[id]||node.name);title.setAttribute('aria-label',node.name);
      const detail=document.createElement('p');detail.style.cssText='margin:8px 0 0;font-size:13px;line-height:1.4;color:#c4ced9';
      detail.textContent=pathId==='ashes_01'&&!['lumbermill','sluice','scavengers','grove','tower','captain'].includes(id)?'In design · not yet playable':state==='locked'?(hints[id]||'Complete prerequisite encounters to unlock'):node.type==='finale'?'Finale · The Ashen Captain':node.type+' · '+state;
      card.append(title,detail);
-     if(node.encounterId&&state!=='locked'&&(pathId!=='ashes_01'||['lumbermill','sluice','scavengers','grove','tower','captain'].includes(id))){
+     if(preview){
+      const chapterStart=preview===previewNodes[0];
+      if(chapterStart){
+       const heading=document.createElement('h3');
+       heading.textContent=story.title+' · Preview';
+       heading.style.margin='0 0 8px';
+       card.prepend(heading);
+      }
+      detail.textContent=preview.pending?'Pending · '+preview.pending:!previewUnlocked?'Defeat The Ashen Captain to unlock the preview.':'Two-star battle · Preview';
+      if(chapterStart){
+       const context=document.createElement('p');
+       context.textContent=story.intro;
+       card.insertBefore(context,detail);
+      }
+      if(previewUnlocked&&!preview.pending){
+       const button=document.createElement('button');
+       button.type='button';
+       button.textContent='Play preview →';
+       button.setAttribute('aria-label','Play preview: '+node.name);
+       button.style.cssText='margin-top:12px;width:100%;min-height:42px';
+       button.onclick=()=>launchStoryPreview(preview);
+       card.append(button);
+      }
+     }else if(node.encounterId&&state!=='locked'&&(pathId!=='ashes_01'||['lumbermill','sluice','scavengers','grove','tower','captain'].includes(id))){
       const button=document.createElement('button');button.type='button';
       button.textContent=state==='completed'?'Replay':'Play →';button.setAttribute('aria-label',(state==='completed'?'Replay ':'Choose party for ')+node.name);
       button.style.cssText='margin-top:12px;padding:10px 6px;min-height:42px;font-size:14px;width:100%;white-space:nowrap';
@@ -1543,8 +1588,8 @@ window.addEventListener('hashchange',launchReview);
    if(cleared){const chapterNav=document.createElement('button');chapterNav.type='button';chapterNav.textContent=pathId==='ashes_01'?'← Chapter I: Trouble in the Village':'Chapter II ★★: Ashes of the Raid →';chapterNav.style.cssText='padding:10px 14px;margin:8px 0';chapterNav.onclick=()=>void showAdventurePath(pathId==='ashes_01'?'village_01':'ashes_01');host.append(chapterNav)}
    host.append(mapGrid,legend);
    requestAnimationFrame(paintLinks);
-   if(typeof ResizeObserver!=='undefined'){const observer=new ResizeObserver(paintLinks);observer.observe(mapGrid);modal.addEventListener('close',()=>observer.disconnect(),{once:true});}
-   status.textContent=pathId==='ashes_01'?'Chapter II · ★★ Ashes of the Raid · Lumbermill, Broken Sluice, Scavengers in the Smoke, and Ashen Grove are playable. Other nodes remain in design.':'Chapter I · ★ Background-rank party required · Finish either branch to reach Village Crisis.';
+   if(typeof ResizeObserver!=='undefined'){mapObserver=new ResizeObserver(paintLinks);mapObserver.observe(mapGrid);}
+   status.textContent=pathId==='ashes_01'?'Chapter II · ★★ Ashes of the Raid · Defeat The Ashen Captain to unlock The Withering Heart preview. Preview battles use a preset party and award no rewards.':'Chapter I · ★ Background-rank party required · Finish either branch to reach Village Crisis.';
 
   }catch(err){status.textContent='Progression unavailable: '+err.message;}
  }
