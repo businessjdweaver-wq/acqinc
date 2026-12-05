@@ -736,13 +736,47 @@
     ]
   }
 ];
- const byId=new Map(factions.map(f=>[f.id,f]));
+ const grove=factions[0];
+ const [rootling,sporeling,thorncrawler,briarMoth,rotcap]=grove.minions;
+ const returning=(id,name,hp,creatureSize,sprite)=>({id,name,hp,creatureSize,sprite:'assets/sprites/clean/'+sprite+'.png',returningPower:id});
+ const skirmishers=returning('thornclaw-skirmishers','Thornclaw Skirmishers',110,'small','village_crisis_thornclaw_skirmishers');
+ const breaker=returning('thornclaw-breaker','Thornclaw Breaker',170,'medium','village_crisis_thornclaw_breaker');
+ const stalker=returning('smoke-stalker','Smoke Stalker',115,'small','scavengers_in_the_smoke_smoke_stalker');
+ const hauler=returning('scrap-hauler','Scrap Hauler',160,'small','scavengers_in_the_smoke_scrap_hauler');
+ const story={
+  title:'The Withering Heart',
+  starRank:2,
+  previewOnly:true,
+  pathId:'withering_heart_01',
+  chapter:3,
+  requiresFinale:{pathId:'ashes_01',nodeId:'captain'},
+  intro:'The Ashen Captain’s fires awakened an ancient fungal corruption. Its roots connect the blighted grove to a heart deep beneath the forest.',
+  nodes:[
+   {id:'whispers-in-the-wood',title:'Whispers in the Wood',background:'a_wide_panoramic_pixel_art_fantasy_forest_clearin',
+    intro:'Follow the first signs of corruption into the woods. Five creatures of the Rotting Grove guard the trail.',
+    win:'The minions fall, revealing roots that lead toward an abandoned watchpost.',
+    minions:grove.minions,waves:grove.waves},
+   {id:'abandoned-watchpost',title:'The Abandoned Watchpost',background:'a_wide_detailed_pixel_art_fantasy_forest_battlegr',pending:'Rootbound Recovery puzzle'},
+   {id:'servants-of-the-blight',title:'Servants of the Blight',background:'a_richly_detailed_pixel_art_fantasy_forest_battleg',
+    intro:'Thornclaw soldiers guard the fungal network. Watch for burning countdowns and fortified attack tiles.',
+    win:'The Thornclaw line breaks, exposing a trail deeper into the fungal network.',
+    minions:[rootling,skirmishers,thorncrawler,briarMoth,breaker],waves:[[0,1,2],[3,4]]},
+   {id:'hollow-eye',title:'The Hollow Eye',background:'a_richly_detailed_fantasy_pixel_art_style_battlefi',pending:'Sever the Network puzzle'},
+   {id:'spore-cathedral',title:'The Spore Cathedral',background:'a_wide_detailed_pixel_art_fantasy_landscape_a_mo',
+    intro:'Scavengers shelter under the fungal canopy. Smoke obscures the board, and the second wave brings denser Rotcap spores.',
+    win:'The canopy clears, revealing the passage to the Withering Heart.',
+    minions:[rootling,stalker,sporeling,hauler,{...rotcap,power:{...rotcap.power,count:6,cost:3}}],waves:[[0,1,2],[3,4]],smoke:true},
+   {id:'withering-heart',title:'The Withering Heart',background:'a_wide_detailed_pixel_art_fantasy_environment_a',pending:'Germination, Growth, Bloom and Dormancy capstone'}
+  ].map(node=>({...node,encounterId:'wave-'+node.id,loss:'The party retreats from the spreading blight.'}))
+ };
+ const byId=new Map(factions.map(node=>[node.id,node]));
+ function findStory(node){return story.nodes.find(entry=>entry.waves&&entry.encounterId===node)||null;}
  function find(node){return typeof node==='string'&&node.startsWith('wave-')?byId.get(node.slice(5))||null:null;}
  function waveFoes(faction,index){
   if(!faction||!Number.isInteger(index)||index<0||index>=faction.waves.length)throw Error('Unknown minion wave');
   return faction.waves[index].map(i=>{
    const m=faction.minions[i];
-   return {name:m.name,icon:'⚔️',max:m.hp,hp:m.hp,sandboxSprite:m.sprite,creatureSize:m.creatureSize,minionPower:m.power};
+   return {name:m.name,icon:'⚔️',max:m.hp,hp:m.hp,sandboxSprite:m.sprite,creatureSize:m.creatureSize,...(m.power?{minionPower:m.power}:{returningPower:m.returningPower})};
   });
  }
  function cells(origin,shape){
@@ -781,5 +815,5 @@
  default:return 'Unknown countdown effect.';
  }
  }
- return Object.freeze({path,factions,find,waveFoes,cells,passiveEnergy,matchScore,describe});
+ return Object.freeze({path,factions,story,find,findStory,waveFoes,cells,passiveEnergy,matchScore,describe});
 });
