@@ -739,6 +739,7 @@
  const grove=factions[0];
  const storyMinions=grove.minions.map(minion=>({
   ...minion,
+  hp:Math.round(minion.hp*0.8),
   power:minion.power.effect==='damage-all'
    ? {...minion.power,amount:24}
    : {...minion.power,impactDamage:32}
