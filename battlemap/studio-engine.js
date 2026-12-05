@@ -1567,10 +1567,10 @@ function paintDeadStandee(f){
 function paintFlatStandee(f){
  const {p,dead}=f,[x,y,r]=f.flat;
  const obscured=standeeObscured(p);
- const settings=!obscured&&!dead&&!p.incognito&&!p.conditions?.includes('invisible')?sceneMiniatureSettings(p):null;
+ const settings=!obscured&&!dead&&!p.incognito?sceneMiniatureSettings(p):null;
  const look=activeStandeeLook(p);
- const legacyBase=!obscured&&!dead&&!p.incognito&&!p.conditions?.includes('invisible')&&(settings||look?.base)?miniatureBaseSettings(settings||{base:look.base}):null;
- const base=!obscured&&!dead&&!p.incognito&&!p.conditions?.includes('invisible')?standeeBaseWithSharedOverride(p,legacyBase):null;
+ const legacyBase=!obscured&&!dead&&!p.incognito&&(settings||look?.base)?miniatureBaseSettings(settings||{base:look.base}):null;
+ const base=!obscured&&!dead&&!p.incognito?standeeBaseWithSharedOverride(p,legacyBase):null;
  if(base&&base.shape!=='off'){
   const radius=Math.max(r,standeeGridPixelSize()*p.size*.425*base.size);
   ctx.save();
@@ -1587,6 +1587,18 @@ function paintFlatStandee(f){
   ctx.restore();
  }
  const artRadius=base&&base.shape!=='off'?Math.max(r,standeeGridPixelSize()*p.size*.425*base.size)*(.94-(base.ringCount?base.ringWidth:0)):r;
+ if(p.conditions?.includes('invisible')){
+  const customBase=base&&base.shape!=='off';
+  const outlineRadius=customBase?Math.max(r,standeeGridPixelSize()*p.size*.425*base.size):r+4;
+  if(!customBase){
+   // Default top-down tokens have no separate base surface. Provide a small
+   // dark backing ring so the second dashed perimeter remains distinguishable.
+   ctx.save();ctx.beginPath();ctx.arc(x,y,outlineRadius,0,Math.PI*2);
+   ctx.fillStyle='#19211a';ctx.fill();ctx.restore();
+  }
+  f.invisibleBase={x,y,rx:outlineRadius,ry:outlineRadius,shape:base?.shape==='square'?'square':'round'};
+  f.invisibleArtRadius=artRadius;
+ }
  ctx.save();
  ctx.beginPath();ctx.arc(x,y,artRadius,0,Math.PI*2);
  ctx.fillStyle=obscured?'#080808':dead?'#985d57':p.color;ctx.fill();
@@ -1621,6 +1633,7 @@ function paintStandee(f){
  const customBase=!obscured?standeeBaseWithSharedOverride(p,legacyBase):null;
  const custom=customBase&&customBase.shape!=='off';
  const rx=custom?standeeGridPixelSize()*p.size*.5*customBase.size:f.baseWidth*.55,ry=rx*.4;
+ if(p.conditions?.includes('invisible'))f.invisibleBase={x,y,rx,ry,shape:custom&&customBase.shape==='square'?'square':'round'};
  const basePath=(factor=1)=>{
   ctx.beginPath();
   if(custom&&customBase.shape==='square'){
@@ -1655,13 +1668,17 @@ function paintStandee(f){
   f.artTop=y-ah;
   const sharedRear=f.frontness<0&&!useBackFill&&art===frontArt&&(look?.sameImage||!back||back===front);
   const surface=useBackFill?standeeBackSurface(art,look):sharedRear?standeeSharedRearSurface(art):art;
+  if(p.conditions?.includes('invisible'))f.invisibleArt={
+   image:art,x,y,w:aw,h:ah,mirrored:f.frontness<0&&(useBackFill||art===frontArt)
+  };
   ctx.save();
   standeeArtLighting(f);
   if(f.frontness<0&&(useBackFill||art===frontArt)){ctx.translate(2*x,0);ctx.scale(-1,1)}
   ctx.drawImage(obscured||targeted?tintedStandeeArt(surface,obscured):bloodTintedArt(surface,standeeBloodLevel(p)),x-aw/2,y-ah,aw,ah);
   ctx.restore();
  }else{
-  if(obscured){ctx.fillStyle='#080808';ctx.fillRect(a[0],a[1],w,y-a[1]);return}
+  if(p.conditions?.includes('invisible'))f.invisibleArt={rect:[a[0],a[1],w,y-a[1]]};
+   if(obscured){ctx.fillStyle='#080808';ctx.fillRect(a[0],a[1],w,y-a[1]);return}
   ctx.fillStyle=targeted?'#783c36':'#242d26';ctx.beginPath();ctx.rect(a[0],a[1],w,y-a[1]);ctx.fill();ctx.strokeStyle=p.color;ctx.stroke();
   ctx.fillStyle=p.color;ctx.font=Math.round(w*.6)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(p.icon,x,(y+a[1])/2);
  }
@@ -7769,13 +7786,22 @@ function standeeArtLighting(f){
  if(light&&(light.brightness!==1||light.saturation!==1))ctx.filter='brightness('+light.brightness+') saturate('+light.saturation+')';
 }
 function paintBattlefieldStandee(f,showLighting,lightBlockers){
- if(!standeeObscured(f.p)&&(f.p.incognito||f.p.conditions?.includes('invisible')))ctx.globalAlpha*=.48;
-  if(f.shadow){paintStandeeShadow(f);return}
-  if(f.standee){
-   f.illumination=standeeDisplayIllumination(f.p,basePoint(f.p),lightBlockers,textureTestEffect!=='standeeFilters'&&showLighting);
-   if(dimensionDoorHidden.has(f.p.roomId)&&!isMovingStandeePreview(f.p)){ctx.filter='none';return}
-   paintDamageFlash(f.p);
-   if(f.flat)paintFlatStandee(f);else if(f.dead&&!standeeObscured(f.p))paintDeadStandee(f);else{paintStandee(f);drawFacingArrow(f)}ctx.filter='none';return}
+ const previousAlpha=ctx.globalAlpha;
+ const invisible=!standeeObscured(f.p)&&f.p.conditions?.includes('invisible');
+ if(!standeeObscured(f.p)&&(f.p.incognito||invisible))ctx.globalAlpha*=.48;
+ if(f.shadow){paintStandeeShadow(f);return}
+ if(f.standee){
+  f.invisibleBase=null;f.invisibleArt=null;f.invisibleArtRadius=null;
+  f.illumination=standeeDisplayIllumination(f.p,basePoint(f.p),lightBlockers,textureTestEffect!=='standeeFilters'&&showLighting);
+  if(dimensionDoorHidden.has(f.p.roomId)&&!isMovingStandeePreview(f.p)){ctx.filter='none';return}
+  paintDamageFlash(f.p);
+  if(f.flat)paintFlatStandee(f);
+  else if(f.dead&&!standeeObscured(f.p))paintDeadStandee(f);
+  else{paintStandee(f);drawFacingArrow(f)}
+  ctx.filter='none';
+  if(invisible){ctx.globalAlpha=previousAlpha;paintInvisibleStandeeOutline(f)}
+  return;
+ }
 }
 let movingStandeeLayer=null,playerStandeePreview=null,playerStandeeFrame=null;
 function projectedBounds(points){

@@ -14,6 +14,7 @@
     "./studio-miniature-paint.js",
     "./studio-webgl.js",
     "./studio-vision-height.js",
+    "./studio-invisible-outline.js",
     "./studio-engine.js",
     "./studio-movement-preview.js",
     "./studio-path-benchmark.js",
