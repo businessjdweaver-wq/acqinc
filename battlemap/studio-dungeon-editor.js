@@ -175,24 +175,7 @@
   dialog.showModal();
  }
 
- window.renderDungeonRuns=()=>{
-  const container=el('dungeonRuns');
-  container.replaceChildren();
-  container.hidden=true;
-  if(!roomProfile?.gm)return;
-  const runs=window.BattlemapDungeonManifest.listDungeonRuns(scenes);
-  if(!runs.length)return;
-  container.hidden=false;
-  container.append(combatText('h3','Dungeon runs'));
-  for(const run of runs){
-   const details=document.createElement('details');
-   const summary=combatText('summary',run.label+' · '+run.maps.length+' '+(run.maps.length===1?'map':'maps'));
-   details.append(summary);
-   details.append(catalogButton('Open flowchart',()=>showDungeonFlowchart(run)));
-   details.append(catalogButton('Delete dungeon',()=>openDungeonDelete(run)));
-   container.append(details);
-  }
- };
+ window.openDungeonDelete=openDungeonDelete;
 
  dialog.addEventListener('cancel',event=>{if(deleting)event.preventDefault()});
  dialog.addEventListener('close',()=>{pending=null});

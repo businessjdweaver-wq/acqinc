@@ -750,7 +750,9 @@ async function syncRoomOnce(){
   const wasFogEnabled=previousFog?.fogOfWar===true,previousFogRevision=previousFog?.fogRevision;
   const previousFogPresentation=previousFog?.fogPresentation;
   if(sceneChanged){if(typeof cancelSharedMiniatureLoads==='function')cancelSharedMiniatureLoads();gmVisionArmed=false;gmVisionStandee=null;pendingAreaSpell=null;seenRoomPings.clear();carry=null;ghost=null;drag=null;route=null;selected=null;closeStandeeHud();}
+  const scenePanelChanged=sceneChanged||(update.activeSceneId||null)!==(roomState.activeSceneId||null)||scenePanelAuthorized!==roomProfile;
   roomState={...roomState,sceneId:null,...update};
+  scenePanelAuthorized=roomProfile;
   if(typeof refreshSharedStandeeBases==='function')void refreshSharedStandeeBases(sceneChanged||!!update.scene);
   if(playerScenePaused()&&(!wasPaused||sceneChanged)){
    if(carry||drag&&!drag.pan&&!drag.orbit){
@@ -860,7 +862,7 @@ async function syncRoomOnce(){
   if(roomProfile.gm){
    el('roomActivate').hidden=!isSharedInactiveScene()||!scenes.some(scene=>scene.id===currentSceneId&&scene.published);
    el('roomPause').hidden=!ready;
-   if(el('sceneDialog').open&&sceneChanged)renderScenes();
+   if(el('sceneDialog').open&&scenePanelChanged)renderScenes();
   }
   const now=Date.now(),pings=[];
   for(const [id,expires] of seenRoomPings)if(expires<now)seenRoomPings.delete(id);
@@ -889,6 +891,7 @@ async function syncRoomOnce(){
  }catch(err){
   if(roomProfile&&['GM session expired.','Choose your profile again.'].includes(err.message)){
    sessionStorage.setItem('battlemap.signOutNotice',err.message);
+   resetScenePanel();
    roomProfile=null;sessionStorage.removeItem('battlemap.viewedScene');
   if(typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
  sessionStorage.removeItem('battlemap.roomProfile');location.reload();return;
@@ -1067,6 +1070,7 @@ campaignSpellButtons[1].onclick=()=>changeCampaignSpellSharing('unshare');
 function enterRoom(profile){
  sessionStorage.removeItem('battlemap.signOutNotice');
  if(roomProfile?.token!==profile.token&&typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
+ resetScenePanel();
  roomProfile=profile;roomRevision=-1;roomCursor=-1;
  el('playerPreloadPreference').hidden=profile.gm!==false;
  if(profile.gm)void restoreSharedSceneQueue(profile);
@@ -1119,6 +1123,7 @@ el('roomJoin').onsubmit=async e=>{
  finally{el('roomLoad').disabled=false}
 };
 async function leaveRoom(idleNotice){
+ resetScenePanel();
  if(typeof cancelSharedMiniatureLoads==='function')cancelSharedMiniatureLoads();
  if(typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
  if(roomProfile?.gm){
@@ -1145,7 +1150,7 @@ async function startRoomScene(operation,scene){
   message('Restore this scene from the archive before opening it.');
   return false;
  }
- if(!scene){el('sceneDialog').showModal();return false}
+ if(!scene){openScenesPanel();return false}
  startingRoomScene=true;
  try{
   await outboundRoom;

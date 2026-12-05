@@ -1219,7 +1219,7 @@ function catalogFolders(list,input,entries,renderRow,emptyFolders=[],renderFolde
 function editCatalogEntry(entry,save){
  const name=prompt('Name',entry.name)?.trim().slice(0,80);
  if(!name)return;
- const folder=prompt('Folder path (blank for Unfiled)',entry.folder||'');
+ const folder=prompt('Folder path (blank for Unassigned)',entry.folder||'');
  if(folder===null)return;
  return save({...entry,name,folder:folderPath(folder.slice(0,100))});
 }
@@ -1232,6 +1232,7 @@ async function changeScenes(next,{throwOnError=false}={}){
  const button=el('saveSceneButton'),status=el('sceneStatus');
  button.disabled=true;status.textContent='Saving scenes…';
  try{
+  if(roomProfile?.gm)await workspaceLoad;
   let nextScenes=typeof next==='function'?next(scenes):next;
   if(roomProfile?.gm){
    let saved;
@@ -1515,52 +1516,9 @@ async function setSceneArchived(id,archived){
   el('sceneStatus').textContent=(archived?'Archived ':'Restored ')+name+'.';
  }catch(error){el('sceneStatus').textContent=error.message}
 }
-function renderArchivedScenes(){
- const details=el('archivedScenes'),list=el('archivedSceneList');
- list.replaceChildren();
- const archived=roomProfile?.gm?scenes.filter(scene=>scene.archived):[];
- details.hidden=!archived.length;
- el('archivedSceneCount').textContent='Archived scenes ('+archived.length+')';
- for(const scene of archived){
-  const row=combatText('li',scene.folder?scene.folder+' / '+scene.name:scene.name);
-  row.append(catalogButton('Restore',()=>setSceneArchived(scene.id,false)));
-  list.append(row);
- }
-}
-function renderScenes(){
- el("openDungeonManifest").hidden=!roomProfile?.gm;
- renderDungeonRuns();
- renderArchivedScenes();
- preloadQueuedScenes();
- const queue=el('nextSessionQueue');
- queue.hidden=!roomProfile?.gm;
- queue.replaceChildren();
- if(roomProfile?.gm){
-  queue.append(combatText('strong','Next session'));
-  const list=document.createElement('ol');
-  for(const id of nextSessionQueue){
-   const scene=scenes.find(item=>item.id===id);
-   if(!scene||scene.archived)continue;
-   const row=combatText('li',scene.name+' ');
-   row.append(catalogButton('Open',()=>startRoomScene('open',scene)),catalogButton('Remove',()=>toggleQueuedScene(id)));
-   list.append(row);
-  }
-  queue.append(list.children.length?list:combatText('p','Queue scenes from the list below.'));
- }
- catalogFolders(el('sceneList'),el('sceneFolders'),scenes.filter(scene=>!scene.archived),scene=>{
+function renderSceneRow(scene){
   const row=document.createElement('div'),name=document.createElement('strong');
-  const save=catalogButton('Save',async()=>{
-   if(currentSceneId!==scene.id||savingScenes)return;
-   registerSceneStandees(tokens,scene.name);
-   const next={...scene,map:structuredClone({pieces,tokens,areas,view:savePanelView()})};
-   if(await changeScenes(scenes.map(item=>item===scene?next:item))){
-    storeValue(accountCatalogKey,[...accountCatalog.values()]);
-    el('sceneStatus').textContent='Saved '+scene.name+'.';
-   }
-  });
-  save.disabled=currentSceneId!==scene.id;
-  save.hidden=true; // All scene changes save automatically.
-  if(!save.disabled)name.title='Current scene';
+  if(currentSceneId===scene.id)name.title='Current scene';
   row.className='scene-row';name.textContent=scene.name;
   const heading=document.createElement('div'),actions=document.createElement('div');
   heading.className='scene-heading';actions.className='scene-actions';
@@ -1578,7 +1536,7 @@ function renderScenes(){
    if(!nextSessionQueue.includes(scene.id))actions.append(catalogButton('Queue for next session',()=>toggleQueuedScene(scene.id)));
    if(!active)actions.append(catalogButton(scene.published?'Unpublish':'Publish',async()=>{
     if(savingScenes)return;
-    if(await changeScenes(scenes.map(item=>item===scene?{...item,published:!scene.published}:item)))await pollRoom();
+    if(await changeScenes(current=>current.map(item=>item.id===scene.id?{...item,published:!scene.published}:item)))await pollRoom();
    }));
    if(!active&&scene.published)actions.append(catalogButton('Activate',()=>startRoomScene('activate',scene)));
    if(active)actions.append(catalogButton('Deactivate',()=>startRoomScene('deactivate',scene)));
@@ -1586,11 +1544,18 @@ function renderScenes(){
   }
   // Manual Save is obsolete; edits are autosaved regardless of publication.
   if(!active&&!scene.published)actions.append(
-   catalogButton('Rename / move',()=>editCatalogEntry(scene,next=>changeScenes(scenes.map(item=>item===scene?next:item)))),
-   catalogButton('Delete',()=>{if(confirm('Delete scene '+scene.name+'?'))changeScenes(scenes.filter(item=>item!==scene))}));
+   catalogButton('Rename / move',()=>editCatalogEntry(scene,next=>changeScenes(current=>current.map(item=>{
+    if(item.id!==scene.id)return item;
+    if(item.published||item.id===roomState.activeSceneId)throw Error('Unpublish and deactivate this scene before moving it.');
+    return {...item,name:next.name,folder:next.folder};
+   })))),
+   catalogButton('Delete',()=>{if(confirm('Delete scene '+scene.name+'?'))changeScenes(current=>current.filter(item=>{
+    if(item.id!==scene.id)return true;
+    if(item.published||item.id===roomState.activeSceneId)throw Error('Unpublish and deactivate this scene before deleting it.');
+    return false;
+   }))}));
   row.append(heading,actions);
   return row;
- },sceneFolders);
 }
 el('newSceneFolder').onclick=async()=>{
  const path=folderPath((prompt('Folder path (for example Campaign/Chapter)')||'').slice(0,100));
@@ -1645,17 +1610,7 @@ const resizeSceneButton=catalogButton('Resize battlefield',()=>{
  status.textContent='Battlefield resized. Save the scene to keep it.';
 });
 el('sceneStatus').before(resizeSceneButton);
-el('scenes').onclick=async()=>{
- if(roomProfile&&!roomProfile.gm)return;
- await workspaceLoad;
- const sceneStatus=el('sceneStatus');
- const refreshError='Could not refresh the shared catalog. Showing the last loaded scenes.';
- if(!await refreshSceneCatalog())sceneStatus.textContent=refreshError;
- else if(sceneStatus.textContent===refreshError)sceneStatus.textContent='';
- void saveRecovery();
- el('sceneSource').onchange();
- renderScenes();if(!el('sceneDialog').open)el('sceneDialog').showModal();
-};
+el('scenes').onclick=()=>openScenesPanel();
 function mergeSceneBackup(existing,backup){
  if(!Array.isArray(backup)||!backup.length)throw new Error('Choose a scene backup containing at least one scene.');
  const merged=[...existing],added=[];
@@ -1699,6 +1654,9 @@ el('sceneSource').onchange=()=>{
 };
 el('sceneForm').onsubmit=async e=>{
  e.preventDefault();
+ const profile=roomProfile;
+ if(profile?.gm)await workspaceLoad;
+ if(roomProfile!==profile)return;
  const name=el('sceneName').value.trim(),folder=folderPath(el('sceneFolder').value);
  if(!name||savingScenes)return;
  const source=el('sceneSource').value;

@@ -2,13 +2,7 @@
 
 let dungeonFlowchartWindow=null;
 
-function showDungeonFlowchart(run){
- if(!roomProfile?.gm)return;
- if(dungeonFlowchartWindow&&!dungeonFlowchartWindow.closed){dungeonFlowchartWindow.focus();return;}
- const dialog=el('dungeonFlowchartDialog'),graph=el('dungeonFlowchartGraph');
- const canvas=el('dungeonFlowchartEdges'),paths=el('dungeonFlowchartPaths'),status=el('dungeonFlowchartStatus');
- const ticket=roomProfile.token;
- const catalog=new Map(scenes.map(scene=>[scene.id,scene]));
+function layoutDungeonFlowchart(run,catalog){
  const maps=new Map(run.maps.map(scene=>[scene.id,scene]));
  const edges=new Map();
  for(const source of run.maps){
@@ -41,6 +35,58 @@ function showDungeonFlowchart(run){
    }
   }
  }
+ return {layers,edges};
+}
+
+function drawDungeonEdges(graph,canvas,cards,edges){
+  const bounds=graph.getBoundingClientRect(),scale=graph.ownerDocument.defaultView.devicePixelRatio||1;
+  const width=Math.ceil(bounds.width*scale),height=Math.ceil(bounds.height*scale);
+  if(!width||!height)return;
+  if(canvas.width!==width)canvas.width=width;
+  if(canvas.height!==height)canvas.height=height;
+  const context=canvas.getContext('2d');
+  context.setTransform(scale,0,0,scale,0,0);
+  context.clearRect(0,0,bounds.width,bounds.height);
+  context.lineWidth=2;
+  function center(card){
+   const rect=card.getBoundingClientRect();
+   return {x:rect.left-bounds.left+rect.width/2,y:rect.top-bounds.top+rect.height/2,w:rect.width/2,h:rect.height/2};
+  }
+  function arrow(x,y,angle){
+   context.beginPath();
+   context.moveTo(x,y);
+   context.lineTo(x-9*Math.cos(angle-.45),y-9*Math.sin(angle-.45));
+   context.lineTo(x-9*Math.cos(angle+.45),y-9*Math.sin(angle+.45));
+   context.closePath();
+   context.fill();
+  }
+  for(const {source,destination,route,reverse} of edges.values()){
+   if(!destination||source.id===destination.id)continue;
+   const a=center(cards.get(source.id)),b=center(cards.get(destination.id));
+   const dx=b.x-a.x,dy=b.y-a.y;
+   const start=Math.min(a.w/Math.abs(dx),a.h/Math.abs(dy));
+   const end=Math.min(b.w/Math.abs(dx),b.h/Math.abs(dy));
+   const x1=a.x+dx*start,y1=a.y+dy*start,x2=b.x-dx*end,y2=b.y-dy*end;
+   const angle=Math.atan2(dy,dx);
+   context.strokeStyle=context.fillStyle=route.locked?'#f1a67d':'#e7bb76';
+   context.setLineDash(route.locked||route.gmOnly?[5,4]:[]);
+   context.beginPath();
+   context.moveTo(x1,y1);
+   context.lineTo(x2,y2);
+   context.stroke();
+   arrow(x2,y2,angle);
+   if(reverse)arrow(x1,y1,angle+Math.PI);
+  }
+ }
+
+function showDungeonFlowchart(run){
+ if(!roomProfile?.gm)return;
+ if(dungeonFlowchartWindow&&!dungeonFlowchartWindow.closed){dungeonFlowchartWindow.focus();return;}
+ const dialog=el('dungeonFlowchartDialog'),graph=el('dungeonFlowchartGraph');
+ const canvas=el('dungeonFlowchartEdges'),paths=el('dungeonFlowchartPaths'),status=el('dungeonFlowchartStatus');
+ const ticket=roomProfile.token;
+ const catalog=new Map((run.catalog??scenes).map(scene=>[scene.id,scene]));
+ const {layers,edges}=layoutDungeonFlowchart(run,catalog);
  const cards=new Map();
  const selection=el('dungeonTravelSelection');
  selection.hidden=true;
@@ -52,7 +98,7 @@ function showDungeonFlowchart(run){
   const button=card.querySelector('[data-activate]');
   button.disabled=!!scene.archived||live;
   button.textContent=scene.published?'Activate for players':'Publish & activate';
-  const standees=scene.id===currentSceneId&&roomDraftAttached?tokens:scene.map?.tokens??[];
+  const standees=scene.id===currentSceneId&&roomDraftAttached?tokens:(scenes.find(item=>item.id===scene.id)?.map??scene.map)?.tokens??[];
   const ids=new Set(standees.filter(token=>!token.dungeonInactive).map(token=>token.roomId));
   const players=(roomState.profiles??[]).filter(profile=>profile.characters?.some(character=>ids.has(character.id)));
   const roster=card.querySelector('[data-roster]');
@@ -62,7 +108,7 @@ function showDungeonFlowchart(run){
 
  async function travelRequest(id,confirmation){
   if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
-  const scene=scenes.find(item=>item.id===id);
+  const scene=catalog.get(id);
   if(!scene||scene.archived)return;
   busy=graph.inert=selection.inert=true;
   status.textContent='';
@@ -135,7 +181,7 @@ function showDungeonFlowchart(run){
 
  async function edit(id){
   if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
-  const scene=scenes.find(item=>item.id===id);
+  const scene=catalog.get(id);
   if(!scene||scene.archived)return;
   busy=graph.inert=true;
   selection.hidden=true;
@@ -183,46 +229,7 @@ function showDungeonFlowchart(run){
  status.textContent='';
  dialog.showModal();
 
- function drawEdges(){
-  const bounds=graph.getBoundingClientRect(),scale=graph.ownerDocument.defaultView.devicePixelRatio||1;
-  const width=Math.ceil(bounds.width*scale),height=Math.ceil(bounds.height*scale);
-  if(!width||!height)return;
-  if(canvas.width!==width)canvas.width=width;
-  if(canvas.height!==height)canvas.height=height;
-  const context=canvas.getContext('2d');
-  context.setTransform(scale,0,0,scale,0,0);
-  context.clearRect(0,0,bounds.width,bounds.height);
-  context.lineWidth=2;
-  function center(card){
-   const rect=card.getBoundingClientRect();
-   return {x:rect.left-bounds.left+rect.width/2,y:rect.top-bounds.top+rect.height/2,w:rect.width/2,h:rect.height/2};
-  }
-  function arrow(x,y,angle){
-   context.beginPath();
-   context.moveTo(x,y);
-   context.lineTo(x-9*Math.cos(angle-.45),y-9*Math.sin(angle-.45));
-   context.lineTo(x-9*Math.cos(angle+.45),y-9*Math.sin(angle+.45));
-   context.closePath();
-   context.fill();
-  }
-  for(const {source,destination,route,reverse} of edges.values()){
-   if(!destination)continue;
-   const a=center(cards.get(source.id)),b=center(cards.get(destination.id));
-   const dx=b.x-a.x,dy=b.y-a.y;
-   const start=Math.min(a.w/Math.abs(dx),a.h/Math.abs(dy));
-   const end=Math.min(b.w/Math.abs(dx),b.h/Math.abs(dy));
-   const x1=a.x+dx*start,y1=a.y+dy*start,x2=b.x-dx*end,y2=b.y-dy*end;
-   const angle=Math.atan2(dy,dx);
-   context.strokeStyle=context.fillStyle=route.locked?'#f1a67d':'#e7bb76';
-   context.setLineDash(route.locked||route.gmOnly?[5,4]:[]);
-   context.beginPath();
-   context.moveTo(x1,y1);
-   context.lineTo(x2,y2);
-   context.stroke();
-   arrow(x2,y2,angle);
-   if(reverse)arrow(x1,y1,angle+Math.PI);
-  }
- }
+ const drawEdges=()=>drawDungeonEdges(graph,canvas,cards,edges);
  let observer=new ResizeObserver(drawEdges);
  observer.observe(graph);
  const pop=el('dungeonFlowchartPopout'),close=el('dungeonFlowchartClose'),playersButton=el('dungeonFlowchartPlayers');
