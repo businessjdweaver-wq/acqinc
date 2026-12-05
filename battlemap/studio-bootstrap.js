@@ -15,6 +15,7 @@
     "./studio-webgl.js",
     "./studio-vision-height.js",
     "./studio-engine.js",
+    "./studio-movement-preview.js",
     "./studio-path-benchmark.js",
     "./tactical-discovery.js",
     "./studio-dungeon-manifest.js",
