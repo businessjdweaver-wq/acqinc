@@ -4107,6 +4107,7 @@ function updateWallList(){
  openings.selectedIndex=wallOpeningIndex;
  const opening=wall?.openings[wallOpeningIndex];
  el('wallOpeningFields').hidden=!opening;
+ el('wallOpeningPasteDesign').disabled=!opening||wallSelection.size!==1||wallOpeningClipboard?.kind!==opening.kind||!wallCanEdit();
  if(opening){
   writeWallFields(apertureFields,'wa-',opening);
   const door=opening.kind==='Door';
@@ -4244,6 +4245,15 @@ function nearestWall(p,ignore=null){
 function defaultWallOpening(kind,at){
  const window=kind==='Window';
  return {kind,at,width:window?.9:1.15,height:window?.8:1.4,sill:window?.65:0,open:false,shaded:false};
+}
+function pasteWallOpeningDesign(target,source){
+ if(target.kind!==source.kind)return target;
+ if(target.kind==='Door'){
+  const defaults=Object.fromEntries(Object.entries(doorDetailOptions).map(([key,options])=>[key,options[0]]));
+  return {...target,doorStyle:source.doorStyle??'single',material:source.material??'Wood',
+   details:{...defaults,...structuredClone(source.details??{})}};
+ }
+ return {...target,...Object.fromEntries(Object.entries(wallWindowDefaults).map(([key,value])=>[key,source[key]??value]))};
 }
 function wallOpeningForPlacement(kind,at){
  return wallTool?.pasteOpening&&wallOpeningClipboard?.kind===kind?
@@ -4740,7 +4750,7 @@ function initializeWallPaths(){
    '<form id="wallOpeningFields" hidden><div class="wall-path-fields">'+wallNodeFields(apertureFields,'wa-')+'</div>'+
    '<div id="wallDoorAppearance" class="wall-path-fields">'+wallNodeFields(wallDoorAppearance(),'wd-')+'</div>'+
    '<div id="wallWindowAppearance" class="wall-path-fields">'+wallNodeFields(wallWindowAppearance,'ww-')+'</div>'+
-   '<button type="submit">Apply opening</button> <button id="wallOpeningCopy" type="button">Copy opening</button> <button id="wallOpeningDelete" type="button">Delete opening</button></form></div>'+pane('rooms')+
+   '<button type="submit">Apply opening</button> <button id="wallOpeningCopy" type="button">Copy opening</button> <button id="wallOpeningPasteDesign" type="button" disabled>Paste design</button> <button id="wallOpeningDelete" type="button">Delete opening</button></form></div>'+pane('rooms')+
    '<div class="wall-path-actions"><button id="wallDetectRoom" type="button">Detect room</button><label>Room elevation (ft) <input id="wallRoomElevation" type="number" min="0" max="300" step="any" value="0"></label></div>'+
    '<p>Click Detect room, then click inside the enclosed area on the map.</p>'+
    '<form id="wallRoomFields" hidden><label>Room name <input id="wallRoomName" maxlength="80"></label>'+
@@ -4868,12 +4878,27 @@ function initializeWallPaths(){
   wallOpeningClipboard=structuredClone(opening);
   const button=el('wallOpeningPaste');
   button.disabled=false;button.textContent='Paste '+opening.kind.toLowerCase();
-  wallStatus(opening.kind+' copied. Choose Paste to place a copy on a wall.');
+  el('wallOpeningPasteDesign').disabled=false;
+  wallStatus(opening.kind+' copied. Paste to place a new opening, or select an existing opening and choose Paste design.');
  };
  el('wallOpeningPaste').onclick=()=>{
   if(!wallCanEdit()||!wallOpeningClipboard)return;
   setWallTool(wallOpeningClipboard.kind,true);
   wallStatus('Click a wall to place the copied '+wallOpeningClipboard.kind.toLowerCase()+'.');
+ };
+ el('wallOpeningPasteDesign').onclick=()=>{
+  if(!wallCanEdit()||wallSelection.size!==1)return;
+  const target=sceneWallPaths().find(w=>wallSelection.has(w.id));
+  const opening=target?.openings[wallOpeningIndex];
+  const source=wallOpeningClipboard;
+  if(!opening||source?.kind!==opening.kind)return;
+  const values=pasteWallOpeningDesign(opening,source);
+  const next={...target,openings:target.openings.map(o=>o===opening?values:o)};
+  if(compileWallPath(next).invalid.includes(values)){
+   wallStatus('The copied design does not fit this opening.');return;
+  }
+  if(updateSceneWallPaths(sceneWallPaths().map(w=>w===target?next:w)))
+   wallStatus(opening.kind+' design pasted.');
  };
  el('wallOpeningFields').onsubmit=event=>{event.preventDefault();editOpening(false)};
  el('wallOpeningDelete').onclick=()=>editOpening(true);
