@@ -980,8 +980,9 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   const settings=sceneMiniatureSettings(token);
   if(!settings){
    const look=activeStandeeLook(token);
-   if(!look?.base)continue;
-   const base=miniatureBaseSettings({base:look.base});
+   const legacyBase=look?.base?miniatureBaseSettings({base:look.base}):null;
+   const base=standeeBaseWithSharedOverride(token,legacyBase);
+   if(!base)continue;
    if(base.shape==='off')continue;
    const position=basePoint(token);
    const ambient=showLighting?ambientAt(position,blockers):{level:5};
