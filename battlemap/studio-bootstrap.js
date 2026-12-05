@@ -20,6 +20,7 @@
     "./tactical-discovery.js",
     "./studio-dungeon-manifest.js",
     "./studio-interactions.js",
+    "./studio-scene-panel.js",
     "./studio-dungeon-editor.js",
     "./studio-dungeon-flowchart.js",
     "./studio-miniature-editor.js",
