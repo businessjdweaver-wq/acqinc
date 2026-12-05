@@ -23,7 +23,7 @@ async function roomRpc(name,args,accessToken){
  if(sceneAction&&!Object.hasOwn(args,'requested_scene')){
   args={...args,requested_scene:name==='sync'?requestedRoomScene:roomState.sceneId};
  }
- const rpcBase=name==='saved_scene'?roomApi.replace(/room_$/,''):sceneAction?roomApi.replace(/room_$/,'scene_'):roomApi;
+ const rpcBase=name==='saved_scene'||name==='journal_grant'?roomApi.replace(/room_$/,''):sceneAction?roomApi.replace(/room_$/,'scene_'):roomApi;
  let response;
  try{
   response=await fetch(rpcBase+name,{method:'POST',headers:{apikey:roomKey,'Content-Type':'application/json',...(accessToken?{Authorization:'Bearer '+accessToken}:{})},body:JSON.stringify(args),signal:AbortSignal.timeout(name==='workspace'?20000:12000)});
@@ -35,7 +35,7 @@ async function roomRpc(name,args,accessToken){
  if(!response.ok){
   console.error('Battlemap room request failed',name,response.status,data?.code);
   if(response.status===401)throw roomProblem('Session authentication failed.','authentication');
-  if(name==='dungeon_activate'&&data?.code==='P0001'&&typeof data.message==='string')throw roomProblem(data.message,'request');
+  if((name==='dungeon_activate'||name==='journal_grant')&&data?.code==='P0001'&&typeof data.message==='string')throw roomProblem(data.message,'request');
   if(response.status===403||data?.code==='42501')throw roomProblem('This account does not have permission for that update.','authorization');
   if(data?.code==='57014'||data?.code==='55P03'||response.status===504)throw roomProblem('The database timed out while processing the update.','timeout',true);
   if(data?.code==='40001'||data?.code==='40P01'||response.status===409)throw roomProblem('The scene changed while processing the update.','conflict',true);
@@ -506,6 +506,9 @@ function challengeCard(challenge,state='active'){
  card.dataset.chatType='text';
  card.dataset.challengeId=challenge.id;
  const count=challenge.results.size;
+ if(state==='complete'&&count&&challenge.kind==='check'&&!challengeOptions.save.includes(challenge.purpose)){
+  card.dataset.journalSkillCheck='true';
+ }
  rollNode(card,'strong','Group '+groupChallengeLabel(challenge));
  rollNode(card,'p','DC '+challenge.dc+' · '+count+' of '+challenge.participants.length+' rolls received.');
  if(state==='active')rollNode(card,'p','Roll the requested check or save publicly in D&D Beyond.');
@@ -599,6 +602,9 @@ function receiveRoomChat(id,body){
  const card=restoreCard(body.card);
  card.dataset.chatId=String(id);
  card.dataset.chatHidden=String(body.hidden===true);
+ delete card.dataset.journalSceneId;delete card.dataset.journalVerifiedCharacterId;
+ if(typeof body.journalSceneId==='string')card.dataset.journalSceneId=body.journalSceneId;
+ if(typeof body.journalVerifiedCharacterId==='string')card.dataset.journalVerifiedCharacterId=body.journalVerifiedCharacterId;
  const speaker=card.querySelector('.roll-speaker')?.textContent;
  if(speaker==='Private roll')card.dataset.audience='gm';
  if(!card.dataset.chatName)card.dataset.chatName=(speaker==='Private roll'?'':speaker)||body.sender||card.firstElementChild?.textContent||'';
@@ -756,7 +762,7 @@ async function syncRoomOnce(){
    for(const id of ['standeeArtDialog','hudConditionsDialog','playCombatDialog'])if(el(id)?.open)el(id).close();
   }
   renderRoomPresence();
-  delete roomState.scene;delete roomState.events;delete roomState.pings;
+  delete roomState.scene;delete roomState.events;delete roomState.pings;delete roomState.journalAudience;
   const ready=update.active;
   if(ready&&roomProfile.gm===false)void refreshPlayerPreload();
   if(roomProfile.gm){
@@ -874,7 +880,10 @@ async function syncRoomOnce(){
   if(roomProfile.gm&&(fogChanged||sceneChanged))syncFogControls();
   const localMoveRepaint=!roomProfile.gm&&playerStandeePreview?.scene===currentSceneId&&
    !sceneChanged&&!fogChanged&&wasPaused===update.paused;
+  const audienceChanged=updateJournalAudience(update.sceneId||null,
+   update.active&&update.journalAudience?.sceneId===update.sceneId?update.journalAudience:null);
   if((changed||initiativeChanged||update.scene||wasPaused!==update.paused)&&!localMoveRepaint)refresh();
+  else if(audienceChanged)drawJournalPins();
   roomFailureCount=0;roomRetryAt=0;roomConnection(roomPatchPending&&roomPatchFailures?'Synchronizing':'Connected',!!(roomPatchPending&&roomPatchFailures));
   return true;
  }catch(err){

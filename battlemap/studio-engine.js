@@ -2,6 +2,7 @@
 
 const el=id=>document.getElementById(id);
 el('studioWebGLToggle').onclick=toggleStudioWebGL;
+el('studioGraphicsDiagnostics').onclick=openStudioGraphicsDiagnostics;
 const types={
  terrace:['Grass terrace',3,2,1,'#718a55','#495539'],
  stone:['Stone platform',2,2,2,'#999e90','#626b64'],
@@ -1015,21 +1016,20 @@ function drawFacingArrow(f){
  ctx.restore();
 }
 function standeeViewAngle(p){return angle+.64-(p.facing??0)*Math.PI/180}
+// A single optical origin is shared by creature visibility and terrain fog.
+function standeeEyePoint(p){
+ const eye=standeeVisionBase(p);
+ eye[2]+=standeeVisionEyeOffset(p,standeeScale(p));
+ return eye;
+}
 function standeeVisibleToObserver(token,blockers=visionBlockers()){
  const preview=gmVisionObserver();
- const [x,y,z]=basePoint(token);
- const dead=token.conditions?.includes('dead');
- const width=token.size*.3;
- const samples=dead?[[x,y,z+.08]]:[
-  [x,y,z+.65],[x,y,z+.95],[x,y,z+.08],
-  [x-width,y,z+.65],[x+width,y,z+.65],[x,y-width,z+.65],[x,y+width,z+.65]
- ];
+ const samples=standeeVisibilityTargets(token,standeeVisionBase(token),standeeScale(token));
  const observers=(preview?[preview]:visionObservers(tokens)).filter(observer=>
   (preview||ownsRoomStandee(observer)&&!observer.incognito)&&
   !observer.conditions?.includes('dead')&&(!observer.conditions?.includes('blinded')||observer.blindsight>0));
  return samples.some(target=>observers.some(observer=>{
-  const eye=standeeVisionBase(observer);
-  eye[2]+=.65;
+  const eye=standeeEyePoint(observer);
   return sightlineClear(eye,target,blockers)&&
    (darkvisionReaches(observer,target)||ambientAt(target,blockers)||lightAt(target,blockers));
  })||!preview&&eyeSees(target,blockers));
@@ -1281,7 +1281,7 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
  return result;
 }
 function darkvisionReaches(token,target){
- return Math.hypot(...standeeVisionBase(token).map((v,i)=>v-target[i]))*5<=Math.max(token.blindsight||0,token.conditions?.includes('blinded')?0:token.darkvision||0)&&Math.max(token.blindsight||0,token.darkvision||0)>0;
+ return Math.hypot(...standeeEyePoint(token).map((v,i)=>v-target[i]))*5<=Math.max(token.blindsight||0,token.conditions?.includes('blinded')?0:token.darkvision||0)&&Math.max(token.blindsight||0,token.darkvision||0)>0;
 }
 const ambientNames=['Total darkness','Starlight','Moonlight','Overcast','Cloudy','Bright full sun'];
 const ambientRanges=[0,2,4,5,7,9];
@@ -1365,7 +1365,7 @@ function computePlayerCanSeePoint(target,blockers,observers){
  const cache=lightingFrame?.visibility;
  if(cache?.has(key))return cache.get(key);
  const reachable=visionObservers(observers).filter(token=>ownsRoomStandee(token)&&!token.incognito&&!token.conditions?.includes('dead')&&
-  (!token.conditions?.includes('blinded')||token.blindsight>0)&&visionRayClear(standeeVisionBase(token),target,blockers));
+  (!token.conditions?.includes('blinded')||token.blindsight>0)&&sightlineClear(standeeEyePoint(token),target,blockers));
  const visible=eyeSees(target,blockers)||reachable.length>0&&(reachable.some(token=>darkvisionReaches(token,target))||
   !!ambientAt(target,blockers)||!!lightAt(target,blockers));
  cache?.set(key,visible);
@@ -1458,6 +1458,41 @@ function standeeProfileWidth(frontness,p,look){
  const setting=look?.sideThickness;
  const thickness=standeeThicknessOptions.includes(setting)?setting/100:[.08,.1,.15,.3,.5][Math.min(4,standeeSizeIndex(p))];
  return Math.hypot(frontness,thickness*Math.sqrt(Math.max(0,1-frontness*frontness)));
+}
+const standeeSharedRearSurfaces=new WeakMap();
+function standeeSharedRearSurface(image){
+ // The same artwork on both faces needs a visual orientation cue.
+ // Cache one derived canvas per source image; never mutate or save the original.
+ const cached=standeeSharedRearSurfaces.get(image);
+ if(cached)return cached;
+ const width=image.naturalWidth||image.width,height=image.naturalHeight||image.height;
+ const scale=Math.min(1,768/Math.max(width,height));
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.max(1,Math.round(width*scale));
+ canvas.height=Math.max(1,Math.round(height*scale));
+ const g=canvas.getContext('2d');
+ g.drawImage(image,0,0,canvas.width,canvas.height);
+ // Source-atop keeps the shading and hatch inside the artwork's alpha silhouette.
+ g.globalCompositeOperation='source-atop';
+ g.fillStyle='rgba(20,28,38,.29)';
+ g.fillRect(0,0,canvas.width,canvas.height);
+ const spacing=Math.max(9,Math.round(Math.min(canvas.width,canvas.height)/19));
+ g.strokeStyle='rgba(210,220,225,.21)';
+ g.lineWidth=Math.max(1,spacing*.095);
+ g.beginPath();
+ for(let offset=-canvas.height;offset<canvas.width+canvas.height;offset+=spacing){
+  g.moveTo(offset,0);
+  g.lineTo(offset+canvas.height,canvas.height);
+ }
+ g.stroke();
+ const vignette=g.createRadialGradient(canvas.width/2,canvas.height*.45,0,canvas.width/2,canvas.height*.45,Math.max(canvas.width,canvas.height)*.72);
+ vignette.addColorStop(0,'rgba(0,0,0,0)');
+ vignette.addColorStop(1,'rgba(9,15,23,.31)');
+ g.fillStyle=vignette;
+ g.fillRect(0,0,canvas.width,canvas.height);
+ g.globalCompositeOperation='source-over';
+ standeeSharedRearSurfaces.set(image,canvas);
+ return canvas;
 }
 const standeeBackSurfaces=new WeakMap();
 function standeeBackSurface(image,look){
@@ -1618,7 +1653,8 @@ function paintStandee(f){
   const fit=Math.min(f.baseWidth/art.naturalWidth,h/art.naturalHeight);
   const aw=art.naturalWidth*fit*(w/f.baseWidth),ah=art.naturalHeight*fit;
   f.artTop=y-ah;
-  const surface=useBackFill?standeeBackSurface(art,look):art;
+  const sharedRear=f.frontness<0&&!useBackFill&&art===frontArt&&(look?.sameImage||!back||back===front);
+  const surface=useBackFill?standeeBackSurface(art,look):sharedRear?standeeSharedRearSurface(art):art;
   ctx.save();
   standeeArtLighting(f);
   if(f.frontness<0&&(useBackFill||art===frontArt)){ctx.translate(2*x,0);ctx.scale(-1,1)}
@@ -1707,7 +1743,15 @@ function drawFurniture(p,preview,fill,kind,settings){
  const v={...terrainShapeDefaults,...settings},[w,d]=v.tableShape==='round'&&kind==='table'?furnitureFootprint(furnitureValues(p)):furnitureFootprint(v),h=furnitureHeight(v),c=v.furnColor||'#79563b',a=v.furnAccent||'#a79b75',cx=p.x+dimensions(p)[0]/2,cy=p.y+dimensions(p)[1]/2,ang=p.r*Math.PI/2;
  const emit=(pts,color)=>{face(pts.map(([x,y,z])=>[cx+x*Math.cos(ang)-y*Math.sin(ang),cy+x*Math.sin(ang)+y*Math.cos(ang),p.z+z]),preview?fill:color,p,null,preview);Object.assign(faces.at(-1),{special:true,biomeShape:true})};
  const box=(x,y,z,W,D,H,color)=>{const lo=[[x,y,z],[x+W,y,z],[x+W,y+D,z],[x,y+D,z]],hi=lo.map(q=>[q[0],q[1],q[2]+H]);if(!topDown)for(let i=0;i<4;i++)emit([lo[i],lo[(i+1)%4],hi[(i+1)%4],hi[i]],shadeTreeColor(color,.72+i*.07));emit(hi,color)};
- if(biologicalComponents[kind]){box(-w/2,-d/2,0,w,d,h,fill||'#886e69');return}
+ if(biologicalComponents[kind]){
+  const base=v.furnColor||biologicalComponents[kind][2];
+  // The WebGL upload expands this proxy at its own detail level.
+  if(studioWebGLCapture){box(-w/2,-d/2,0,w,d,h,base);return}
+  for(const part of biologicalMesh(kind,v.bioSeed??1,0)){
+   emit(part.points.map(([x,y,z])=>[x*w,y*d,z*h]),shadeTreeColor(base,part.tone));
+  }
+  return;
+ }
  const slab=(z,H,color)=>box(-w/2,-d/2,z,w,d,H,color),legs=(height)=>{for(const x of [-w/2,w/2-.09])for(const y of [-d/2,d/2-.09])box(x,y,0,.09,.09,height,c)};
  if(kind==='rug'){
   slab(0,.015,a);
@@ -5935,7 +5979,7 @@ function fogSeenDuringTravel(patch,blockers){
  return (cells?nearby:samples).some(position=>{
   const dx=position[0]-target[0],dy=position[1]-target[1];
   if(dx*dx+dy*dy>576)return false;
-  const eye=[position[0],position[1],position[2]+.65];
+  const eye=[position[0],position[1],position[2]+standeeVisionEyeOffset(token,standeeScale(token))];
   const observer={...token,x:position[0]-token.size/2,y:position[1]-token.size/2,z:position[2]};
   return sightlineClear(eye,target,blockers)&&(darkvisionReaches(observer,target)||ambientAt(target,blockers)||lightAt(target,blockers));
  });
@@ -6345,7 +6389,7 @@ function prepareFogObservers(){
    !token.conditions?.includes('dead')&&
    (!token.conditions?.includes('blinded')||!!token.blindsight));
  return {preview,observers:eligible.map(token=>{
-  const eye=standeeVisionBase(token);eye[2]+=.65;
+  const eye=standeeEyePoint(token);
   const distance=standeeVisionBase(token);
   const range=Math.max(Number(token.blindsight)||0,token.conditions?.includes('blinded')?0:Number(token.darkvision)||0)/5;
   return {eye,distance,range,grounded:!token.flying};
@@ -7253,12 +7297,14 @@ function fadePreviousBattlefield(previous){
  fade.onfinish=()=>image.remove();
 }
 function draw(action,reusePan=false){
+ const rendererRedraw=action==='WebGL recovery'||action==='WebGL fallback';
  const webglUnavailableReason=studioWebGLUnavailableReason();
  const webglAvailable=!webglUnavailableReason;
  const webgl=studioWebGLEnabled&&webglAvailable;
  const toggle=el('studioWebGLToggle');
  toggle.hidden=roomProfile?.gm===false;
- toggle.textContent=webgl?'Renderer: WebGL':'Renderer: Standard';
+ const recovering=studioGraphicsRecovery.state==='waiting';
+ toggle.textContent=recovering?'Keep Standard renderer':webgl?'Renderer: WebGL':'Renderer: Standard';
  toggle.title=webglUnavailableReason||'Switch between the standard and WebGL renderers';
  toggle.setAttribute('aria-pressed',String(webgl));
  if(!webgl){
@@ -7270,8 +7316,8 @@ function draw(action,reusePan=false){
  cancelPanSettle();
  cancelMovementPaint();
  const homeScene=JSON.stringify([currentSceneId,roomProfile?.name]);
- if(W&&H&&loadedHomeScene!==homeScene){loadedHomeScene=homeScene;applyHomeView(chosenSessionView()||chosenHomeView())}
- if(!pathWallBenchmarkDrawing)scheduleSessionViewSave()
+ if(!rendererRedraw&&W&&H&&loadedHomeScene!==homeScene){loadedHomeScene=homeScene;applyHomeView(chosenSessionView()||chosenHomeView())}
+ if(!rendererRedraw&&!pathWallBenchmarkDrawing)scheduleSessionViewSave()
  if(action!=='Standee movement'){
   updateCameraCompass();
   el('playerShowAllies').hidden=!(playing&&roomProfile?.gm===false);
@@ -7338,6 +7384,13 @@ function draw(action,reusePan=false){
     paintedCamera={angle,tilt,topDown,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight,preview:false};
     if(handleLayer)handleLayer.style.visibility='';
    }catch(error){
+    if(action==='WebGL recovery')throw error;
+    if(studioWebGL?.isLost()){
+     studioWebGLCapture=false;
+     studioWebGLBoundedCapture=false;
+     studioGraphicsContextLost(studioWebGL);
+     return;
+    }
     console.error('Battlemap WebGL trial failed:',error);
     disableStudioWebGL('WebGL trial failed. Restored the standard view.');
     studioWebGLCapture=false;
@@ -8398,7 +8451,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  // v1.492: any newly explored patch must be persisted, even when there is
  // no pending travel trail (ordinary redraws, room polls, and refreshes).
  // Save locally immediately; defer remote synchronization to coalesce frames.
- if(fogMemoryState?.dirty){
+ if(fogMemoryState?.dirty&&action!=='WebGL recovery'&&action!=='WebGL fallback'){
   saveFogMemory();
   scheduleFogMemorySync(fogMemoryState);
  }

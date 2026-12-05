@@ -50,6 +50,87 @@ function sourceChatFilterChanged(){
  const panel=detachedPanels.get('rolls');
  if(panel&&!panel.win.closed)panel.syncChatFilters?.();
 }
+function journalCharacterOptions(){
+ return journalAudienceCharacters();
+}
+function journalCharacterIdForToken(token){
+ const options=journalCharacterOptions(),matches=options.filter(item=>(item.standeeIds||[]).some(id=>
+  [token?.characterRoomId,token?.roomId].includes(id)));
+ return matches.length===1?matches[0].id:'';
+}
+function journalResolveRollCharacter(card){
+ const options=journalCharacterOptions(),ids=new Set(options.map(item=>item.id));
+ const remote=!!card.dataset.chatId;
+ if(remote){const verified=card.dataset.journalVerifiedCharacterId;return ids.has(verified)?verified:''}
+ return ids.has(card.dataset.journalCharacterId)?card.dataset.journalCharacterId:'';
+}
+let journalChatPickerState=null;
+function journalChatPicker(){
+ let dialog=document.getElementById('journalChatPicker');if(dialog)return dialog;
+ dialog=document.createElement('dialog');dialog.id='journalChatPicker';dialog.setAttribute('aria-labelledby','journalChatPickerTitle');
+ dialog.style.cssText='max-width:min(34rem,94vw);max-height:90dvh;overflow:auto;background:#27231d;color:#f4ead5;border:1px solid #9b8969;border-radius:10px;padding:1rem';
+ dialog.innerHTML='<h2 id="journalChatPickerTitle">Reveal journal flag</h2><p id="journalChatPickerScene"></p><label>Journal flag <select id="journalChatPickerFlag"></select></label><p>Choose characters who discovered this flag.</p><div class="bar"><button id="journalChatSelectAll" type="button">Select all</button><button id="journalChatSelectNone" type="button">Select none</button></div><div id="journalChatPickerPeople" style="display:grid;gap:.4rem;max-height:35vh;overflow:auto"></div><output id="journalChatPickerStatus" role="status"></output><div class="bar"><button id="journalChatPickerConfirm" type="button">Reveal to selected</button><button id="journalChatPickerCancel" type="button">Cancel</button></div>';
+ document.body.append(dialog);
+ dialog.querySelector('#journalChatSelectAll').onclick=()=>{dialog.querySelectorAll('[data-journal-recipient]').forEach(input=>input.checked=true)};
+ dialog.querySelector('#journalChatSelectNone').onclick=()=>{dialog.querySelectorAll('[data-journal-recipient]').forEach(input=>input.checked=false)};
+ dialog.querySelector('#journalChatPickerCancel').onclick=()=>dialog.close();
+ dialog.querySelector('#journalChatPickerConfirm').onclick=async()=>{
+  const state=journalChatPickerState,status=dialog.querySelector('#journalChatPickerStatus');
+  if(!state||!chatIsGm()||journalAudienceScene()!==state.sceneId||state.card.dataset.journalSceneId!==state.sceneId){status.textContent='The active scene changed. Reopen the picker from a roll in this scene.';return}
+  const pin=journalManagePins().find(item=>item===state.pin);
+  const characterIds=[...dialog.querySelectorAll('[data-journal-recipient]:checked')].map(input=>input.dataset.journalRecipient);
+  if(!pin){status.textContent='That flag is no longer available in the active scene.';return}
+  if(!characterIds.length){status.textContent='Select at least one character.';return}
+  const confirm=dialog.querySelector('#journalChatPickerConfirm');confirm.disabled=true;status.textContent='Saving…';
+  try{
+   await journalAudienceChange(state.sceneId,pin,characterIds,'grant');
+   if(journalChatPickerState===state){
+    status.textContent='Flag revealed to '+characterIds.length+' character'+(characterIds.length===1?'':'s')+'.';
+    setTimeout(()=>{if(dialog.open&&journalChatPickerState===state)dialog.close()},550);
+   }
+  }catch(error){if(journalChatPickerState===state)status.textContent=error?.message||'The reveal could not be saved.'}
+  finally{confirm.disabled=false}
+ };
+ dialog.addEventListener('close',()=>{if(!dialog.open)journalChatPickerState=null});return dialog;
+}
+function openJournalChatPicker(card){
+ if(!chatIsGm()||card.dataset.journalSkillCheck!=='true')return;
+ const dialog=journalChatPicker(),sceneId=journalAudienceScene();
+ const status=dialog.querySelector('#journalChatPickerStatus'),scene=dialog.querySelector('#journalChatPickerScene');
+ const activeName=scenes.find(item=>item.id===sceneId)?.name||roomDraftTitle||'Active scene';
+ scene.textContent='Active scene · '+activeName;
+ if(!sceneId||!card.dataset.journalSceneId||card.dataset.journalSceneId!==sceneId){
+  status.textContent='This roll is from another scene or has no recorded scene. Open a current scene roll to reveal a flag.';
+  dialog.querySelector('#journalChatPickerFlag').replaceChildren();dialog.querySelector('#journalChatPickerPeople').replaceChildren();
+  dialog.querySelector('#journalChatPickerConfirm').disabled=true;journalChatPickerState=null;if(!dialog.open)dialog.showModal();return;
+ }
+ const pins=journalManagePins(),flags=dialog.querySelector('#journalChatPickerFlag'),people=dialog.querySelector('#journalChatPickerPeople');
+ flags.replaceChildren(...pins.map((pin,index)=>new Option((pin.marker||'•')+' '+(pin.title||'Untitled flag '+(index+1)),String(index))));
+ const options=journalCharacterOptions(),preselected=journalResolveRollCharacter(card);
+ people.replaceChildren(...options.map(character=>{
+  const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.dataset.journalRecipient=character.id;input.checked=character.id===preselected;
+  const duplicates=options.filter(option=>option.name.toLowerCase()===character.name.toLowerCase());
+  const accounts=character.controllerNames?.join(', ')||'';
+  const uniqueAccount=accounts&&duplicates.filter(option=>option.controllerNames?.join(', ')===accounts).length===1;
+  const detail=duplicates.length>1?' · '+(uniqueAccount?accounts:character.id.slice(-8)):'';
+  label.append(input,document.createTextNode(' '+character.name+detail));return label;
+ }));
+ journalChatPickerState={card,sceneId,pin:pins[0]||null};
+ flags.onchange=()=>{journalChatPickerState.pin=pins[Number(flags.value)]||null};
+ flags.onchange();
+ status.textContent=!pins.length?'No journal flags in the active scene.':!options.length?'No eligible characters in the active scene.':
+  preselected?'Rolling character preselected. You can adjust recipients.':
+  card.dataset.challengeId?'Choose which characters discovered the flag.':'Choose recipients for this roll.';
+ dialog.querySelector('#journalChatPickerConfirm').disabled=!pins.length||!options.length;
+ if(!dialog.open)dialog.showModal();
+}
+function attachJournalChatControl(card,bar){
+ if(!chatIsGm()||card.dataset.journalSkillCheck!=='true')return;
+ const button=catalogButton('⚑ Reveal journal flag',()=>openJournalChatPicker(card));
+ button.classList.add('journal-chat-reveal');button.setAttribute('aria-label','Reveal a journal flag to selected characters');
+ if(!card.dataset.journalSceneId||card.dataset.journalSceneId!==journalAudienceScene())button.title='Only rolls from the active scene can reveal flags';
+ bar.append(button);
+}
 const damageMultipliers=[[-1,'-x'],[0,'0x'],[.25,'.25x'],[.5,'.5x'],[1,'x'],[2,'2x']];
 const rollApplications=new WeakMap();
 const appliedRollDamage=new Set();
@@ -490,6 +571,7 @@ function attachChatControls(card){
  if(!chatIsGm())return;
  const bar=document.createElement('div'),hidden=card.dataset.chatHidden==='true';
  bar.className='chat-card-controls';
+ attachJournalChatControl(card,bar);
  const attacks=[...card.querySelectorAll(':scope > .combat-mob-attack')];
  if(!attacks.length&&!attachMultiTargetSpell(card,bar)&&!attachAreaSpellApplication(card,bar))attachRollApplication(card,bar);
  for(const [index,attack] of attacks.entries()){
@@ -823,6 +905,19 @@ function renderBeyond20(event){
   if(data.request?.type==='chat-message'&&typeof data.request.message==='string')add(item,'p',data.request.message);
  }
  if(!privateRoll&&data.request?.type==='skill')item.dataset.chatType='check';
+ if(!privateRoll&&data.request?.type==='skill'){
+  item.dataset.journalSkillCheck='true';
+  const externalCharacter=request?.character||data.character;
+  const id=externalCharacter?.id??externalCharacter?.characterId??ddbCharacterIdFromUrl(externalCharacter?.url);
+  const linked=id==null?[]:tokens.filter(token=>!standeeHidden(token)&&(roomProfile.gm||ownsRoomStandee(token))&&
+   String(token.ddbCharacterId??ddbCharacterIdFromUrl(token.ddbCharacterUrl)??'')===String(id));
+  if(roomProfile.gm){
+   const matches=new Set(linked.map(journalCharacterIdForToken).filter(Boolean));
+   if(matches.size===1)item.dataset.journalCharacterId=matches.values().next().value;
+  }else if(linked.length===1&&linked[0].roomId){
+   item.dataset.journalStandeeId=linked[0].roomId;
+  }
+ }
  if(!roomProfile){appendChatCard(item);return}
  const roll=isInitiative&&!privateRoll?data.attack_rolls?.find(r=>r&&!r.discarded&&Number.isFinite(Number(r.total))):null;
  let capture=null;
@@ -1053,6 +1148,7 @@ function cardData(node){
  const children=[...node.children].filter(child=>!child.classList.contains('chat-card-controls'));
  return {tag:node.localName,text:node.children.length?'':node.textContent,style:node.className,title:node.classList.contains('roll-total')?node.title||undefined:undefined,audience:node.dataset.audience,
   challengeId:node.dataset.challengeId,beyondRollAt:node.dataset.beyondRollAt,beyondDamageId:node.dataset.beyondDamageId,chatName:node.dataset.chatName,chatType:node.dataset.chatType,chatId:node.dataset.chatId,chatHidden:node.dataset.chatHidden,rollTargetId:node.dataset.rollTargetId,areaSpell:node.dataset.areaSpell,spellCastId:node.dataset.spellCastId,multiTargetSpell:node.dataset.multiTargetSpell,
+  journalSkillCheck:node.dataset.journalSkillCheck,journalCharacterId:node.dataset.journalCharacterId,journalStandeeId:node.dataset.journalStandeeId,journalSceneId:node.dataset.journalSceneId,
   naturalD20:node.dataset.naturalD20,spellAttackMiss:node.dataset.spellAttackMiss,children:children.map(cardData)};
 }
 function restoreCard(data){
@@ -1060,7 +1156,7 @@ function restoreCard(data){
  const node=document.createElement(tag);node.className=String(data.style||'');
  if(node.classList.contains('roll-total')&&typeof data.title==='string')node.title=data.title.slice(0,1200);
  if(data.audience==='gm')node.dataset.audience='gm';
- for(const key of ['chatName','chatType','chatId','chatHidden','challengeId','beyondRollAt','beyondDamageId','rollTargetId','areaSpell','spellCastId','multiTargetSpell','naturalD20','spellAttackMiss'])if(typeof data[key]==='string')node.dataset[key]=data[key];
+ for(const key of ['chatName','chatType','chatId','chatHidden','challengeId','beyondRollAt','beyondDamageId','rollTargetId','areaSpell','spellCastId','multiTargetSpell','naturalD20','spellAttackMiss','journalSkillCheck','journalCharacterId','journalStandeeId','journalSceneId'])if(typeof data[key]==='string')node.dataset[key]=data[key];
  if(Array.isArray(data.children)&&data.children.length)node.append(...data.children.map(restoreCard));
  else node.textContent=String(data.text||'');
  if(node.matches('details.roll-compact')&&node.querySelector('.roll-max-die'))node.open=true;
@@ -2352,18 +2448,93 @@ const journalRevealAnimations=new WeakSet();
 const journalRevealDelays=new WeakMap();
 const journalManageSelection=new Set();
 let journalManageScene=null;
+let journalAudienceState={scene:null,data:null};
+function journalAudienceScene(){
+ return roomProfile?.gm===true&&roomDraftAttached&&roomState.active&&
+  currentSceneId===roomState.sceneId&&currentSceneId===roomState.activeSceneId?currentSceneId:null;
+}
+function journalAudienceCharacters(){
+ return journalAudienceScene()===journalAudienceState.scene?journalAudienceState.data?.characters||[]:[];
+}
+function updateJournalAudience(scene,data){
+ const previous=journalAudienceState;
+ const changed=previous.scene!==scene||JSON.stringify(previous.data)!==JSON.stringify(data);
+ if(changed){
+  journalAudienceState={scene,data};
+  document.body.classList.toggle('journalAudienceAvailable',roomProfile?.gm===true&&Array.isArray(data?.characters));
+  if(el('journalManageDialog').open&&journalManageScene===currentSceneId)renderJournalManage();
+ }
+ return changed;
+}
+async function journalAudienceChange(sceneId,pin,characterIds,operation){
+ if(!sceneId||sceneId!==journalAudienceScene()||!areas.includes(pin)||pin.shape!=='journal'){
+  throw Error('Switch to the active scene before changing journal discoveries.');
+ }
+ const ticket=roomProfile.token;
+ if(!pin.roomId)pin.roomId=crypto.randomUUID();
+ if(operation==='grant'){
+  const saved=scenes.find(scene=>scene.id===sceneId)?.map?.areas?.find(area=>area.roomId===pin.roomId);
+  if(canonicalSceneValue(saved)!==canonicalSceneValue(pin)){
+   await flushRoomPatch();
+   if(journalAudienceScene()!==sceneId||roomProfile?.token!==ticket||
+    !await flushSceneAutosave())throw Error('Save the active scene before revealing this flag.');
+  }
+ }
+ if(journalAudienceScene()!==sceneId||roomProfile?.token!==ticket||!areas.includes(pin)){
+  throw Error('The active scene changed before the discovery could be saved.');
+ }
+ await roomRpc('journal_grant',{ticket,scene_key:sceneId,flag_id:pin.roomId,character_ids:characterIds,
+  grant_access:operation==='grant',clear_grants:operation==='clear'});
+ if(roomProfile?.token===ticket&&journalAudienceScene()===sceneId)await pollRoom();
+}
+function currentPlayerJournalPins(){
+ const pins=areas.filter(area=>area.shape==='journal_public');
+ const sharedIds=new Set(pins.filter(pin=>!pin.presentationOnly).map(pin=>pin.roomId));
+ const privatePins=journalAudienceState.scene===roomState.sceneId?journalAudienceState.data?.pins||[]:[];
+ const privateIds=new Set(privatePins.map(pin=>pin.roomId));
+ return [
+  ...pins.filter(pin=>!pin.presentationOnly||!privateIds.has(pin.roomId)),
+  ...privatePins.filter(pin=>!sharedIds.has(pin.roomId)).map(pin=>{
+   const presentation=pins.find(shared=>shared.roomId===pin.roomId)?.presentation;
+   return presentation?{...pin,presentation}:pin;
+  })
+ ];
+}
 function journalManagePins(){return canUseJournal()?areas.filter(a=>a.shape==='journal'):[]}
 function renderJournalManage(){
  const pins=journalManagePins(),list=el('journalManageList');
  for(const pin of journalManageSelection)if(!pins.includes(pin))journalManageSelection.delete(pin);
  list.replaceChildren();
  for(const [i,pin] of pins.entries()){
-  const row=document.createElement('label');row.className='journalManageRow';
+  const row=document.createElement('div');row.className='journalManageRow';
+  const label=document.createElement('label');
   const check=document.createElement('input');check.type='checkbox';check.checked=journalManageSelection.has(pin);
   const name=document.createElement('span');name.textContent=(pin.marker||'•')+' '+(pin.title||'Untitled pin '+(i+1));
-  const status=document.createElement('small');status.textContent=journalVisibility(pin).revealed?'Marked for reveal':'Private';
+  const status=document.createElement('small');status.textContent=journalVisibility(pin).revealed?'Public':'Not public';
   check.onchange=()=>{if(check.checked)journalManageSelection.add(pin);else journalManageSelection.delete(pin);updateJournalManageCount()};
-  row.append(check,name,status);list.append(row);
+  label.append(check,name);row.append(label,status);list.append(row);
+  const discovered=journalAudienceState.scene===journalManageScene?journalAudienceState.data?.grants?.[pin.roomId]||[]:[];
+  const characters=new Map(journalAudienceCharacters().map(character=>[character.id,character.name]));
+  if(discovered.length){
+   const details=document.createElement('details');details.className='journalDiscoveries';
+   const nameFor=id=>characters.get(id)||journalAudienceState.data?.names?.[id]||'Character';
+   const summary=document.createElement('summary');summary.textContent='Discovered by '+discovered.map(nameFor).join(', ');
+   details.append(summary);list.append(details);
+   const discoveryAction=(label,ids,operation)=>{
+    const button=catalogButton(label,async()=>{
+     const status=el('journalManageStatus');status.textContent='';
+     button.disabled=true;
+     try{
+      await journalAudienceChange(journalManageScene,pin,ids,operation);
+      status.textContent='Journal discoveries updated.';
+     }catch(error){status.textContent=error.message}
+     finally{button.disabled=false}
+    });
+    details.append(button);
+   };
+   for(const id of discovered)discoveryAction('Revoke for '+nameFor(id),[id],'revoke');
+   if(discovered.length>1)discoveryAction('Clear all discoveries',[],'clear');
+  }
  }
  if(!pins.length)list.textContent='No journal flags in this scene.';
  updateJournalManageCount();
@@ -2376,6 +2547,7 @@ function updateJournalManageCount(){
 function openJournalManage(){
  if(!canUseJournal())return;
  journalManageScene=currentSceneId;journalManageSelection.clear();
+ el('journalManageStatus').textContent='';
  for(const key of ['Icon','Marker','Title','Description'])el('journalBulk'+key).value='';
  renderJournalManage();el('journalManageDialog').showModal();
 }
@@ -2415,7 +2587,7 @@ function setJournalReveal(pin,revealed){
  pin.playerVisibility={...journalVisibility(pin),revealed};
  if(revealed)journalRevealAnimations.add(pin);
  refresh();
- message(revealed?'Journal flag revealed to players.':'Journal flag hidden from players.');
+ message(revealed?'Journal flag revealed publicly.':'Public flag hidden. Character discoveries are preserved.');
 }
 function openJournalPinContext(pin,x,y){
  if(!canUseJournal()||!areas.includes(pin))return;
@@ -2425,7 +2597,7 @@ function openJournalPinContext(pin,x,y){
  if(pin.image)add('Present image to players',()=>presentJournalImage(pin));
  if(journalPresentation?.pin===pin)add('Stop presenting image',()=>{journalPresentation=null;refresh();message('Image presentation ended.')});
  const revealed=journalVisibility(pin).revealed;
- add(revealed?'Hide from players':'Reveal to players',()=>setJournalReveal(pin,!revealed));
+ add(revealed?'Hide public flag':'Reveal publicly',()=>setJournalReveal(pin,!revealed));
  add('Close',()=>{});
  positionGroundMenu(menu,x,y);
 }
@@ -2449,7 +2621,9 @@ function updateJournalPresentation(pins){
  if(!journalPresentationDialog.open)journalPresentationDialog.showModal();
 }
 function openPublicJournalPin(pin){
- if(roomProfile?.gm!==false||!areas.includes(pin))return;
+ if(roomProfile?.gm!==false)return;
+ pin=currentPlayerJournalPins().find(current=>current.roomId===pin.roomId&&!current.presentationOnly);
+ if(!pin)return;
  const dialog=el('publicJournalDialog');
  el('publicJournalTitle').textContent=pin.title||'Point of interest';
  el('publicJournalDescription').textContent=pin.notes||'';
@@ -2487,10 +2661,11 @@ function drawJournalPins(){
  playerNotesToggle.textContent=showPlayerNotes?'Player notes: On':'Player notes: Off';
  playerNotesToggle.setAttribute('aria-pressed',String(showPlayerNotes));
  const notes=visiblePlayerNotes();
- const pins=canUseJournal()?areas.filter(area=>area.shape==='journal'):areas.filter(area=>area.shape==='journal_public');
+ const pins=canUseJournal()?areas.filter(area=>area.shape==='journal'):currentPlayerJournalPins();
  const guide=el('guidepostsToggle');guide.textContent='Flags: '+guidepostsModeLabel()+' ('+(window.battlemapDisplayKeys?.().flags||'f').toUpperCase()+')';guide.setAttribute('aria-label',guide.textContent);
  const player=roomProfile?.gm===false;
- const sameScene=playerJournalScene===roomState.sceneId;
+ const audienceReady=journalAudienceState.scene===roomState.sceneId;
+ const sameScene=audienceReady&&playerJournalScene===roomState.sceneId;
  if(player){
   updateJournalPresentation(pins);
   const dialog=el('publicJournalDialog');
@@ -2571,7 +2746,7 @@ function drawJournalPins(){
   button.setAttribute('aria-label',button.title);
   layer.append(button);
  }
- if(player){playerJournalScene=roomState.sceneId;playerJournalSeen=new Set(pins.map(p=>p.roomId))}
+ if(player&&audienceReady){playerJournalScene=roomState.sceneId;playerJournalSeen=new Set(pins.filter(p=>!p.presentationOnly).map(p=>p.roomId))}
 }
 function editJournalPin(pin){
  if(!canUseJournal())return;
@@ -3608,27 +3783,40 @@ function openStandeeHud(token,torchOnly=token===hudToken&&hudTorchOnly){
 function closeStandeeHud(){
  hudToken=null;el('standeeHud').hidden=true;
 }
+let hudHealthSaving=false;
 for(const [id,key] of [['hudHp','hp'],['hudTempHp','tempHp']]){
  const input=el(id);
  input.onfocus=()=>input.select();
  input.onkeydown=async e=>{
-  if(e.key!=='Enter')return;
+  if(e.key!=='Enter'||e.isComposing)return;
   e.preventDefault();e.stopPropagation();
-  const token=hudToken,value=input.value.trim();
-  if(!token||input.readOnly||input.disabled)return;
-  if(!/^[+-]?[0-9]{1,5}$/.test(value)){
-   el('standeeHudStatus').textContent='Enter a number or an adjustment such as +5 or -3.';return;
-  }
-  input.disabled=true;
+  const token=hudToken,profile=roomProfile,scene=roomState.sceneId,revision=roomRevision;
+  if(e.repeat||hudHealthSaving||!token||input.readOnly||!tokens.includes(token)||standeeHidden(token)||!canSeeStandeeStats(token))return;
+  const value=input.value.trim(),status=el('standeeHudStatus');
+  hudHealthSaving=true;
   try{
-   if(roomProfile?.gm===false){await customizeRoomObject(token,'stats',{[key]:value});await pollRoom()}
-   else{
-    const next=Number(value)+(/^[+-]/.test(value)?token[key]??0:0);
-    changeCombatStats(token,{[key]:Math.max(0,Math.min(key==='hp'?token.maxHp??99999:99999,next))});
-    openStandeeHud(token);refresh();
+   const parsed=playCombatStatValue(value,token[key],true);
+   if(parsed===null)throw Error('Enter a number or an adjustment such as +5 or -3.');
+   const next=key==='hp'?Math.min(token.maxHp??99999,parsed):parsed;
+   if(profile?.gm===false){
+    if(!ownsRoomStandee(token))return;
+    await customizeRoomObject(token,'stats',{[key]:String(next)});
+    if(roomProfile!==profile||roomState.sceneId!==scene)return;
+    if(roomRevision===revision&&tokens.includes(token))token[key]=next;
+   }else changeCombatStats(token,{[key]:next});
+   if(hudToken===token){
+    if(input.value.trim()===value)input.value=token[key]??'';
+    status.textContent=key==='hp'?'HP updated.':'Temp HP updated.';
    }
-  }catch(err){el('standeeHudStatus').textContent=err.message}
-  finally{input.disabled=false}
+   if(profile?.gm===false){
+    draw();
+    const savedValue=input.value;
+    if(roomPollTask)await roomPollTask;
+    await pollRoom();
+    if(hudToken===token&&input.value===savedValue&&savedValue===String(next))input.value=token[key]??'';
+   }else refresh();
+  }catch(err){if(hudToken===token)status.textContent=err.message}
+  finally{hudHealthSaving=false}
  };
 }
 el('standeeHudClose').onclick=closeStandeeHud;
@@ -3657,7 +3845,7 @@ el('standeeHudTarget').onclick=()=>{const token=hudToken;closeStandeeHud();armFa
 el('standeeHudForm').onsubmit=async e=>{
  e.preventDefault();
  const token=hudToken;
- if(!token||!tokens.includes(token)||standeeHidden(token)||!canSeeStandeeStats(token))return;
+ if(hudHealthSaving||!token||!tokens.includes(token)||standeeHidden(token)||!canSeeStandeeStats(token))return;
  const vision=el('hudVision').value,range=vision==='dark'?Number(el('hudDarkvision').value):0;
  const display=Object.fromEntries([...el('standeeHudForm').querySelectorAll('[data-display]')].map(input=>[hudFields[input.dataset.display],input.checked]));
  if(roomProfile?.gm===false){
@@ -3673,7 +3861,15 @@ el('standeeHudForm').onsubmit=async e=>{
   catch(err){el('standeeHudStatus').textContent=err.message}
   return;
  }
- const next=Object.fromEntries(Object.entries(hudFields).map(([id,key])=>[key,optionalNumber(id)]));
+ const next={};
+ try{
+  for(const [id,key] of Object.entries(hudFields)){
+   const value=el(id).value.trim();
+   const relative=(key==='hp'||key==='tempHp')&&/^[+-]/.test(value);
+   next[key]=relative?playCombatStatValue(value,token[key],true):optionalNumber(id);
+   if(relative&&key==='hp')next.hp=Math.min(token.maxHp??99999,next.hp);
+  }
+ }catch(err){el('standeeHudStatus').textContent=err.message;return}
  if(next.hp!=null&&token.maxHp!=null&&next.hp>token.maxHp){
   el('standeeHudStatus').textContent='Current HP cannot exceed max HP.';return;
  }
@@ -3919,6 +4115,7 @@ function positionPlayCombat(token){
  panel.style.setProperty('--combat-height',height+'px');
  return true;
 }
+let refreshPlayerCombatReadout=null;
 function updatePlayCombatStats(){
  if(!playCombatStandee)return;
  const token=playCombatStandee;
@@ -3930,6 +4127,7 @@ function updatePlayCombatStats(){
   if(input.value!==input.dataset.synced||next===input.dataset.synced)continue;
   input.value=input.dataset.synced=next;
  }
+ refreshPlayerCombatReadout?.();
  const conditions=playCombatStats?.querySelector('output');
  const text=(token.conditions||[]).map(condition=>condition.charAt(0).toUpperCase()+condition.slice(1)).join(' · ');
  if(conditions&&conditions.textContent!==text)conditions.textContent=text;
@@ -4053,8 +4251,13 @@ function renderPlayerRollProfile(token,body,tabs,reactions,sharedBlock=token.pla
  const combat=document.createElement('div');
  body.append(combat);
  if(roomProfile?.gm===false){
-  const statLine=[['HP',token.hp],['Max HP',token.maxHp??block?.maxHp],['Temp HP',token.tempHp],['AC',token.ac??block?.ac],['Save DC',token.saveDc??block?.saveDc]];
-  body.append(combatText('p',statLine.map(([label,value])=>label+' '+(value??'—')).join(' · ')));
+  const readout=document.createElement('p');
+  refreshPlayerCombatReadout=()=>{
+   const statLine=[['HP',token.hp],['Max HP',token.maxHp??block?.maxHp],['Temp HP',token.tempHp],['AC',token.ac??block?.ac],['Save DC',token.saveDc??block?.saveDc]];
+   const text=statLine.map(([label,value])=>label+' '+(value??'—')).join(' · ');
+   if(readout.textContent!==text)readout.textContent=text;
+  };
+  body.append(readout);
  }
  if(!block)combat.append(combatText('p','Waiting for character data from Beyond20. Roll from the linked sheet to populate this launcher.'));
  const initiative=profile?.initiative??token.initiativeModifier;
@@ -4684,11 +4887,12 @@ async function openOwnedStandeeCombat(token){
 function openPlayCombat(token,sharedBlock=token.plannerCombat,session=null){
  if(!playing||!tokens.includes(token)||standeeHidden(token)||roomProfile?.gm===false&&!ownsRoomStandee(token))return;
  const panel=el('playCombatDialog'),body=combatElement('playCombatBody');
- closeStandeeHud();
+ if(!session)closeStandeeHud();
  playCombatStandee=selected=token;
  combatElement('playCombatTitle').textContent=token.displayName||token.name||'Standee';
  const player=roomProfile?.gm===false;
  playCombatStats=null;
+ refreshPlayerCombatReadout=null;
  body.replaceChildren(...(player?[]:[renderPlayCombatStats(token)]));
  const tabs=combatElement('combatTabs'),reactions=combatElement('combatReactions');
  tabs.replaceChildren();reactions.replaceChildren();tabs.hidden=reactions.hidden=!sharedBlock;
@@ -4912,6 +5116,11 @@ function postPlannerCombatRoll(token,label,entries,save='',event,effect='',mobCo
  const audience=token.incognito||mobCount>0&&trackedTarget(token)?.incognito?'gm':'public';
  card.dataset.chatName=token.displayName||token.name;
  card.dataset.chatType=entries.some(entry=>entry.type==='Attack')?'attack':label.startsWith('Saving throws')||save?'save':label.includes('checks')?'check':entries.length?'dice':'text';
+ if(label.startsWith('Skill checks · ')){
+  card.dataset.chatType='check';card.dataset.journalSkillCheck='true';
+  if(token.roomId)card.dataset.journalStandeeId=token.roomId;
+ }
+ const characterId=journalCharacterIdForToken(token);if(characterId)card.dataset.journalCharacterId=characterId;
  if(audience==='gm')card.dataset.audience='gm';
  card.append(combatText('strong',token.displayName||token.name),combatText('h3',label));
  if(save)rollNode(card,'div','Target must make: '+save,'combat-required-saves');

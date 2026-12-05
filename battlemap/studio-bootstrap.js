@@ -13,6 +13,7 @@
     "./studio-miniature-scene.js",
     "./studio-miniature-paint.js",
     "./studio-webgl.js",
+    "./studio-vision-height.js",
     "./studio-engine.js",
     "./studio-path-benchmark.js",
     "./tactical-discovery.js",
