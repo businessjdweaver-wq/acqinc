@@ -32,3 +32,36 @@ console.log('minion-wave catalog tests passed');
 
 assert.equal(waves.cells({r:7,c:7},'square').length,9);
 for(const f of waves.factions)for(const m of f.minions){assert.notEqual(waves.describe(m.power,['red','yellow','blue','purple','green','black','gray']),'Unknown countdown effect.');if(m.power.effect==='damage')assert.ok(m.power.amount>=24);if(m.power.effect==='damage-all')assert.equal(m.power.amount,15);}
+
+const {story}=waves;
+assert.equal(story.starRank,2);
+assert.equal(story.sandboxOnly,true);
+assert.deepEqual(story.nodes.map(node=>node.title),[
+ 'Whispers in the Wood','The Abandoned Watchpost','Servants of the Blight',
+ 'The Hollow Eye','The Spore Cathedral','The Withering Heart'
+]);
+const manifest=require('./assets/sprites/roster-manifest.json');
+const approved=[...manifest.characters,...manifest.enemies];
+const returningRosters=[[],['thornclaw-skirmishers','thornclaw-breaker'],['smoke-stalker','scrap-hauler']];
+const playable=[];
+for(const node of story.nodes){
+ assert.ok(fs.existsSync(path.join(backgrounds,node.background+'.png')),node.background);
+ if(node.pending){
+  assert.equal(waves.find(node.encounterId),null);
+  continue;
+ }
+ assert.equal(waves.find(node.encounterId),node);
+ const lineup=node.waves.map((_,index)=>waves.waveFoes(node,index));
+ assert.deepEqual(lineup.map(wave=>wave.length),[3,2]);
+ const returning=lineup.flat().filter(foe=>foe.returningPower);
+ assert.deepEqual(returning.map(foe=>foe.returningPower),returningRosters[playable.length]);
+ for(const foe of returning){
+  assert.ok(approved.some(entry=>entry.id===foe.returningPower&&entry.asset===foe.sandboxSprite&&entry.status==='approved-idle'));
+  assert.ok(fs.existsSync(path.join(__dirname,foe.sandboxSprite)));
+ }
+ assert.equal(waves.passiveEnergy(lineup[0],Array(7).fill(0)).reduce((a,b)=>a+b,0),3-returning.filter(foe=>lineup[0].includes(foe)).length);
+ playable.push(node);
+}
+assert.deepEqual(playable.map(node=>story.nodes.indexOf(node)+1),[1,3,5]);
+assert.deepEqual(playable[0].minions,waves.factions[0].minions);
+assert.ok(playable[2].minions.at(-1).power.count>waves.factions[0].minions.at(-1).power.count);
