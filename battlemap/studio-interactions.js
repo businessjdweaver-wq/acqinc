@@ -3783,27 +3783,40 @@ function openStandeeHud(token,torchOnly=token===hudToken&&hudTorchOnly){
 function closeStandeeHud(){
  hudToken=null;el('standeeHud').hidden=true;
 }
+let hudHealthSaving=false;
 for(const [id,key] of [['hudHp','hp'],['hudTempHp','tempHp']]){
  const input=el(id);
  input.onfocus=()=>input.select();
  input.onkeydown=async e=>{
-  if(e.key!=='Enter')return;
+  if(e.key!=='Enter'||e.isComposing)return;
   e.preventDefault();e.stopPropagation();
-  const token=hudToken,value=input.value.trim();
-  if(!token||input.readOnly||input.disabled)return;
-  if(!/^[+-]?[0-9]{1,5}$/.test(value)){
-   el('standeeHudStatus').textContent='Enter a number or an adjustment such as +5 or -3.';return;
-  }
-  input.disabled=true;
+  const token=hudToken,profile=roomProfile,scene=roomState.sceneId,revision=roomRevision;
+  if(e.repeat||hudHealthSaving||!token||input.readOnly||!tokens.includes(token)||standeeHidden(token)||!canSeeStandeeStats(token))return;
+  const value=input.value.trim(),status=el('standeeHudStatus');
+  hudHealthSaving=true;
   try{
-   if(roomProfile?.gm===false){await customizeRoomObject(token,'stats',{[key]:value});await pollRoom()}
-   else{
-    const next=Number(value)+(/^[+-]/.test(value)?token[key]??0:0);
-    changeCombatStats(token,{[key]:Math.max(0,Math.min(key==='hp'?token.maxHp??99999:99999,next))});
-    openStandeeHud(token);refresh();
+   const parsed=playCombatStatValue(value,token[key],true);
+   if(parsed===null)throw Error('Enter a number or an adjustment such as +5 or -3.');
+   const next=key==='hp'?Math.min(token.maxHp??99999,parsed):parsed;
+   if(profile?.gm===false){
+    if(!ownsRoomStandee(token))return;
+    await customizeRoomObject(token,'stats',{[key]:String(next)});
+    if(roomProfile!==profile||roomState.sceneId!==scene)return;
+    if(roomRevision===revision&&tokens.includes(token))token[key]=next;
+   }else changeCombatStats(token,{[key]:next});
+   if(hudToken===token){
+    if(input.value.trim()===value)input.value=token[key]??'';
+    status.textContent=key==='hp'?'HP updated.':'Temp HP updated.';
    }
-  }catch(err){el('standeeHudStatus').textContent=err.message}
-  finally{input.disabled=false}
+   if(profile?.gm===false){
+    draw();
+    const savedValue=input.value;
+    if(roomPollTask)await roomPollTask;
+    await pollRoom();
+    if(hudToken===token&&input.value===savedValue&&savedValue===String(next))input.value=token[key]??'';
+   }else refresh();
+  }catch(err){if(hudToken===token)status.textContent=err.message}
+  finally{hudHealthSaving=false}
  };
 }
 el('standeeHudClose').onclick=closeStandeeHud;
@@ -3832,7 +3845,7 @@ el('standeeHudTarget').onclick=()=>{const token=hudToken;closeStandeeHud();armFa
 el('standeeHudForm').onsubmit=async e=>{
  e.preventDefault();
  const token=hudToken;
- if(!token||!tokens.includes(token)||standeeHidden(token)||!canSeeStandeeStats(token))return;
+ if(hudHealthSaving||!token||!tokens.includes(token)||standeeHidden(token)||!canSeeStandeeStats(token))return;
  const vision=el('hudVision').value,range=vision==='dark'?Number(el('hudDarkvision').value):0;
  const display=Object.fromEntries([...el('standeeHudForm').querySelectorAll('[data-display]')].map(input=>[hudFields[input.dataset.display],input.checked]));
  if(roomProfile?.gm===false){
@@ -3848,7 +3861,15 @@ el('standeeHudForm').onsubmit=async e=>{
   catch(err){el('standeeHudStatus').textContent=err.message}
   return;
  }
- const next=Object.fromEntries(Object.entries(hudFields).map(([id,key])=>[key,optionalNumber(id)]));
+ const next={};
+ try{
+  for(const [id,key] of Object.entries(hudFields)){
+   const value=el(id).value.trim();
+   const relative=(key==='hp'||key==='tempHp')&&/^[+-]/.test(value);
+   next[key]=relative?playCombatStatValue(value,token[key],true):optionalNumber(id);
+   if(relative&&key==='hp')next.hp=Math.min(token.maxHp??99999,next.hp);
+  }
+ }catch(err){el('standeeHudStatus').textContent=err.message;return}
  if(next.hp!=null&&token.maxHp!=null&&next.hp>token.maxHp){
   el('standeeHudStatus').textContent='Current HP cannot exceed max HP.';return;
  }
@@ -4094,6 +4115,7 @@ function positionPlayCombat(token){
  panel.style.setProperty('--combat-height',height+'px');
  return true;
 }
+let refreshPlayerCombatReadout=null;
 function updatePlayCombatStats(){
  if(!playCombatStandee)return;
  const token=playCombatStandee;
@@ -4105,6 +4127,7 @@ function updatePlayCombatStats(){
   if(input.value!==input.dataset.synced||next===input.dataset.synced)continue;
   input.value=input.dataset.synced=next;
  }
+ refreshPlayerCombatReadout?.();
  const conditions=playCombatStats?.querySelector('output');
  const text=(token.conditions||[]).map(condition=>condition.charAt(0).toUpperCase()+condition.slice(1)).join(' · ');
  if(conditions&&conditions.textContent!==text)conditions.textContent=text;
@@ -4228,8 +4251,13 @@ function renderPlayerRollProfile(token,body,tabs,reactions,sharedBlock=token.pla
  const combat=document.createElement('div');
  body.append(combat);
  if(roomProfile?.gm===false){
-  const statLine=[['HP',token.hp],['Max HP',token.maxHp??block?.maxHp],['Temp HP',token.tempHp],['AC',token.ac??block?.ac],['Save DC',token.saveDc??block?.saveDc]];
-  body.append(combatText('p',statLine.map(([label,value])=>label+' '+(value??'—')).join(' · ')));
+  const readout=document.createElement('p');
+  refreshPlayerCombatReadout=()=>{
+   const statLine=[['HP',token.hp],['Max HP',token.maxHp??block?.maxHp],['Temp HP',token.tempHp],['AC',token.ac??block?.ac],['Save DC',token.saveDc??block?.saveDc]];
+   const text=statLine.map(([label,value])=>label+' '+(value??'—')).join(' · ');
+   if(readout.textContent!==text)readout.textContent=text;
+  };
+  body.append(readout);
  }
  if(!block)combat.append(combatText('p','Waiting for character data from Beyond20. Roll from the linked sheet to populate this launcher.'));
  const initiative=profile?.initiative??token.initiativeModifier;
@@ -4859,11 +4887,12 @@ async function openOwnedStandeeCombat(token){
 function openPlayCombat(token,sharedBlock=token.plannerCombat,session=null){
  if(!playing||!tokens.includes(token)||standeeHidden(token)||roomProfile?.gm===false&&!ownsRoomStandee(token))return;
  const panel=el('playCombatDialog'),body=combatElement('playCombatBody');
- closeStandeeHud();
+ if(!session)closeStandeeHud();
  playCombatStandee=selected=token;
  combatElement('playCombatTitle').textContent=token.displayName||token.name||'Standee';
  const player=roomProfile?.gm===false;
  playCombatStats=null;
+ refreshPlayerCombatReadout=null;
  body.replaceChildren(...(player?[]:[renderPlayCombatStats(token)]));
  const tabs=combatElement('combatTabs'),reactions=combatElement('combatReactions');
  tabs.replaceChildren();reactions.replaceChildren();tabs.hidden=reactions.hidden=!sharedBlock;
