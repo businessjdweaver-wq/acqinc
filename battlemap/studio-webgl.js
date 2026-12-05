@@ -654,6 +654,49 @@ function studioWebGLPatternTile(...patterns){
  studioWebGLPatternTiles.set(key,tile);
  return tile;
 }
+// Render the authoritative Standard door decorations onto a reusable atlas tile.
+// No additional world geometry is needed, so door collision, fog and LOS remain unchanged.
+const studioWebGLDoorTiles=new Map();
+function studioWebGLDoorUV(world){
+ if(!Array.isArray(world)||world.length!==4)return null;
+ const [origin,right,,upper]=world;
+ const horizontal=right.map((v,i)=>v-origin[i]),vertical=upper.map((v,i)=>v-origin[i]);
+ const dot=(a,b)=>a.reduce((sum,value,i)=>sum+value*b[i],0);
+ const hh=dot(horizontal,horizontal),hv=dot(horizontal,vertical),vv=dot(vertical,vertical);
+ const determinant=hh*vv-hv*hv;
+ if(determinant<1e-10)return null;
+ return point=>{
+  const delta=point.map((v,i)=>v-origin[i]),dh=dot(delta,horizontal),dv=dot(delta,vertical);
+  // Keep the edge texels in the same tile (the terrain atlas repeats other patterns).
+  const bound=v=>Math.max(.002,Math.min(.998,v));
+  return [bound((dh*vv-dv*hv)/determinant),bound((dv*hh-dh*hv)/determinant)];
+ };
+}
+function studioWebGLDoorTile(face){
+ if(!face.doorFace||face.windowPane||face.doorDetailReverse===undefined||!face.p?.details)return null;
+ const key=JSON.stringify([face.p.details,!!face.pathOpening,!!face.doorDetailReverse]);
+ if(studioWebGLDoorTiles.has(key))return studioWebGLDoorTiles.get(key);
+ const tile=document.createElement('canvas');
+ tile.width=tile.height=128;
+ const brush=tile.getContext('2d');
+ brush.save();
+ brush.scale(128,128);
+ brush.lineWidth=1.3/128;
+ // Both paths use paintDoorDetails(), including its hinge marks, panel layouts,
+ // metalwork, optional glazing and the reverse-side orientation.
+ const previousContext=ctx;
+ try{
+  ctx=brush;
+  paintDoorDetails({...face,projected:[[0,0],[1,0],[1,1],[0,1]]});
+ }finally{
+  ctx=previousContext;
+  brush.restore();
+ }
+ if(studioWebGLDoorTiles.size>=96)studioWebGLDoorTiles.delete(studioWebGLDoorTiles.keys().next().value);
+ studioWebGLDoorTiles.set(key,tile);
+ return tile;
+}
+
 function studioWebGLBaseColor(face,theme){
  const {p}=face;
  if(!p)return theme?.ground||face.fill||'#e2d4b5';
@@ -677,7 +720,15 @@ function studioWebGLBaseColor(face,theme){
  return face.fill;
 }
 function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
- if(preferences.graphicsQuality===3||face.rememberedFog||face.flatColumn)return null;
+ if(face.rememberedFog||face.flatColumn)return null;
+ // Door decoration is a thin transparent texture on the existing leaf faces;
+ // keep it available even in the low-detail WebGL quality preset.
+ const doorUV=face.doorFace&&!face.windowPane?studioWebGLDoorUV(face.world):null;
+ if(doorUV){
+  const image=studioWebGLDoorTile(face);
+  if(image)return {image,uv:doorUV};
+ }
+ if(preferences.graphicsQuality===3)return null;
  const {world,p,capPattern,sidePattern}=face,edge=face.edge??4;
  const flat=world.every(point=>Math.abs(point[2]-world[0][2])<1e-6);
  const groundTop=!p||face.z!==null&&p.groundSurface;
