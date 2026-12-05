@@ -747,8 +747,9 @@
   title:'The Withering Heart',
   starRank:2,
   previewOnly:true,
-  pathId:'ashes_01',
-  afterNodeId:'captain',
+  pathId:'withering_heart_01',
+  chapter:3,
+  requiresFinale:{pathId:'ashes_01',nodeId:'captain'},
   intro:'The Ashen Captain’s fires awakened an ancient fungal corruption. Its roots connect the blighted grove to a heart deep beneath the forest.',
   nodes:[
    {id:'whispers-in-the-wood',title:'Whispers in the Wood',background:'a_wide_panoramic_pixel_art_fantasy_forest_clearin',

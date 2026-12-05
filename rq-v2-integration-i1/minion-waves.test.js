@@ -37,8 +37,10 @@ const {story}=waves;
 assert.equal(story.starRank,2);
 assert.equal(story.previewOnly,true);
 require('./adventure-path.js');
-const chapter=globalThis.RQV2AdventurePath.paths[story.pathId];
-assert.equal(chapter.finaleId,story.afterNodeId);
+const previousChapter=globalThis.RQV2AdventurePath.paths[story.requiresFinale.pathId];
+assert.equal(story.chapter,3);
+assert.equal(previousChapter.chapter,2);
+assert.equal(previousChapter.finaleId,story.requiresFinale.nodeId);
 assert.deepEqual(story.nodes.map(node=>node.title),[
  'Whispers in the Wood','The Abandoned Watchpost','Servants of the Blight',
  'The Hollow Eye','The Spore Cathedral','The Withering Heart'

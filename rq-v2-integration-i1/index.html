@@ -1363,7 +1363,7 @@ window.addEventListener('hashchange',launchReview);
  const picker=document.getElementById('adventurePartyPicker'),partyFrame=document.getElementById('adventurePartyFrame');
  let pendingNode=null,pendingUser=null;
  document.getElementById('adventurePartyCancel').addEventListener('click',()=>{picker.hidden=true;modal.classList.remove('party-mode');window.replaceEmbeddedView(partyFrame,'about:blank');pendingNode=null;});
- async function selectParty(node,user,cleared){
+ async function selectParty(node,user){
   reportCombatLaunch('party picker opened',node.id);
   pendingNode=node;pendingUser=user;picker.hidden=false;modal.classList.add('party-mode');
   document.getElementById('adventurePartyHeading').textContent='Choose party · '+node.name;document.getElementById('adventurePartyHeading').style.color='';
@@ -1489,28 +1489,24 @@ window.addEventListener('hashchange',launchReview);
    if(error)throw error;
    const keys=(data||[]).map(row=>row.path_id+':'+row.node_id);
    adventureClearKeys=keys;adventurePuzzleResults=readPuzzleResults(user.id);
-   const states=Object.fromEntries(RQV2AdventurePath.status(pathId,keys).map(row=>[row.id,row.state]));
-   const cleared=keys.includes('village_01:crisis');
-   picker.hidden=true;pendingNode=null;
-   status.textContent='Chapter 1 · ★ Background-rank party required · Unverified preview clears unlock test branches only; no rewards or permanent progression.';
-   // Responsive two-lane map: explicit connections, accessible node buttons,
-   // and locked prerequisites.
-   host.style.cssText='display:block;width:100%;min-width:0;margin-top:18px;box-sizing:border-box;isolation:isolate';
    const story=RQMinionWaves.story;
-   const previewNodes=pathId===story.pathId?story.nodes:[];
-   const previewUnlocked=states[story.afterNodeId]==='completed';
-   const previewById=Object.fromEntries(previewNodes.map(node=>[node.id,node]));
-   const nodes=[...RQV2AdventurePath.paths[pathId].nodes,...previewNodes.map(node=>({...node,name:node.title}))];
+   const isStoryPreview=pathId===story.pathId;
+   const previewUnlocked=keys.includes(RQV2AdventurePath.completionKey(story.requiresFinale.pathId,story.requiresFinale.nodeId));
+   const chapterOneCleared=keys.includes('village_01:crisis');
+   if(isStoryPreview&&!previewUnlocked)return showAdventurePath(story.requiresFinale.pathId);
+   const states=isStoryPreview?{}:Object.fromEntries(RQV2AdventurePath.status(pathId,keys).map(row=>[row.id,row.state]));
+   picker.hidden=true;pendingNode=null;
+   host.style.cssText='display:block;width:100%;min-width:0;margin-top:18px;box-sizing:border-box;isolation:isolate';
+   const previewById=isStoryPreview?Object.fromEntries(story.nodes.map(node=>[node.id,node])):{};
+   const nodes=isStoryPreview?story.nodes.map(node=>({...node,name:node.title})):RQV2AdventurePath.paths[pathId].nodes;
    const byId=Object.fromEntries(nodes.map(n=>[n.id,n]));
-   const rows=pathId==='ashes_01'?[['lumbermill',null],['sluice','scavengers'],['grove','tower'],['captain',null]]:[['village',null],['harvest','merchant'],['granary','lore'],['crisis',null]];
-   rows.push(...previewNodes.map(node=>[node.id,null]));
+   const rows=isStoryPreview?story.nodes.map(node=>[node.id,null]):pathId==='ashes_01'?[['lumbermill',null],['sluice','scavengers'],['grove','tower'],['captain',null]]:[['village',null],['harvest','merchant'],['granary','lore'],['crisis',null]];
    const mapGrid=document.createElement('div');
    mapGrid.style.cssText='position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(105px,auto);column-gap:10px;row-gap:38px;padding:8px 0 22px;min-width:0;width:100%;box-sizing:border-box';
    const connectors=document.createElementNS('http://www.w3.org/2000/svg','svg');
    connectors.setAttribute('viewBox','0 0 100 100');connectors.setAttribute('preserveAspectRatio','none');connectors.setAttribute('aria-hidden','true');
    connectors.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;overflow:visible';
-   const links=pathId==='ashes_01'?[['lumbermill','sluice'],['lumbermill','scavengers'],['sluice','grove'],['scavengers','tower'],['grove','captain'],['tower','captain']]:[['village','harvest'],['village','merchant'],['harvest','granary'],['merchant','lore'],['granary','crisis'],['lore','crisis']];
-   previewNodes.forEach((node,index)=>links.push([index?previewNodes[index-1].id:story.afterNodeId,node.id]));
+   const links=isStoryPreview?story.nodes.slice(1).map((node,index)=>[story.nodes[index].id,node.id]):pathId==='ashes_01'?[['lumbermill','sluice'],['lumbermill','scavengers'],['sluice','grove'],['scavengers','tower'],['grove','captain'],['tower','captain']]:[['village','harvest'],['village','merchant'],['harvest','granary'],['merchant','lore'],['granary','crisis'],['lore','crisis']];
    // Draw lines after layout, using actual card coordinates so mobile text wrapping
    // never causes a connector to miss its node.
    const cardById={};
@@ -1539,7 +1535,7 @@ window.addEventListener('hashchange',launchReview);
     for(let col=0;col<2;col++){
      const id=rows[row][col];if(!id)continue;
      const node=byId[id],preview=previewById[id];
-     const state=preview?(previewUnlocked?'available':'locked'):states[id];
+     const state=preview?'available':states[id];
      const card=document.createElement('article');cardById[id]=card;
      card.style.cssText='position:relative;z-index:1;min-width:0;box-sizing:border-box;padding:12px 10px;border:2px solid '+(state==='completed'?'#61c6a4':state==='available'?'#d7b36c':'#68788b')+';border-radius:12px;background:'+(state==='completed'?'#173b34':state==='available'?'#303441':'#222a35')+';overflow-wrap:normal;word-break:normal';
      card.style.gridColumn=col===0&&!rows[row][1]?'1 / 3':String(col+1);
@@ -1551,20 +1547,8 @@ window.addEventListener('hashchange',launchReview);
      detail.textContent=pathId==='ashes_01'&&!['lumbermill','sluice','scavengers','grove','tower','captain'].includes(id)?'In design · not yet playable':state==='locked'?(hints[id]||'Complete prerequisite encounters to unlock'):node.type==='finale'?'Finale · The Ashen Captain':node.type+' · '+state;
      card.append(title,detail);
      if(preview){
-      const chapterStart=preview===previewNodes[0];
-      if(chapterStart){
-       const heading=document.createElement('h3');
-       heading.textContent=story.title+' · Preview';
-       heading.style.margin='0 0 8px';
-       card.prepend(heading);
-      }
-      detail.textContent=preview.pending?'Pending · '+preview.pending:!previewUnlocked?'Defeat The Ashen Captain to unlock the preview.':'Two-star battle · Preview';
-      if(chapterStart){
-       const context=document.createElement('p');
-       context.textContent=story.intro;
-       card.insertBefore(context,detail);
-      }
-      if(previewUnlocked&&!preview.pending){
+      detail.textContent=preview.pending?'Pending · '+preview.pending:'Two-star battle · Preview';
+      if(!preview.pending){
        const button=document.createElement('button');
        button.type='button';
        button.textContent='Play preview →';
@@ -1577,7 +1561,7 @@ window.addEventListener('hashchange',launchReview);
       const button=document.createElement('button');button.type='button';
       button.textContent=state==='completed'?'Replay':'Play →';button.setAttribute('aria-label',(state==='completed'?'Replay ':'Choose party for ')+node.name);
       button.style.cssText='margin-top:12px;padding:10px 6px;min-height:42px;font-size:14px;width:100%;white-space:nowrap';
-      button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();reportCombatLaunch('replay/play handler invoked',node.id);try{selectParty(node,user,cleared)}catch(err){reportCombatLaunch('party picker ERROR',err.message)}});card.append(button);
+      button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();reportCombatLaunch('replay/play handler invoked',node.id);try{selectParty(node,user)}catch(err){reportCombatLaunch('party picker ERROR',err.message)}});card.append(button);
      }
      mapGrid.append(card);
     }
@@ -1585,11 +1569,33 @@ window.addEventListener('hashchange',launchReview);
    const legend=document.createElement('p');legend.className='muted';
    legend.style.cssText='font-size:13px;margin:4px 0 10px';
    legend.textContent='✓ Completed (replayable) · ◇ Available · 🔒 Locked · Solid paths: completed route · Dashed paths: unfinished route';
-   if(cleared){const chapterNav=document.createElement('button');chapterNav.type='button';chapterNav.textContent=pathId==='ashes_01'?'← Chapter I: Trouble in the Village':'Chapter II ★★: Ashes of the Raid →';chapterNav.style.cssText='padding:10px 14px;margin:8px 0';chapterNav.onclick=()=>void showAdventurePath(pathId==='ashes_01'?'village_01':'ashes_01');host.append(chapterNav)}
-   host.append(mapGrid,legend);
+   function chapterLink(label,target,disabled=false){
+    const button=document.createElement('button');
+    button.type='button';button.textContent=label;button.disabled=disabled;
+    button.style.cssText='padding:10px 14px;margin:8px 0';
+    button.onclick=()=>void showAdventurePath(target);
+    return button;
+   }
+   if(isStoryPreview){
+    host.append(chapterLink('← Chapter II: Ashes of the Raid','ashes_01'));
+    const heading=document.createElement('h3');
+    heading.textContent='Chapter III · '+story.title;
+    const intro=document.createElement('p');
+    intro.textContent=story.intro;
+    host.append(heading,intro,mapGrid);
+   }else{
+    if(pathId==='ashes_01')host.append(chapterLink('← Chapter I: Trouble in the Village','village_01'));
+    else if(chapterOneCleared)host.append(chapterLink('Chapter II ★★: Ashes of the Raid →','ashes_01'));
+    host.append(mapGrid);
+    if(pathId==='ashes_01'){
+     const next=chapterLink('Chapter III ★★: '+story.title+' →',story.pathId,!previewUnlocked);
+     cardById[story.requiresFinale.nodeId].append(next);
+    }
+    host.append(legend);
+   }
    requestAnimationFrame(paintLinks);
    if(typeof ResizeObserver!=='undefined'){mapObserver=new ResizeObserver(paintLinks);mapObserver.observe(mapGrid);}
-   status.textContent=pathId==='ashes_01'?'Chapter II · ★★ Ashes of the Raid · Defeat The Ashen Captain to unlock The Withering Heart preview. Preview battles use a preset party and award no rewards.':'Chapter I · ★ Background-rank party required · Finish either branch to reach Village Crisis.';
+   status.textContent=isStoryPreview?'Two-star preview · Battles use a preset party and award no rewards.':pathId==='ashes_01'?(previewUnlocked?'Chapter II · ★★ Ashes of the Raid':'Chapter II · ★★ Ashes of the Raid · Defeat The Ashen Captain to unlock Chapter III.'):'Chapter I · ★ Background-rank party required · Finish either branch to reach Village Crisis.';
 
   }catch(err){status.textContent='Progression unavailable: '+err.message;}
  }
