@@ -7055,6 +7055,8 @@ function updatePerformanceReadout(){
   latest.cameraFrameMs!=null?'Camera draw interval '+latest.cameraFrameMs+' ms':latest.cameraReleaseMs!=null?'Release to settled draw complete '+latest.cameraReleaseMs+' ms':'',
   latest.cameraInputCount?'Camera inputs merged into this draw: '+latest.cameraInputCount+' · input to draw start '+latest.cameraInputToDrawStartMs+' ms':'',
   latest.webGLProjectionMs!=null?'WebGL ms: projection '+latest.webGLProjectionMs+' / occlusion order '+latest.webGLOcclusionOrderMs+' / submission '+latest.webGLSubmitMs+' / overlays '+latest.webGLOverlayMs:'',
+  latest.webGLOverlayParts?Object.entries(latest.webGLOverlayParts).sort((a,b)=>b[1]-a[1])
+   .slice(0,3).map(([name,ms])=>name+' '+ms+' ms').join(' · '):'',
   'Paint ms: ground '+latest.groundMs+' / faces '+latest.facePaintMs+' / overlays '+latest.overlayMs,
   latest.paintBreakdown?Object.entries(latest.paintBreakdown).map(([name,data])=>name+' '+data.ms+' ms ('+data.calls+')').join(' · '):'',
   'Last redraw: ordering '+latest.orderMs+' ms · lighting '+latest.lightingMs+' ms · '+latest.faces+' faces',
@@ -7149,9 +7151,14 @@ rendererComparisonButton.onclick=async()=>{
     const settleStart=performance.now();
     draw('Test: '+gesture+' settled',gesture==='Pan');
     const settleDrawMs=roundedMs(performance.now()-settleStart);
+    const settleOverlayParts=performanceSamples.at(-1)?.webGLOverlayParts??null;
     await nextFrame();
     const settleToNextFrameMs=roundedMs(performance.now()-settleStart);
-    results.push({renderer,gesture,samples,settleDrawMs,settleToNextFrameMs,
+    const overlayNames=new Set(samples.flatMap(sample=>Object.keys(sample.webGLOverlayParts??{})));
+    const overlayTimingMs=Object.fromEntries([...overlayNames].map(name=>[
+     name,cameraTimingPercentiles(samples.map(sample=>sample.webGLOverlayParts??{}),name)
+    ]).sort((a,b)=>b[1].p50-a[1].p50));
+    results.push({renderer,gesture,samples,settleDrawMs,settleToNextFrameMs,overlayTimingMs,settleOverlayParts,
      drawP95Ms:cameraTimingPercentiles(samples,'fullDrawMs').p95,
      frameP95Ms:cameraTimingPercentiles(samples,'frameMs').p95,
      reusedFrames:samples.filter(sample=>sample.panSnapshot||sample.webGLTerrainReused).length});

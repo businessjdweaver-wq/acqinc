@@ -1004,15 +1004,33 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
   ctx.restore();
  }
  recordPhase('webGLStandeePaintMs');
- for(const token of allowed){
-  const aura=visibleStandeeAura(token);
-  if(aura)drawAreaVolume(aura);
- }
- drawAreaTemplates();drawRoute();positionMoveActions();
- drawStandeeMarks();drawFloorElevationLabels(true);updateStandeeTally();
- const readouts=drawStandeeNames();
- drawInitiativePing();drawBoardPings();updateMapHandleLayer(blockers,readouts);updateObjectHandleHover();
- drawArcaneEyes();drawJournalPins();positionCharacterPanel();updatePlayCombatStats();
+ const overlayParts=performanceDraw?(performanceDraw.webGLOverlayParts={}):null;
+ const overlay=(name,paint)=>{
+  if(!overlayParts)return paint();
+  const start=performance.now();
+  const result=paint();
+  overlayParts[name]=roundedMs(performance.now()-start);
+  return result;
+ };
+ overlay('standee auras',()=>{
+  for(const token of allowed){
+   const aura=visibleStandeeAura(token);
+   if(aura)drawAreaVolume(aura);
+  }
+ });
+ overlay('area templates',drawAreaTemplates);
+ overlay('route and movement controls',()=>{drawRoute();positionMoveActions()});
+ overlay('standee marks',drawStandeeMarks);
+ overlay('elevation labels',()=>drawFloorElevationLabels(true));
+ overlay('standee tally',updateStandeeTally);
+ const readouts=overlay('standee names and readouts',drawStandeeNames);
+ overlay('initiative and board pings',()=>{drawInitiativePing();drawBoardPings()});
+ overlay('map handles and visibility',()=>updateMapHandleLayer(blockers,readouts));
+ overlay('handle hover',updateObjectHandleHover);
+ overlay('arcane eyes',drawArcaneEyes);
+ overlay('journal pins',drawJournalPins);
+ overlay('character panel position',positionCharacterPanel);
+ overlay('combat stats',updatePlayCombatStats);
  el('startup').hidden=true;
  recordPhase('webGLOverlayMs');
  }finally{studioWebGLOverlayTokens=null}
