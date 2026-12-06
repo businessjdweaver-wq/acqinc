@@ -713,20 +713,33 @@ function statusTooltip(mark){
  tip.style.top=Math.max(4,bounds.top+mark.y-mark.radius-tip.offsetHeight-4)+'px';
 }
 function drawStandeeMarks(source=faces,reset=true){
+ const timing=performanceDraw?(performanceDraw.standeeMarkParts??={targetLinksMs:0,preparationMs:0,paintMs:0}):null;
+ let linksByStandee;
  if(reset)statusMarks.length=0;
  for(const f of source){
   if(!f.standee||f.dead||dimensionDoorHidden.has(f.p.roomId)||standeeObscured(f.p))continue;
+  if(!linksByStandee){
+   const start=timing?performance.now():0;
+   linksByStandee=collectStandeeTargetMarkers();
+   if(timing)timing.targetLinksMs+=performance.now()-start;
+  }
+  const prepareStart=timing?performance.now():0;
   const p=f.p,marks=Array.isArray(p.conditions)?p.conditions:[];
   const original=f.preview&&carry?carriedMembers().find(member=>member===carry.piece?ghost===p:member.roomId&&member.roomId===p.roomId||member.trackingId&&member.trackingId===p.trackingId):null;
-  const links=targetMarkers(original??p),squad=squadBadges[p.squad];
+  const links=linksByStandee.get(original??p)??[],squad=squadBadges[p.squad];
   const blood=standeeBloodLevel(p);
   const manual=(p.manualTarget||isPendingAreaTarget(original??p))&&!p.incognito&&!p.conditions?.includes('invisible');
-  if(!manual&&!links.length&&!marks.length&&!squad&&!blood&&!p.torch)continue;
+  if(!manual&&!links.length&&!marks.length&&!squad&&!blood&&!p.torch){
+   if(timing)timing.preparationMs+=performance.now()-prepareStart;
+   continue;
+  }
   const [left,right]=f.projected,center=f.miniatureMarkX??(left[0]+right[0])/2;
   const scale=markerScale(f.baseWidth),y=(f.artTop??left[1])-10*scale;
   const icons=[...(manual?[{color:'#d83336',bullseye:true}]:[]),...links,...marks.map(id=>({id,icon:standeeConditions[id],color:conditionColors[id]})),...(squad?[{...squad,squad:true}]:[]),...(blood?[{icon:'♦'.repeat(blood),color:'#9e171b',blood:true}]:[]),...(p.torch?[{torch:true}]:[])];
+  if(timing)timing.preparationMs+=performance.now()-prepareStart;
+  const paintStart=timing?performance.now():0;
   ctx.save();
-  const widths=icons.map(icon=>icon.blood?14+10*(standeeBloodLevel(p)-1):13);
+  const widths=icons.map(icon=>icon.blood?14+10*(blood-1):13);
   let cursor=center-(widths.reduce((sum,w)=>sum+w,0)+4*(icons.length-1))*scale/2;
   icons.forEach(({id,icon,color,bullseye,mutual,squad,ink,blood,torch},i)=>{
    const x=cursor+widths[i]*scale/2;cursor+=(widths[i]+4)*scale;
@@ -775,6 +788,7 @@ function drawStandeeMarks(source=faces,reset=true){
    if((!color||squad)&&icon){ctx.font=(11*scale)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=ink||(squad?'#fff1d9':'#33261c');ctx.fillText(icon,x,y)}
   });
   ctx.restore();
+  if(timing)timing.paintMs+=performance.now()-paintStart;
  }
 }
 const bloodArt=new WeakMap();
@@ -983,17 +997,29 @@ function trackingFacing(actor){
  const [x,y]=basePoint(actor),[tx,ty]=basePoint(carry?.piece===target&&ghost?ghost:target);
  return tx===x&&ty===y?actor.facing:facingForHeading(Math.atan2(ty-y,tx-x));
 }
-function targetMarkers(token){
- const links=[];
+function collectStandeeTargetMarkers(onlyToken=null){
+ const links=new Map(),visible=new Map();
+ const canMark=token=>{
+  if(!visible.has(token))visible.set(token,!token.conditions?.includes('dead')&&!standeeHidden(token));
+  return visible.get(token);
+ };
+ const add=(token,bullseye,color)=>{
+  if(onlyToken&&onlyToken!==token)return;
+  if(!links.has(token))links.set(token,[]);
+  links.get(token).push({bullseye,color});
+ };
  tokens.forEach((actor,i)=>{
-  if(standeeHidden(actor)||actor.conditions?.includes('dead'))return;
   const target=trackedTarget(actor);
-  if(!target||target===actor||standeeHidden(target)||target.conditions?.includes('dead'))return;
-  if(actor===token||target===token){
-   links.push({bullseye:target===token,color:'hsl('+((i*137.508+12)%360)+' 58% 43%)'});
-  }
+  if(!target||target===actor||onlyToken&&onlyToken!==actor&&onlyToken!==target)return;
+  if(!canMark(actor)||!canMark(target))return;
+  const color='hsl('+((i*137.508+12)%360)+' 58% 43%)';
+  add(actor,false,color);
+  add(target,true,color);
  });
  return links;
+}
+function targetMarkers(token){
+ return collectStandeeTargetMarkers(token).get(token)??[];
 }
 function hasTrackedTargetMark(token){
  return targetMarkers(token).length>0;
@@ -13874,7 +13900,7 @@ for(const type of ['pointerover','pointermove','pointerdown','pointerup'])canvas
 canvas.parentElement.addEventListener('pointerleave',()=>{
  mapHandlePointer=null;updateObjectHandleHover();
 });
-function drawPathObjectHandles(standeeReadouts){
+function drawPathObjectHandles(standeeReadouts,cameraVisible){
  const existing=new Map([...visionMarkers.children].filter(node=>node.dataset.pathHandle).map(node=>[node.dataset.pathHandle,node]));
  const place=(id,world,label,caption,action,opening=null,nearby=false)=>{
   const anchor=point(...world),[x,y]=anchor;
@@ -13915,7 +13941,9 @@ function drawPathObjectHandles(standeeReadouts){
      if(span<1e-6)continue;
      const normal=[-(b[1]-a[1])/span,(b[0]-a[0])/span];
      const offset=wall.thickness/2+.06;
-     const cameraVisible=cameraHandleTest(visionBlockers());
+     const [x,y]=point(...anchor,z);
+     if(x<0||x>W||y<0||y>H)continue;
+     cameraVisible??=cameraHandleTest(visionBlockers());
      let visible=false;
      for(const fraction of [.5,.2,.8]){
       for(const side of [-1,1]){
@@ -14096,7 +14124,7 @@ function drawVisionObjects(blockers,standeeReadouts){
   if(button.hidden!==hidden)button.hidden=hidden;
  }
  for(const node of visionMarkers.children)if(node.visionObject&&!active.has(node))node.remove();
- drawPathObjectHandles(standeeReadouts);
+ drawPathObjectHandles(standeeReadouts,cameraVisible);
 }
 function editRoomFinish(room){
  const dialog=document.createElement('dialog'),form=document.createElement('form'),heading=document.createElement('h2');
