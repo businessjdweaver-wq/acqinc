@@ -7240,7 +7240,7 @@ el('performanceTextureTest').onclick=async()=>{
  if(drag||carry||cameraDetailTimer!==null||!W||!H||document.hidden){
   status.textContent='Keep the map visible and the camera still before testing.';return;
  }
- if(preferences.graphicsQuality===3){
+ if(!preferences.graphicsTextures){
   status.textContent='Select a textured graphics preset before testing.';return;
  }
  const view=()=>JSON.stringify([currentSceneId,W,H,devicePixelRatio,angle,tilt,zoom,panX,panY,topDown,preferences.graphicsQuality]);
@@ -7723,9 +7723,10 @@ function paintFocusCutaway(face){
  return true;
 }
 function battlefieldPixelRatio(quality,cameraPreview){
- // Preserve standee art in Sharp while retaining the simplified terrain pass.
- const lowResolution=cameraPreview&&!(quality===2&&carry);
- return Math.min(devicePixelRatio||1,lowResolution?.5:quality===2?2:quality===1?1:quality===3?.65:.8);
+ // Preserve standee art during camera previews while honoring the player's
+ // independent resolution preference for normal rendering.
+ const lowResolution=cameraPreview&&!(preferences.graphicsResolution&&carry);
+ return Math.min(devicePixelRatio||1,lowResolution?.5:preferences.graphicsResolution?2:.8);
 }
 function panOverlap(width,height,dx,dy,gutter){
  if(!dx&&!dy)return null;
@@ -7794,7 +7795,7 @@ function reusePaintedPan(frame,ratio){
  }
  if(!frame||frame.preview||frame.width!==W||frame.height!==H||frame.angle!==angle||frame.tilt!==tilt||
   frame.zoom!==zoom||frame.topDown!==topDown||!playing||carry||
-  preferences.graphicsQuality!==2||ghost||floorEdit||cutter||windowPreview||preferencePreview||pingFrame!==null||
+  !preferences.graphicsDetailedLighting||ghost||floorEdit||cutter||windowPreview||preferencePreview||pingFrame!==null||
   areas.some(a=>a.shape==='appearance'&&(a.appearance?.backdrop||a.appearance?.overlay))){
   clearPanPaint();return null;
  }
@@ -7958,7 +7959,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  const {width,height}=canvas.getBoundingClientRect();
  if(!width||!height)return;
  const quality=preferences.graphicsQuality;
- const showTerrainTextures=quality!==3;
+ const showTerrainTextures=preferences.graphicsTextures;
  const preserveCameraTextures=cameraPreview&&cameraPanPreview||action==='Test: Pan preview'||action==='Test: Orbit preview';
  const paintTerrainTextures=showTerrainTextures&&(!simplified||preserveCameraTextures);
  const flatTerrainTextures=showTerrainTextures&&simplified&&!paintTerrainTextures;
@@ -7994,7 +7995,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  const showLighting=(roomProfile?.gm===false||playing&&(!gmIgnoreLighting||!!gmVisionObserver()))&&(wallRooms().some(a=>a.dark)||areas.some(a=>a.shape==='room'&&a.dark)||!!appearance?.ambient?.enabled||tokens.some(t=>t.torch&&!t.incognito));
  const blockers=showLighting||roomProfile?.gm===false?visionBlockers():[];
  const overviewFog=playerFogOverview();
- const stage=progressiveLightFrame(action,!overviewFog&&!studioWebGLCapture&&showLighting&&!cameraPreview&&!simplified&&!carry&&quality===2);
+ const stage=progressiveLightFrame(action,!overviewFog&&!studioWebGLCapture&&showLighting&&!cameraPreview&&!simplified&&!carry&&preferences.graphicsDetailedLighting);
  const interiorVision=overviewFog?null:roomInteriorVisibility(blockers);
  const sampleWallSurfaces=showLighting||mapFogEnabled();
  playerCameraCutaway=studioWebGLCapture?null:buildPlayerCameraCutaway();
@@ -8652,8 +8653,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  const playerStandeeFaces=[];
  const sceneDark=showLighting;
  if(performanceDraw&&stage)performanceDraw.progressiveLighting=stage.phase;
- const lightEdgeDepth=simplified&&!carry||cameraPreview||lightOrbit||quality===0||quality===3?0:quality===4?1:quality===2?3:2;
- const sharpLight=quality===2&&lightEdgeDepth>0;
+ const lightEdgeDepth=simplified&&!carry||cameraPreview||lightOrbit||!preferences.graphicsDetailedLighting?0:3;
+ const sharpLight=preferences.graphicsDetailedLighting&&lightEdgeDepth>0;
  const lightEdgeBudget={remaining:240};
  const lightRanges=sceneDark&&lightEdgeDepth?(lightingFrame?.lights??activeLights()).map(light=>({
   source:lightRangeCenter(light),
@@ -8665,7 +8666,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  }:null;
  if(stage){stage.ranges=lightRanges;stage.shadowSample=shadowSample}
  const tintLightPatch=(target,projection)=>{
-  const tint=roomLighting(target,lightBlockers,quality===2);
+  const tint=roomLighting(target,lightBlockers,preferences.graphicsDetailedLighting);
   if(tint)polygon(projection,tint,null);
  };
  function shadeTerrain(face){
@@ -8709,8 +8710,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    // In player top-down view, refine light boundaries across floor tiles,
    // even when Sharp quality is off. A shared budget avoids per-cell
    // exhaustion causing large square discontinuities.
-   const playerFloorLight=topDown&&roomProfile?.gm===false&&!face.p&&quality>0;
-   const smoothLight=quality===2||playerFloorLight;
+   const playerFloorLight=topDown&&roomProfile?.gm===false&&!face.p&&preferences.graphicsDetailedLighting;
+   const smoothLight=preferences.graphicsDetailedLighting||playerFloorLight;
    const depth=playerFloorLight?Math.max(3,lightEdgeDepth):lightEdgeDepth;
    const patchBudget=sharpLight?{remaining:21,shadowProbes:5}:lightEdgeBudget;
    const screen=projection??(overlap?points.map(vertex=>point(...vertex)):null);
@@ -8863,7 +8864,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   const siding=themed&&theme.sidePattern==='barn'&&f.z===null&&barnWall(f.p);
   const groundTop=f.z!==null&&f.p.groundSurface&&!f.preview,naturalVolumeTop=naturalTerrainTop(f)&&!f.preview;
   if(groundTop)polygon(f.projected,theme?.ground||'#e2d4b5',outline);
-  else if(naturalSide&&(quality===0||!showTerrainTextures))polygon(f.projected,f.fill,outline);
+  else if(naturalSide&&(!preferences.graphicsResolution||!showTerrainTextures))polygon(f.projected,f.fill,outline);
   else if(naturalSide){
    const surface=measurePaint('materialTexture',()=>texture(f.fill,'natural-'+f.naturalTerrain.material,false,f.naturalTerrain));
    if(flatTerrainTextures)polygon(f.projected,averageTerrainColor(surface),null);else mapImage(surface,f.projected);
@@ -8874,7 +8875,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   else if(f.preview||!f.p)polygon(f.projected,f.fill,outline);
   else if(f.shaped)polygon(f.projected,f.fill,outline);
   else if(f.p.plainFaces?.[f.edge??4])polygon(f.projected,f.z===null?'#c9b694':'#e7d8b7',outline);
-  else if(quality===0||!showTerrainTextures)polygon(f.projected,f.material?.startsWith('flow')||f.material==='fountain-pool'?'#bbc8bf':f.z===null?'#c9b694':'#e7d8b7',outline);
+  else if(!preferences.graphicsResolution||!showTerrainTextures)polygon(f.projected,f.material?.startsWith('flow')||f.material==='fountain-pool'?'#bbc8bf':f.z===null?'#c9b694':'#e7d8b7',outline);
   else{
    const surface=measurePaint('materialTexture',()=>texture(f.fill,f.material||f.p.type,f.z!==null));
    if(flatTerrainTextures)polygon(f.projected,averageTerrainColor(surface),null);else mapImage(surface,f.projected);
@@ -9658,7 +9659,7 @@ function runProgressiveLightSlice(){
  progressiveLightTimer=null;
  const job=progressiveLight;
  if(!job)return;
- if(job.key!==progressiveViewKey()||preferences.graphicsQuality!==2){progressiveLight=null;return}
+ if(job.key!==progressiveViewKey()||!preferences.graphicsDetailedLighting){progressiveLight=null;return}
  if(document.hidden||carry||drag||roomMoving||moveConfirmPending||performance.now()-lastProgressiveInput<100){
   scheduleProgressiveLightSlice();return;
  }
@@ -12494,7 +12495,7 @@ function positionMapCompass(){
   let radius=0;
   for(const id of ['E','W']){
    const label=el('mapCompass'+id),print=label.querySelector('.map-compass-print'),scale=prefs.sizes[id]/100;
-   label.style.fontSize=(13*scale)+'px';label.style.color=prefs.color;
+   label.style.fontSize=(13*scale)+'px';label.style.color=prefs.colors[id];label.hidden=scale===0;
    print.style.transform='matrix('+ex+','+ey+','+sx+','+sy+',0,0)';
    label.style.left=(offsetX+railX)+'px';label.style.top=(offsetY+railY)+'px';
    const rect=label.getBoundingClientRect();
@@ -12512,7 +12513,7 @@ function positionMapCompass(){
   const edge=rayExit(vx,vy);
   if(!Number.isFinite(edge))continue;
   const label=el('mapCompass'+id),print=label.querySelector('.map-compass-print'),scale=prefs.sizes[id]/100;
-  label.style.color=prefs.color;label.style.fontSize=((id==='N'?14:13)*scale)+'px';
+  label.style.color=prefs.colors[id];label.style.fontSize=((id==='N'?14:13)*scale)+'px';label.hidden=scale===0;
   // Put the glyph in the projected map plane: its baseline follows east and
   // its vertical axis follows south, so it reads like paint on the floor.
   print.style.transform='matrix('+ex+','+ey+','+sx+','+sy+',0,0)';
@@ -15017,11 +15018,14 @@ function mapCompassPreferenceKey(){return 'battlemap.mapCompass.v1:'+(roomProfil
 function mapCompassPreferences(){
  const key=mapCompassPreferenceKey();
  if(!mapCompassPreferenceCache.has(key)){
-  const value={show:true,color:'#ff7542',sizes:{N:100,E:75,S:75,W:75}};
+  const value={show:true,sizes:{N:100,E:75,S:75,W:75},colors:{N:'#ff7542',E:'#e8d7b4',S:'#e8d7b4',W:'#e8d7b4'}};
   try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&typeof saved==='object'){
    if(typeof saved.show==='boolean')value.show=saved.show;
-   if(typeof saved.color==='string'&&/^#[0-9a-f]{6}$/i.test(saved.color))value.color=saved.color;
-   for(const direction of ['N','E','S','W'])if(Number.isFinite(saved.sizes?.[direction]))value.sizes[direction]=Math.max(50,Math.min(200,saved.sizes[direction]));
+   for(const direction of ['N','E','S','W']){
+    if(Number.isFinite(saved.sizes?.[direction]))value.sizes[direction]=Math.max(0,Math.min(200,saved.sizes[direction]));
+    const color=saved.colors?.[direction]??saved.color;
+    if(typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color))value.colors[direction]=color;
+   }
   }}catch{}
   mapCompassPreferenceCache.set(key,value);
  }
@@ -15031,26 +15035,28 @@ function saveMapCompassPreferences(){
  const value=mapCompassPreferences();
  try{localStorage.setItem(mapCompassPreferenceKey(),JSON.stringify(value))}catch{}
  updateCameraCompass();positionMapCompass(compassBearing(angle,tilt,topDown));
+ queuePlayerPreferencesSave();
 }
 const mapCompassPreferenceFieldset=document.createElement('fieldset');
-mapCompassPreferenceFieldset.id='mapCompassPreferences';
-mapCompassPreferenceFieldset.innerHTML='<legend>Map compass</legend><label><input id="mapCompassShow" type="checkbox"> Show cardinal rays</label><label for="mapCompassColor">Compass color</label><input id="mapCompassColor" type="color"><div class="map-compass-size-controls"></div>';
+mapCompassPreferenceFieldset.id='mapCompassPreferences';mapCompassPreferenceFieldset.className='preferences-section preferences-wide';
+mapCompassPreferenceFieldset.innerHTML='<legend>Map compass</legend><label><input id="mapCompassShow" type="checkbox"> Show cardinal rays</label><div class="map-compass-size-controls"></div>';
 const mapCompassSizeControls=mapCompassPreferenceFieldset.querySelector('.map-compass-size-controls');
 for(const [direction,label] of [['N','North arrow and label'],['E','East label'],['S','South label'],['W','West label']]){
- const row=document.createElement('label');row.className='map-compass-size-row';
- row.innerHTML='<span>'+label+'</span><input type="range" min="50" max="200" step="10" aria-label="'+label+' size"><output>100%</output>';
- const input=row.querySelector('input'),output=row.querySelector('output');input.dataset.direction=direction;
+ const row=document.createElement('div');row.className='map-compass-size-row';
+ row.innerHTML='<label><span>'+label+'</span><input type="range" min="0" max="200" step="10" aria-label="'+label+' size"><output>100%</output></label><label><span>'+direction+' color</span><input type="color" aria-label="'+label+' color"></label>';
+ const input=row.querySelector('input[type="range"]'),output=row.querySelector('output'),color=row.querySelector('input[type="color"]');input.dataset.direction=color.dataset.direction=direction;
  input.oninput=()=>{const prefs=mapCompassPreferences();prefs.sizes[direction]=Number(input.value);output.textContent=input.value+'%';saveMapCompassPreferences()};
+ color.oninput=()=>{mapCompassPreferences().colors[direction]=color.value;saveMapCompassPreferences()};
  mapCompassSizeControls.append(row);
 }
 el('preferencesDialog').querySelector('form').insertBefore(mapCompassPreferenceFieldset,el('previewHint'));
 el('mapCompassShow').onchange=()=>{mapCompassPreferences().show=el('mapCompassShow').checked;saveMapCompassPreferences()};
-el('mapCompassColor').oninput=()=>{mapCompassPreferences().color=el('mapCompassColor').value;saveMapCompassPreferences()};
 function loadMapCompassPreferenceControls(){
- const prefs=mapCompassPreferences();el('mapCompassShow').checked=prefs.show;el('mapCompassColor').value=prefs.color;
- for(const input of mapCompassSizeControls.querySelectorAll('input')){
+ const prefs=mapCompassPreferences();el('mapCompassShow').checked=prefs.show;
+ for(const input of mapCompassSizeControls.querySelectorAll('input[type="range"]')){
   const direction=input.dataset.direction;input.value=String(prefs.sizes[direction]);input.nextElementSibling.textContent=input.value+'%';
  }
+ for(const input of mapCompassSizeControls.querySelectorAll('input[type="color"]'))input.value=prefs.colors[input.dataset.direction];
 }
 const miniatureFinishPreferences=new Map();
 function enhancedMiniatureFinishesKey(){
@@ -15071,6 +15077,7 @@ el('enhancedMiniatureFinishes').onchange=()=>{
  miniatureFinishPreferences.set(key,enabled);
  try{localStorage.setItem(key,enabled?'1':'0')}catch{}
  draw('Enhanced miniature finishes preference');
+ queuePlayerPreferencesSave();
 };
 try{el('hideOtherHp').checked=localStorage.getItem('battlemap.hideOtherHp')==='1'}catch{}
 el('hideOtherHp').onchange=()=>{
@@ -15122,8 +15129,8 @@ for(const [id,key,fallback,valid] of preferenceFields){
   const value=id==='fogMemory'?(input.checked?'0':'1'):input.type==='checkbox'?(input.checked?'1':'0'):input.value;
   if(!valid(value))return;
   setPreferenceControl(id,value);
-  try{localStorage.setItem(key,value)}catch{}
-  if(persistentDisplayFields.has(id)){
+  if(roomProfile?.gm!==false)try{localStorage.setItem(key,value)}catch{}
+  if(roomProfile?.gm!==false&&persistentDisplayFields.has(id)){
    const previous=displayPreferenceRecords.get(id);
    if(previous?.value!==value){
     const next={value,at:Date.now()};
@@ -15133,6 +15140,7 @@ for(const [id,key,fallback,valid] of preferenceFields){
    }
   }
   if(id!=='graphicsQuality'&&id!=='miniatures3d')queueWorkspacePreferences();
+  queuePlayerPreferencesSave();
   if(id.startsWith('terrain')||id==='scrollZoomDirection'||id==='pingAnimation')return;
   queueRecovery();drawPreferencePreview();
  }
@@ -15149,6 +15157,180 @@ if(untouchedOldMouseDefaults(preferences)){
 el('resetTerrainMouse').onclick=()=>{
  for(const [id,value] of [['terrainLeft',1],['terrainMiddle',0],['terrainRight',2]]){el(id).value=value;el(id).onchange()}
 };
+const graphicsQualityOptions=document.createElement('div');
+graphicsQualityOptions.className='preference-toggle-list';
+graphicsQualityOptions.innerHTML='<label><input id="qualityTextures" type="checkbox"><span>Terrain textures<small>Turn off for a large reduction in texture work.</small></span></label><label><input id="qualityResolution" type="checkbox"><span>High-resolution rendering<small>Turn off to lower the map render resolution.</small></span></label><label><input id="qualityLighting" type="checkbox"><span>Detailed lighting<small>Turn off for simpler, faster light edges and shadows.</small></span></label>';
+function graphicsQualityOptionsFor(quality){
+ quality=Number(quality);
+ return {textures:quality!==3,resolution:quality===1||quality===2,lighting:quality===2||quality===4};
+}
+function graphicsQualityFromOptions(){
+ const textures=el('qualityTextures').checked,resolution=el('qualityResolution').checked,lighting=el('qualityLighting').checked;
+ return !textures?3:resolution?(lighting?2:1):(lighting?4:0);
+}
+function syncGraphicsQualityOptions(){
+ const value={textures:preferences.graphicsTextures??true,resolution:preferences.graphicsResolution??false,lighting:preferences.graphicsDetailedLighting??true};
+ el('qualityTextures').checked=value.textures;el('qualityResolution').checked=value.resolution;el('qualityLighting').checked=value.lighting;
+}
+function saveGraphicsQualityOptions(){
+ preferences.graphicsTextures=el('qualityTextures').checked;
+ preferences.graphicsResolution=el('qualityResolution').checked;
+ preferences.graphicsDetailedLighting=el('qualityLighting').checked;
+ const quality=graphicsQualityFromOptions(),input=el('graphicsQuality');
+ if(Number(input.value)!==quality){input.value=String(quality);input.dispatchEvent(new Event('input',{bubbles:true}))}
+ queuePlayerPreferencesSave();drawPreferencePreview();
+}
+for(const input of graphicsQualityOptions.querySelectorAll('input'))input.onchange=saveGraphicsQualityOptions;
+Object.assign(preferences,{graphicsTextures:graphicsQualityOptionsFor(preferences.graphicsQuality).textures,graphicsResolution:graphicsQualityOptionsFor(preferences.graphicsQuality).resolution,graphicsDetailedLighting:graphicsQualityOptionsFor(preferences.graphicsQuality).lighting});
+syncGraphicsQualityOptions();
+function buildPreferencesModal(){
+ const dialog=el('preferencesDialog'),form=dialog.querySelector('form');
+ if(form.querySelector('.preferences-content'))return;
+ const title=el('preferencesTitle'),preview=el('previewHint');
+ const heading=document.createElement('header');heading.className='preferences-modal-header';
+ const intro=document.createElement('p');intro.textContent='Changes apply immediately. Player settings sync to your account.';
+ const status=document.createElement('output');status.id='playerPreferencesSaveStatus';status.setAttribute('role','status');status.textContent='';
+ const close=document.createElement('button');close.type='submit';close.textContent='Done';
+ heading.append(title,intro,status,close);
+ const content=document.createElement('div');content.className='preferences-content';
+ const section=(legend,wide=false)=>{const fieldset=document.createElement('fieldset');fieldset.className='preferences-section'+(wide?' preferences-wide':'');const label=document.createElement('legend');label.textContent=legend;fieldset.append(label);content.append(fieldset);return fieldset};
+ const performance=section('Performance & visuals',true),display=section('Map display & visibility'),controls=section('Controls'),account=section('Room & privacy');
+ const qualityLabel=form.querySelector('label[for="graphicsQuality"]');
+ movePreferenceControl('miniatures3d',performance);
+ performance.append(graphicsQualityOptions);
+ if(qualityLabel)performance.append(qualityLabel);
+ performance.append(el('graphicsQuality'));
+ const diagnostics=el('studioGraphicsDiagnostics');if(diagnostics)performance.append(diagnostics);
+ for(const id of ['enhancedMiniatureFinishes','playerPreload'])movePreferenceControl(id,performance);
+ movePreferenceControl('fogMemory',display);
+ for(const id of ['focusZoom','markerSize','markerColor','standeeNameDefault','standeeReadoutSize'])movePreferenceControl(id,display);
+ const mouse=form.querySelector('fieldset');
+ if(mouse&&mouse.querySelector('#terrainLeft'))controls.append(mouse);
+ const keybindings=[...form.querySelectorAll('fieldset')].find(node=>node.querySelector('#pathKey'));
+ if(keybindings)controls.append(keybindings);
+ movePreferenceControl('dmLaptopPlay',account);
+ movePreferenceControl('hideOtherHp',account);
+ const compass=el('mapCompassPreferences');if(compass)content.append(compass);
+ if(preview)display.append(preview);
+ const footer=[...form.children].find(node=>node.classList?.contains('bar')&&node.querySelector('button')?.textContent.trim()==='Done');
+ if(footer){footer.classList.add('preferences-modal-footer');footer.querySelector('button').textContent='Close';}
+ form.replaceChildren(heading,content,...(footer?[footer]:[]));
+}
+function movePreferenceControl(id,target){
+ const control=el(id);if(!control)return;
+ const form=el('preferencesDialog').querySelector('form'),label=control.closest('label')||form.querySelector('label[for="'+id+'"]');
+ const wrapper=document.createElement('div');wrapper.className='preference-setting';
+ if(label){
+  wrapper.append(label);
+  const help=label.nextElementSibling;
+  if(help?.tagName==='SMALL'&&help.id)wrapper.append(help);
+ }
+ const output=form.querySelector('output[for="'+id+'"]');
+ if(output)wrapper.append(output);
+ if(!label||!label.contains(control))wrapper.append(control);
+ target.append(wrapper);
+}
+buildPreferencesModal();
+let playerPreferenceSaveTimer=null,playerPreferenceReady=false,playerPreferenceRevision=0,playerPreferencePending=false;
+function playerPreferenceCacheKey(name=roomProfile?.name){return 'battlemap.playerPreferences.v1:'+(name?encodeURIComponent(name):'local')}
+function playerPreferenceSnapshot(){
+ const fields={};
+ for(const [id] of preferenceFields){
+  const input=el(id);
+  fields[id]=id==='fogMemory'?(input.checked?'0':'1'):input.type==='checkbox'?(input.checked?'1':'0'):input.value;
+ }
+ const compass=mapCompassPreferences();
+ return {version:1,fields,graphics:{textures:preferences.graphicsTextures,resolution:preferences.graphicsResolution,lighting:preferences.graphicsDetailedLighting},compass:{show:compass.show,sizes:{...compass.sizes},colors:{...compass.colors}},
+  enhancedMiniatureFinishes:enhancedMiniatureFinishesEnabled(),playerPreload:el('playerPreload').checked};
+}
+function cachePlayerPreferenceSnapshot(value){
+ try{localStorage.setItem(playerPreferenceCacheKey(),JSON.stringify(value))}catch{}
+}
+function applyPlayerPreferenceSnapshot(value){
+ if(!value||typeof value!=='object')return;
+ if(value.fields&&typeof value.fields==='object')for(const [id,,,valid] of preferenceFields){
+  const saved=value.fields[id];
+  if(saved!==undefined&&valid(String(saved))){setPreferenceControl(id,String(saved));if(roomProfile?.gm!==false)try{localStorage.setItem('battlemap.'+(id==='focusZoom'?'standeeFocusZoom':id==='markerSize'?'initiativeMarkerSize':id==='markerColor'?'initiativeMarkerColor':id==='standeeReadoutSize'?'standeeReadoutSize':id==='standeeNameDefault'?'standeeNameDefault':id==='miniatures3d'?'3dMiniatures':id),String(saved))}catch{}}
+ }
+ const graphics=value.graphics;
+ if(graphics&&typeof graphics==='object'){
+  preferences.graphicsTextures=typeof graphics.textures==='boolean'?graphics.textures:true;
+  preferences.graphicsResolution=typeof graphics.resolution==='boolean'?graphics.resolution:false;
+  preferences.graphicsDetailedLighting=typeof graphics.lighting==='boolean'?graphics.lighting:true;
+ }else Object.assign(preferences,{graphicsTextures:graphicsQualityOptionsFor(preferences.graphicsQuality).textures,graphicsResolution:graphicsQualityOptionsFor(preferences.graphicsQuality).resolution,graphicsDetailedLighting:graphicsQualityOptionsFor(preferences.graphicsQuality).lighting});
+ if(value.compass&&typeof value.compass==='object'){
+  const prefs=mapCompassPreferences();
+  if(typeof value.compass.show==='boolean')prefs.show=value.compass.show;
+  for(const direction of ['N','E','S','W']){
+   const size=value.compass.sizes?.[direction],color=value.compass.colors?.[direction];
+   if(Number.isFinite(size))prefs.sizes[direction]=Math.max(0,Math.min(200,size));
+   if(typeof color==='string'&&/^#[0-9a-f]{6}$/i.test(color))prefs.colors[direction]=color;
+  }
+  try{localStorage.setItem(mapCompassPreferenceKey(),JSON.stringify(prefs))}catch{}
+ }
+ if(typeof value.enhancedMiniatureFinishes==='boolean'){
+  miniatureFinishPreferences.set(enhancedMiniatureFinishesKey(),value.enhancedMiniatureFinishes);
+  el('enhancedMiniatureFinishes').checked=value.enhancedMiniatureFinishes;
+  if(roomProfile?.gm!==false)try{localStorage.setItem(enhancedMiniatureFinishesKey(),value.enhancedMiniatureFinishes?'1':'0')}catch{}
+ }
+ if(typeof value.playerPreload==='boolean'){
+  el('playerPreload').checked=value.playerPreload;playerPreloadEnabled=value.playerPreload;
+  if(playerPreloadEnabled){playerPreloadFetchAt=0;void refreshPlayerPreload()}else playerPreloadAssets=[];
+ }
+ syncGraphicsQualityOptions();loadMapCompassPreferenceControls();
+ draw('Loaded player preferences');
+}
+function resetPlayerPreferencesToDefaults(){
+ for(const [id,,fallback] of preferenceFields)setPreferenceControl(id,String(fallback));
+ Object.assign(preferences,{graphicsTextures:true,graphicsResolution:true,graphicsDetailedLighting:true});
+ const compass=mapCompassPreferences();Object.assign(compass,{show:true,sizes:{N:100,E:75,S:75,W:75},colors:{N:'#ff7542',E:'#e8d7b4',S:'#e8d7b4',W:'#e8d7b4'}});
+ miniatureFinishPreferences.set(enhancedMiniatureFinishesKey(),true);el('enhancedMiniatureFinishes').checked=true;
+ el('playerPreload').checked=true;playerPreloadEnabled=true;playerPreloadFetchAt=0;void refreshPlayerPreload();
+ syncGraphicsQualityOptions();loadMapCompassPreferenceControls();
+}
+async function loadPlayerPreferences(ticket){
+ if(roomProfile?.token!==ticket||roomProfile?.gm!==false)return;
+ clearTimeout(playerPreferenceSaveTimer);
+ playerPreferenceReady=false;playerPreferencePending=false;
+ const revisionAtStart=playerPreferenceRevision,name=roomProfile.name;
+ let local=null;try{local=JSON.parse(localStorage.getItem(playerPreferenceCacheKey(name))||'null')}catch{}
+ try{
+  const saved=await roomRpc('player_preferences',{ticket});
+  if(roomProfile?.token!==ticket)return;
+  if(playerPreferenceRevision===revisionAtStart){
+   if(saved&&Object.keys(saved).length)applyPlayerPreferenceSnapshot(saved);
+   else if(local)applyPlayerPreferenceSnapshot(local);
+   else resetPlayerPreferencesToDefaults();
+  }
+  playerPreferenceReady=true;
+  if(!saved||!Object.keys(saved).length)queuePlayerPreferencesSave(false);
+  if(el('playerPreferencesSaveStatus'))el('playerPreferencesSaveStatus').textContent='Synced to your player account';
+  if(playerPreferencePending)queuePlayerPreferencesSave(false);
+ }catch(error){
+  if(roomProfile?.token!==ticket)return;
+  if(playerPreferenceRevision===revisionAtStart){if(local)applyPlayerPreferenceSnapshot(local);else resetPlayerPreferencesToDefaults()}
+  playerPreferenceReady=true;
+  if(el('playerPreferencesSaveStatus'))el('playerPreferencesSaveStatus').textContent='Could not sync preferences: '+error.message;
+ }
+}
+function queuePlayerPreferencesSave(interaction=true){
+ if(roomProfile?.gm!==false)return;
+ if(interaction){playerPreferenceRevision++;playerPreferencePending=true}
+ if(!playerPreferenceReady)return;
+ const queuedTicket=roomProfile?.token;
+ clearTimeout(playerPreferenceSaveTimer);
+ if(el('playerPreferencesSaveStatus'))el('playerPreferencesSaveStatus').textContent='Saving to your player account…';
+ playerPreferenceSaveTimer=setTimeout(async()=>{
+  const ticket=queuedTicket;if(!ticket||roomProfile?.token!==ticket||roomProfile?.gm!==false)return;
+  const snapshot=playerPreferenceSnapshot();cachePlayerPreferenceSnapshot(snapshot);
+  try{
+   await roomRpc('player_preferences',{ticket,settings:snapshot});
+   if(roomProfile?.token===ticket){playerPreferencePending=false;if(el('playerPreferencesSaveStatus'))el('playerPreferencesSaveStatus').textContent='Saved to your player account';}
+  }catch(error){
+   if(roomProfile?.token===ticket&&el('playerPreferencesSaveStatus'))el('playerPreferencesSaveStatus').textContent='Sync failed; saved on this device. '+error.message;
+  }
+ },350);
+}
 function drawPreferencePreview(){
  if(!preferencePreview){draw();return}
  preferencePreview.started=true;
@@ -15156,6 +15338,8 @@ function drawPreferencePreview(){
 }
 el('preferences').onclick=()=>{
  loadMapCompassPreferenceControls();
+ syncGraphicsQualityOptions();
+ el('playerPreloadPreference').hidden=roomProfile?.gm!==false;
  el('standeeNameDefault').disabled=playing;
  el('enhancedMiniatureFinishes').checked=enhancedMiniatureFinishesEnabled();
  el('miniatures3d').checked=preferences.miniatures3d!==false;

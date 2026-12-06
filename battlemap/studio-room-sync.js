@@ -1161,6 +1161,7 @@ function enterRoom(profile){
   document.body.classList.add('room-player');playing=true;
   el('roomJoin').hidden=true;el('roomBack').hidden=false;
   for(const key of ['rolls','initiative'])el(key+'Panel').hidden=true;
+  void loadPlayerPreferences(profile.token);
  }
  keepGmSessionAlive();announcePlayerPresence();pollRoom();connectRoomRealtime();
 }

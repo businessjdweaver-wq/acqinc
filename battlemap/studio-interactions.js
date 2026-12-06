@@ -1388,9 +1388,10 @@ try{playerPreloadEnabled=localStorage.getItem(playerPreloadKey)!=='off'}catch{}
 el('playerPreload').checked=playerPreloadEnabled;
 el('playerPreload').onchange=()=>{
  playerPreloadEnabled=el('playerPreload').checked;
- try{localStorage.setItem(playerPreloadKey,playerPreloadEnabled?'on':'off')}catch{}
+ if(roomProfile?.gm!==false)try{localStorage.setItem(playerPreloadKey,playerPreloadEnabled?'on':'off')}catch{}
  if(playerPreloadEnabled){playerPreloadFetchAt=0;void refreshPlayerPreload()}
  else playerPreloadAssets=[];
+ queuePlayerPreferencesSave();
 };
 const scenePreloadQuietMs=1500;
 let lastScenePreloadInput=performance.now();
