@@ -13515,7 +13515,7 @@ function drawPathObjectHandles(standeeReadouts){
   existing.delete(id);button.dataset.pathHandle=id;
   button.toggleAttribute('data-hover-handle',!!opening&&!nearby);
   button.toggleAttribute('data-reachable-door',nearby);
-  button.pathOpening=opening;button.doorRequestId=null;button.hoverAnchor=opening?.open||topDown||nearby?anchor:null;
+  button.pathOpening=opening;button.doorRequestId=null;button.hoverAnchor=opening?.kind==='Door'||opening?.open||topDown||nearby?anchor:null;
   const left=x+'px',top=y+'px';
   if(button.style.left!==left)button.style.left=left;
   if(button.style.top!==top)button.style.top=top;
@@ -13542,8 +13542,26 @@ function drawPathObjectHandles(standeeReadouts){
     const nearby=false;
     if(playing&&!roomProfile?.gm){
      if(!door||opening.secret)continue;
-     if(!fogPointVisible([...anchor,z])&&![-.08,.08].some(offset=>fogPointVisible([anchor[0]+offset,anchor[1],z])||fogPointVisible([anchor[0],anchor[1]+offset,z])))continue;
-     if(!nearby&&!cameraHandleTest(visionBlockers())([...anchor,z]))continue;
+     const a=sampleWall(path,start),b=sampleWall(path,end);
+     const span=Math.hypot(b[0]-a[0],b[1]-a[1]);
+     if(span<1e-6)continue;
+     const normal=[-(b[1]-a[1])/span,(b[0]-a[0])/span];
+     const offset=wall.thickness/2+.06;
+     const cameraVisible=cameraHandleTest(visionBlockers());
+     let visible=false;
+     for(const fraction of [.5,.2,.8]){
+      for(const side of [-1,1]){
+       for(const height of [.55,.25,.8]){
+        const sample=[a[0]+(b[0]-a[0])*fraction+normal[0]*offset*side,
+         a[1]+(b[1]-a[1])*fraction+normal[1]*offset*side,
+         wall.z+opening.sill+opening.height*height];
+        if(fogPointVisible(sample)&&cameraVisible(sample)){visible=true;break}
+       }
+       if(visible)break;
+      }
+      if(visible)break;
+     }
+     if(!visible)continue;
     }
     place(wall.id+':opening:'+index,[...anchor,z],label,door?(opening.open?'◯':'▣'):'▦',()=>{
      const current=sceneWallPaths().find(pathWall=>pathWall.id===wall.id);
