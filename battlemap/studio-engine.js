@@ -6859,7 +6859,7 @@ function playerCanReachDoor([x,y,z],reach=.5){
  });
 }
 function fogOpeningVisible(object){
- return !object.secret&&(nearbyPlayerDoor(object)||fogObjectVisible(object));
+ return !object.secret&&fogObjectVisible(object);
 }
 function fogObjectVisible(object){
  const [x,y,z]=object.origin;
@@ -13524,14 +13524,14 @@ function drawPathObjectHandles(standeeReadouts){
     const label=playing?(door?(opening.open?'Close door':'Open door'):(opening.shaded?'Open window cover':'Close window cover')):'Edit '+opening.kind.toLowerCase();
     // Only expose path-wall door controls to a player when the door borders
     // their occupied topology region and is visible to their camera.
-    const nearby=roomProfile?.gm===false&&door&&playerCanReachDoor([...anchor,wall.z+opening.sill],1);
+    const nearby=false;
     if(playing&&!roomProfile?.gm){
      if(!door||opening.secret)continue;
      const topology=wallVisibilityTopology();
      const portal=topology.portals?.find(p=>p.wallId===wall.id&&p.kind==='Door'&&
       Math.hypot(p.center[0]-anchor[0],p.center[1]-anchor[1])<.35);
      const ownRegions=new Set(prepareFogObservers().observers.map(o=>topology.regionAt?.(o.distance)));
-     if(!nearby&&!portal?.regions?.some(region=>region!==null&&ownRegions.has(region)))continue;
+     if(!fogPointVisible([...anchor,z])&&![-.08,.08].some(offset=>fogPointVisible([anchor[0]+offset,anchor[1],z])||fogPointVisible([anchor[0],anchor[1]+offset,z])))continue;
      if(!nearby&&!cameraHandleTest(visionBlockers())([...anchor,z]))continue;
     }
     place(wall.id+':opening:'+index,[...anchor,z],label,door?(opening.open?'◯':'▣'):'▦',()=>{
@@ -13636,9 +13636,9 @@ function drawVisionObjects(blockers,standeeReadouts){
   const [x,y,z]=object.origin;
   const anchor=[x+(object.shape==='room'?object.size/2:.5),y+(object.shape==='room'?object.depth/2:.5),z+fixtureElevation(object)];
   const projected=point(...anchor),[sx,sy]=projected;
-  const doorInReach=player&&nearbyPlayerDoor(object,1);
+  const doorInReach=false;
   if(player&&(sx<0||sx>W||sy<0||sy>H||!doorInReach&&!cameraVisible(anchor)))continue;
-  if(player&&object.kind==='Door'&&!doorInReach&&!playerDoorInOccupiedRoom(object))continue;
+  if(player&&object.kind==='Door'&&!fogOpeningVisible(object))continue;
   let button=byObject.get(object)??(object.roomId?byId.get(object.roomId):null);
   if(!button){
    button=createMapHandle();
