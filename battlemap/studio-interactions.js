@@ -1388,9 +1388,10 @@ try{playerPreloadEnabled=localStorage.getItem(playerPreloadKey)!=='off'}catch{}
 el('playerPreload').checked=playerPreloadEnabled;
 el('playerPreload').onchange=()=>{
  playerPreloadEnabled=el('playerPreload').checked;
- try{localStorage.setItem(playerPreloadKey,playerPreloadEnabled?'on':'off')}catch{}
+ if(roomProfile?.gm!==false)try{localStorage.setItem(playerPreloadKey,playerPreloadEnabled?'on':'off')}catch{}
  if(playerPreloadEnabled){playerPreloadFetchAt=0;void refreshPlayerPreload()}
  else playerPreloadAssets=[];
+ queuePlayerPreferencesSave();
 };
 const scenePreloadQuietMs=1500;
 let lastScenePreloadInput=performance.now();
@@ -2315,7 +2316,7 @@ buildCategory.onkeydown=e=>{if(e.key==='Escape')buildCategory.close()};
 let journalPlacing=false,journalDraft=null,journalMoving=null;
 const journalDialog=el('journalDialog');
 const journalSymbols=[...Array.from({length:21},(_,i)=>String(i)),
- '★','⚔','☠','👑','🚪','🔒','🔑','💎','📜','🧩','❓','!','👁','🕯','🔥','💧','🌿','🕸','🪤','🌀'];
+ '★','⚔','☠','👑','🚪','🔒','🔑','💎','📜','🧩里','❓','!','👁','🕯','🔥','💧','🌿','🕸','🪤瘝','🌀'];
 for(const symbol of journalSymbols)el('journalMarker').add(new Option(symbol,symbol));
 const playerNoteDialog=el('playerNoteDialog');
 for(const symbol of journalSymbols)el('playerNoteMarker').add(new Option(symbol,symbol));
@@ -2657,7 +2658,7 @@ function drawJournalPins(){
   const [x,y]=point(...pin.origin);
   const outside=x<0||y<0||x>W||y>H;
   const isPublic=pin.shape==='journal_public';
-  const button=catalogButton(isPublic?[pin.marker==='📍'?'🚩':pin.marker,pin.journalMarker,pin.title].filter(Boolean).join(' ')||'Read note':pin.marker||'•',()=>isPublic?openPublicJournalPin(pin):pin.shape==='player_note'?openPlayerNote(pin):editJournalPin(pin));
+  const button=catalogButton(isPublic?[pin.marker==='📍'?'🚩':pin.marker,pin.journalMarker,pin.title].filter(Boolean).join(' ')||'Read note':pin.marker||'•',()=>isPublic?openPublicJournalPin(pin):pin.shape==='player_note'?openPlayerNote(pin):editJournalPin(pin));
   if(isPublic){
    button.classList.add('journalRevealed','publicJournalPin');
    if(sameScene&&!playerJournalSeen.has(pin.roomId)){

@@ -253,7 +253,7 @@ function publicJournalPin(pin){
  const shared={shape:'journal_public',roomId:pin.roomId,origin:visible?pin.origin.slice(0,3):[0,0,0],size:1,angle:0};
  if(presenting)shared.presentation={id:journalPresentation.id,image:journalPresentation.image};
  if(!visible){shared.presentationOnly=true;return shared;}
- if(v.icon)shared.marker='🚩';
+ if(v.icon)shared.marker='🚩';
  if(v.marker&&journalSymbols.includes(String(pin.marker)))shared.journalMarker=String(pin.marker);
  if(v.title)shared.title=String(pin.title||'').slice(0,120);
  if(v.description)shared.notes=String(pin.notes||'');
@@ -1161,6 +1161,7 @@ function enterRoom(profile){
   document.body.classList.add('room-player');playing=true;
   el('roomJoin').hidden=true;el('roomBack').hidden=false;
   for(const key of ['rolls','initiative'])el(key+'Panel').hidden=true;
+  void loadPlayerPreferences(profile.token);
  }
  keepGmSessionAlive();announcePlayerPresence();pollRoom();connectRoomRealtime();
 }
