@@ -7019,6 +7019,26 @@ function recordStandeeInput(event,standee){
 }
 let performanceTimer=null,renderingReport=null,lastCameraDraw=null,cameraReleasedAt=null;
 const roundedMs=value=>Number(value.toFixed(2));
+function cameraTimingPercentiles(samples,key){
+ const values=samples.map(sample=>sample[key]).filter(Number.isFinite).sort((a,b)=>a-b);
+ if(!values.length)return null;
+ return Object.fromEntries([50,95,99].map(percentile=>[
+  'p'+percentile,values[Math.ceil(values.length*percentile/100)-1]
+ ]));
+}
+function cameraTimingSummary(){
+ return Object.fromEntries(['Camera pan','Camera rotation'].map(action=>{
+  const samples=performanceSamples.filter(sample=>sample.action===action&&sample.cameraInputCount);
+  return [action,{
+   draws:samples.length,
+   inputEvents:samples.reduce((total,sample)=>total+sample.cameraInputCount,0),
+   inputToDrawStartMs:cameraTimingPercentiles(samples,'cameraInputToDrawStartMs'),
+   inputToNextRafMs:cameraTimingPercentiles(samples,'cameraInputToNextRafMs'),
+   fullDrawMs:cameraTimingPercentiles(samples,'cameraFullDrawMs'),
+   intervalsOverOne60HzFrame:samples.filter(sample=>sample.cameraFrameMs>17.5).length
+  }];
+ }));
+}
 function updatePerformanceReadout(){
  const output=el('performanceReadout');
  if(!performanceSamples.length){output.textContent='Move the camera or a standee to collect samples.';return}
@@ -7031,6 +7051,7 @@ function updatePerformanceReadout(){
   latest.session+' · '+latest.action+' · geometry '+latest.geometryMs+' ms · paint '+latest.paintMs+' ms',
   'Geometry ms: visibility setup '+(latest.visibilitySetupMs??0)+' / ground '+(latest.groundGeometryMs??0)+' / face generation and projection '+(latest.faceGeometryMs??0)+' / culling '+(latest.cullingMs??0)+' / fog '+(latest.fogGeometryMs??0),
   latest.cameraFrameMs!=null?'Camera draw interval '+latest.cameraFrameMs+' ms':latest.cameraReleaseMs!=null?'Release to settled draw complete '+latest.cameraReleaseMs+' ms':'',
+  latest.cameraInputCount?'Camera inputs merged into this draw: '+latest.cameraInputCount+' · input to draw start '+latest.cameraInputToDrawStartMs+' ms':'',
   'Paint ms: ground '+latest.groundMs+' / faces '+latest.facePaintMs+' / overlays '+latest.overlayMs,
   latest.paintBreakdown?Object.entries(latest.paintBreakdown).map(([name,data])=>name+' '+data.ms+' ms ('+data.calls+')').join(' · '):'',
   'Last redraw: ordering '+latest.orderMs+' ms · lighting '+latest.lightingMs+' ms · '+latest.faces+' faces',
@@ -7055,7 +7076,7 @@ el('performanceReset').onclick=()=>{performanceSamples.length=0;standeeInputSamp
 el('performanceCopy').onclick=async()=>{
  const output=el('performanceStatus');
  try{
-  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
+  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,cameraTiming:cameraTimingSummary(),standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
   output.textContent='Copied';
  }catch{output.textContent='Clipboard unavailable'}
 };
@@ -7069,12 +7090,17 @@ el('performanceTest').onclick=async()=>{
  const scene={sceneId:currentSceneId,width:W,height:H,pixelRatio:devicePixelRatio,quality:preferences.graphicsQuality,topDown,pieces:pieces.length,standees:tokens.length};
  const token=tokens.find(t=>!standeeHidden(t)&&!standeeObscured(t)&&!t.flying&&!t.torch&&!t.carriedFixture&&
   (roomProfile?.gm!==false||ownsRoomStandee(t)));
- const cameraPhases=topDown?['Pan','Zoom']:['Orbit','Zoom'];
+ const cameraPhases=topDown?['Pan','Zoom']:['Orbit','Pan','Zoom'];
  const phases=[...cameraPhases,...cameraPhases.map(phase=>phase+' preview'),...(!topDown?['Orbit light preview']:[]),...(token?['Standee uncached','Standee cached']:[])];
  const results=[];
  try{
   for(const phase of phases){
    status.textContent='Testing '+phase.toLowerCase()+'…';
+   if(phase==='Pan preview'){
+    // Seed the snapshot at the baseline angle, scale and viewport.
+    ({angle,tilt,zoom,panX,panY}=camera);
+    draw('Test: Pan snapshot seed');
+   }
    const samples=[];
    const standeePhase=phase.startsWith('Standee');
    let previous;
@@ -7101,7 +7127,7 @@ el('performanceTest').onclick=async()=>{
     previous=now;
    }
    const p95=key=>samples.map(sample=>sample[key]).sort((a,b)=>a-b)[Math.ceil(samples.length*.95)-1];
-   results.push({phase,geometryCacheHits:samples.filter(sample=>sample.movementCacheHit).length,paintedCacheHits:samples.filter(sample=>sample.paintedCacheHit).length,drawP95Ms:p95('drawMs'),frameP95Ms:p95('frameMs'),samples});
+   results.push({phase,geometryCacheHits:samples.filter(sample=>sample.movementCacheHit).length,paintedCacheHits:samples.filter(sample=>sample.paintedCacheHit).length,panSnapshotHits:samples.filter(sample=>sample.panSnapshot).length,drawP95Ms:p95('drawMs'),frameP95Ms:p95('frameMs'),samples});
   }
   const {sceneId,...environment}=scene;
   renderingReport={scene:environment,results,standeeSkipped:!token};
@@ -7409,7 +7435,7 @@ function draw(action,reusePan=false){
  // Provisional moves stay lightweight until accepted or canceled, including while paused.
  const movementPreview=!!carry;
  const snapshotZoom=action==='Camera zoom'||action==='Test: Zoom preview';
- const snapshotPan=action==='Camera pan'&&!!drag?.pan;
+ const snapshotPan=action==='Camera pan'&&!!drag?.pan||action==='Test: Pan preview';
  const cameraMoving=action==='Camera rotation'||action==='Camera pan'||action==='Camera zoom';
  if(cameraMoving){
   lightOrbitActive=action==='Camera rotation';
@@ -11062,17 +11088,41 @@ el('isoLock').onclick=()=>{
  const pivot=selectedOrbitPoint()??cameraOrbitPoint(x,y);
  orbitAround(angle,tilt,pivot,...point(...pivot).slice(0,2));
 };
-function orbitAround(nextAngle,nextTilt,pivot,x,y){
+let pendingCameraPaint=null,cameraPaintFrame=null;
+function queueCameraPaint(action){
+ const inputAt=el('performancePanel').hidden?null:performance.now();
+ const previous=pendingCameraPaint?.gesture===drag?pendingCameraPaint:null;
+ pendingCameraPaint={action,gesture:drag,inputAt,inputs:(previous?.inputs??0)+1};
+ if(cameraPaintFrame!==null)return;
+ cameraPaintFrame=requestAnimationFrame(()=>{
+  cameraPaintFrame=null;
+  const update=pendingCameraPaint;
+  pendingCameraPaint=null;
+  if(update.gesture!==drag)return;
+  const start=performance.now();
+  const previousSample=performanceSamples.at(-1);
+  draw(update.action);
+  if(update.inputAt===null)return;
+  const sample=performanceSamples.at(-1);
+  if(!sample||sample===previousSample||sample.action!==update.action)return;
+  sample.cameraInputCount=update.inputs;
+  sample.cameraInputToDrawStartMs=roundedMs(start-update.inputAt);
+  sample.cameraFullDrawMs=roundedMs(performance.now()-start);
+  requestAnimationFrame(()=>{sample.cameraInputToNextRafMs=roundedMs(performance.now()-update.inputAt)});
+ });
+}
+function orbitAround(nextAngle,nextTilt,pivot,x,y,fromDrag=false){
  angle=nextAngle;tilt=isoLocked?.69:nextTilt;
  C=Math.cos(angle);D=Math.sin(angle);
  const [px,py]=point(...pivot);
  panX+=x-px;panY+=y-py;
- draw('Camera rotation');
+ if(fromDrag)queueCameraPaint('Camera rotation');
+ else draw('Camera rotation');
 }
 function orbit(x,y){
  if(topDown){
   drag.panX??=panX;drag.panY??=panY;
-  panX=drag.panX+x-drag.x;panY=drag.panY+y-drag.y;draw('Camera pan');return;
+  panX=drag.panX+x-drag.x;panY=drag.panY+y-drag.y;queueCameraPaint('Camera pan');return;
  }
  const nextTilt=Math.max(.07,Math.min(1.45,drag.tilt+(y-drag.y)*.008));
  if(!drag.rotationAnchor){
@@ -11080,7 +11130,7 @@ function orbit(x,y){
   drag.rotationAnchor={pivot,screen:point(...pivot).slice(0,2)};
  }
  const {pivot,screen}=drag.rotationAnchor;
- orbitAround(drag.angle-(x-drag.x)*.012,nextTilt,pivot,...screen);
+ orbitAround(drag.angle-(x-drag.x)*.012,nextTilt,pivot,...screen,true);
 }
 function orbitViewport(delta){
  const x=W/2,y=H/2;
@@ -11098,7 +11148,7 @@ canvas.onpointermove=e=>{
  }
  if(zoomTransformActive&&!drag?.pan)return;
  const [x,y]=coords(e);pointer=[x,y];
- if(drag?.pan){panX=drag.panX+x-drag.x;panY=drag.panY+y-drag.y;draw('Camera pan');return}
+ if(drag?.pan){panX=drag.panX+x-drag.x;panY=drag.panY+y-drag.y;queueCameraPaint('Camera pan');return}
  if(drag?.fixture){
   if(!drag.next&&Math.hypot(x-drag.x,y-drag.y)<5)return;
   const free=roomProfile?.gm!==false&&(drag.alt||e.altKey);
