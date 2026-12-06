@@ -11245,7 +11245,7 @@ canvas.onpointerup=e=>{
   if(!next){refresh();return}
   if(roomProfile?.gm===false){
    const [x,y,z]=fixture.origin;
-   const piece={type:'standee',name:'Light',icon:'🔥',color:'#ffcc80',size:1,x,y,z,roomId:fixture.roomId,controllerNames:[roomProfile.name]};
+   const piece={type:'standee',name:'Light',icon:'🔥',color:'#ffcc80',size:1,x,y,z,roomId:fixture.roomId,controllerNames:[roomProfile.name]};
    carry={piece,light:fixture,dx:0,dy:0,previousRoute:route};
    ghost={...piece,x:next[0],y:next[1],z:next[2]};
    route={points:[basePoint(piece)],end:basePoint(ghost)};
@@ -13897,7 +13897,7 @@ function drawVisionObjects(blockers,standeeReadouts){
   const left=sx+'px',top=sy+'px';
   if(button.style.left!==left)button.style.left=left;
   if(button.style.top!==top)button.style.top=top;
-  const label=object.dropped?(object.on?'🔥 Dropped light':'◈ Dropped light'):object.fixture?fixtureType(object)[0]+(object.on?' · on':' · off'):object.shape==='room'?(object.dark?'Dark room':'Room') : object.kind==='Door'?(object.open?'Open door':'Closed door'):object.kind||(object.on?'Light on':'Light off');
+  const label=object.dropped?(object.on?'🔥 Dropped light':'◈ Dropped light'):object.fixture?fixtureType(object)[0]+(object.on?' · on':' · off'):object.shape==='room'?(object.dark?'Dark room':'Room') : object.kind==='Door'?(object.open?'Open door':'Closed door'):object.kind||(object.on?'Light on':'Light off');
   button.classList.toggle('spell-light-target',object.fixture==='spellLight');
   if(object.fixture==='spellLight')button.style.setProperty('--spell-target',Math.max(26,S*.86)+'px');
   const caption=object.fixture==='overhead'?(object.on?'☀':'☼'):isPlayerDoor?(object.open?'◯':'▣'):object.fixture==='spellLight'?'':player||playing?(object.shape==='light'?'✦':object.kind==='Window'?'▦':'▯'):object.shape==='room'&&!object.dark?'◈':label;
@@ -13976,7 +13976,7 @@ function openVisionActions(object,button,admin){
   if(object.shape==='light'&&object.fixture!=='chandelier'&&!wallMountedLight(object)&&!object.locked&&!roomState.paused&&(!object.spellOwner||object.spellOwner===roomProfile.name)){
    strip.append(catalogButton(object.spellOwner?'Move spell light':'Move / throw',()=>{
     close();const [x,y,z]=object.origin;
-    const piece={type:'standee',name:'Dropped light',icon:'🔥',color:'#ffcc80',size:1,x,y,z,roomId:object.roomId,controllerNames:[roomProfile.name]};
+    const piece={type:'standee',name:'Dropped light',icon:'🔥',color:'#ffcc80',size:1,x,y,z,roomId:object.roomId,controllerNames:[roomProfile.name]};
     carry={piece,light:object,dx:0,dy:0,previousRoute:route};ghost={...piece};
     route={points:[basePoint(piece)],end:basePoint(piece)};
     message('Aim the light, then click to pause or press Enter to confirm.');draw();
