@@ -12542,10 +12542,13 @@ function updateCameraCompass(){
  }
  const roseOrigin=point(0,0,0);
  for(const [id,wx,wy] of [['N',0,-1],['E',1,0],['S',0,1],['W',-1,0]]){
-  const projected=point(wx,wy,0),vx=projected[0]-roseOrigin[0],vy=projected[1]-roseOrigin[1],length=Math.hypot(vx,vy),label=el('compass'+id);
+  const projected=point(wx,wy,0),vx=projected[0]-roseOrigin[0],vy=projected[1]-roseOrigin[1],length=Math.hypot(vx,vy);
   if(!Number.isFinite(length)||length<.001)continue;
-  label.setAttribute('x',60+vx/length*49);
-  label.setAttribute('y',60+vy/length*49);
+  for(const label of [el('compass'+id),el('toolbarCompass'+id)]){
+   if(!label)continue;
+   label.setAttribute('x',60+vx/length*49);
+   label.setAttribute('y',60+vy/length*49);
+  }
  }
  const toolbarRose=el('toolbarCompassRose');
  if(toolbarRose)toolbarRose.setAttribute('transform','rotate('+rounded+' 60 60)');
