@@ -4670,25 +4670,40 @@ function editPathOpening(wall,opening){
  wallStatus(opening.kind+' selected. Edit its dimensions, appearance or open state below.');
  el('wallOpeningFields').scrollIntoView({block:'nearest'});
 }
-let playerPathDoorPending=false;
+const doorRequests=new Map();
+function doorRequestKey(id){return currentSceneId+':'+id}
+function paintDoorRequest(button,id){
+ const state=doorRequests.get(doorRequestKey(id));
+ button.toggleAttribute('data-door-pending',state==='pending');
+ button.toggleAttribute('data-door-error',state==='error');
+ button.setAttribute('aria-busy',String(state==='pending'));
+}
+function refreshDoorRequestHandles(id){
+ for(const button of visionMarkers.querySelectorAll('[data-map-handle]'))
+  if(button.doorRequestId===id)paintDoorRequest(button,id);
+}
+async function requestPlayerDoor(id,open){
+ const key=doorRequestKey(id);
+ if(doorRequests.get(key)==='pending')return;
+ doorRequests.set(key,'pending');refreshDoorRequestHandles(id);
+ try{
+  await roomRpc('opening',{ticket:roomProfile.token,opening_id:id,desired_open:open,expected_revision:roomRevision});
+  await pollRoom();
+  doorRequests.delete(key);
+ }catch(error){
+  doorRequests.set(key,'error');message(error.message);
+  setTimeout(()=>{if(doorRequests.get(key)==='error'){doorRequests.delete(key);refreshDoorRequestHandles(id)}},1400);
+ }finally{refreshDoorRequestHandles(id)}
+}
 async function togglePlayerPathDoor(wall,opening){
- if(playerPathDoorPending||opening.kind!=='Door'||opening.secret)return;
+ if(opening.kind!=='Door'||opening.secret)return;
  if(playerScenePaused()||opening.locked){
   message(opening.locked?'That door is locked.':'The scene is paused.');
   return;
  }
  const openingIndex=wall.openings.indexOf(opening);
  if(openingIndex<0)return;
- playerPathDoorPending=true;
- try{
-  await roomRpc('opening',{ticket:roomProfile.token,opening_id:'path-wall:'+openingIndex+':'+wall.id,
-   desired_open:!opening.open,expected_revision:roomRevision});
- }catch(error){
-  message(error.message);
- }finally{
-  await pollRoom();
-  playerPathDoorPending=false;
- }
+ await requestPlayerDoor('path-wall:'+openingIndex+':'+wall.id,!opening.open);
 }
 function togglePathOpening(wall,opening,key){
  if(!playing||!roomProfile?.gm||!sceneWallPaths().includes(wall))return;
@@ -13500,7 +13515,7 @@ function drawPathObjectHandles(standeeReadouts){
   existing.delete(id);button.dataset.pathHandle=id;
   button.toggleAttribute('data-hover-handle',!!opening&&!nearby);
   button.toggleAttribute('data-reachable-door',nearby);
-  button.pathOpening=opening;button.hoverAnchor=opening?.open||topDown||nearby?anchor:null;
+  button.pathOpening=opening;button.doorRequestId=null;button.hoverAnchor=opening?.open||topDown||nearby?anchor:null;
   const left=x+'px',top=y+'px';
   if(button.style.left!==left)button.style.left=left;
   if(button.style.top!==top)button.style.top=top;
@@ -13539,6 +13554,8 @@ function drawPathObjectHandles(standeeReadouts){
      }else if(playing)togglePathOpening(current,currentOpening,door?'open':'shaded');
      else editPathOpening(current,currentOpening);
     },opening,nearby);
+    const handle=[...visionMarkers.children].find(node=>node.dataset.pathHandle===wall.id+':opening:'+index);
+    if(handle&&door&&playing&&!roomProfile?.gm){handle.doorRequestId='path-wall:'+wall.openings.indexOf(opening)+':'+wall.id;paintDoorRequest(handle,handle.doorRequestId)}
    }
   }
  }
@@ -13649,6 +13666,8 @@ function drawVisionObjects(blockers,standeeReadouts){
    button.onkeydown=e=>{if(e.shiftKey&&e.key==='F10' ){e.preventDefault();openVisionActions(button.visionObject,button,true)}};
   }
   button.visionObject=object;
+  button.doorRequestId=player&&object.kind==='Door'?object.roomId:null;
+  if(button.doorRequestId)paintDoorRequest(button,button.doorRequestId);
   button.toggleAttribute('data-hover-handle',object.fixture!=='overhead'&&object.shape!=='room'&&!doorInReach);
   button.toggleAttribute('data-reachable-door',doorInReach);
   const isPlayerDoor=player&&object.kind==='Door';
@@ -13742,6 +13761,7 @@ function openVisionActions(object,button,admin){
   else if(!object.spellOwner)strip.append(catalogButton(object.shape==='light'?(object.on?'Extinguish':'Light'):object.kind==='Window'?(object.open?'Close window':'Open window'):(object.open?'Close':'Open'),async e=>{
    e.currentTarget.disabled=true;
    try{
+    if(object.kind==='Door'){close();await requestPlayerDoor(object.roomId,!object.open);return}
     if(object.shape==='light')await customizeRoomObject(object,'light',!object.on);
     else await roomRpc('opening',{ticket:roomProfile.token,opening_id:object.roomId,desired_open:!object.open,expected_revision:roomRevision});
     close();await pollRoom();
