@@ -1726,8 +1726,25 @@ function renderStandeeLibrary(){
  catalogFolders(el('libraryList'),el('libraryFolders'),entries,item=>{
   const row=document.createElement('div'),name=document.createElement('strong');
   const place=fresh=>{
+    const currentScene=scenes.find(scene=>scene.id===currentSceneId);
+    let inDungeonRun=!!currentScene?.dungeonRunId;
+    if(!inDungeonRun&&currentScene){
+     const folderScenes=scenes.filter(scene=>scene.folder===currentScene.folder&&Array.isArray(scene.dungeonRoutes));
+     const connected=new Set([currentScene.id]);
+     let changed=true;
+     while(changed){changed=false;for(const scene of folderScenes)for(const route of scene.dungeonRoutes||[]){
+      const target=route.sceneId;if(!target)continue;
+      if(connected.has(scene.id)&&!connected.has(target)){connected.add(target);changed=true}
+      if(connected.has(target)&&!connected.has(scene.id)){connected.add(scene.id);changed=true}
+     }}
+     inDungeonRun=connected.size>1;
+    }
+    const dungeonEntryMode=inDungeonRun&&baseStandeeRole(item.token)==='pc'
+     ?(confirm('Match the average percentage spent by visible player characters in this dungeon run, applied separately to this character’s HP and each resource? Choose Cancel to start at full health and resources.')?'average':'full')
+     :null;
     exitTool();selected=null;
     tokenTool=libraryPlacement(item,fresh);
+    if(dungeonEntryMode)tokenTool.dungeonEntryMode=dungeonEntryMode;
     el('footprint').value=standeeSizes[standeeSizeIndex(item.token)].id;
     el('standeeLibraryDialog').close();message('Click the map to place '+item.name+'.');refresh();
   };
@@ -2801,8 +2818,8 @@ el('journalMove').onclick=()=>{
 el('journalCancel').onclick=()=>journalDialog.close();
 journalDialog.onclose=()=>{journalDraft=null};
 const detachedPanels=new Map();
-const panelKeys=['rolls','initiative'];
-const panelPlacement={rolls:{},initiative:{}};
+const panelKeys=['rolls','initiative','resources'];
+const panelPlacement={rolls:{},initiative:{},resources:{}};
 function windowBounds(win){
  return {left:win.screenX,top:win.screenY,width:win.outerWidth,height:win.outerHeight};
 }
@@ -2826,7 +2843,7 @@ function restorePanelView(view){
   for(const field of ['left','top','width','height'])if(Number.isFinite(saved[field]))placement[field]=Math.round(saved[field]);
   panelPlacement[key]=placement;
   el(key+'Popout').textContent=placement.detached?'Reopen window':'Pop out';
-  if(key==='rolls')showRolls(saved.open);else showInitiative(saved.open);
+  if(key==='rolls')showRolls(saved.open);else if(key==='initiative')showInitiative(saved.open);else showResources(saved.open);
  }
  if(Number.isFinite(view.markerSize)&&view.markerSize>=50&&view.markerSize<=200){
   preferences.markerSize=view.markerSize;el('markerSize').value=view.markerSize;el('markerSizeValue').textContent=view.markerSize+'%';
@@ -2849,7 +2866,7 @@ function panelIsDetached(key){
  const entry=detachedPanels.get(key);
  return !!entry&&!entry.win.closed;
 }
-function detachPanel(key,title,laptop=false){
+function detachPanel(key,title,laptop=false,afterClose=null){
  const existing=detachedPanels.get(key);
  if(existing&&!existing.win.closed){existing.win.focus();return}
  const placement=panelPlacement[key];
@@ -2874,9 +2891,9 @@ function detachPanel(key,title,laptop=false){
  }
  const css=doc.createElement('style');
  css.textContent=[...document.querySelectorAll('style')].map(node=>node.textContent).join('\n')+
-  '\nbody{display:block;height:auto;min-height:100dvh;padding:10px}#rollsPanel,#initiativePanel{position:static;width:100%;max-height:none;margin:0}#rollsPanel{height:calc(100dvh - 66px);bottom:auto}.detached-return{margin-bottom:8px}';
+  '\nbody{display:block;height:auto;min-height:100dvh;padding:10px}#rollsPanel,#initiativePanel,#resourcesPanel{position:static;width:100%;max-height:none;margin:0}#rollsPanel{height:calc(100dvh - 66px);bottom:auto}#resourcesPanel{display:flex;flex-direction:column;min-height:calc(100dvh - 42px);overflow:visible}body.detached-resources #resourcesPanel{box-sizing:border-box;height:calc(100dvh - 44px);min-height:0;max-height:none;padding:8px;background:#302a23;border:1px solid #75634b;border-radius:8px;overflow:visible}body.detached-resources #resourceBarHost{position:relative;flex:1 1 auto;min-width:0;overflow:visible}body.detached-resources #characterResourceBar{position:relative!important;inset:auto!important;box-sizing:border-box;width:100%!important;max-width:none!important;height:52px;max-height:52px;margin:0;border-radius:7px;box-shadow:none}body.detached-resources #characterResourceBar .resource-bar-spell-menu{top:calc(100% + 6px);bottom:auto}.detached-return{margin-bottom:8px}';
  doc.head.append(css);
- const dock=doc.createElement('button');dock.className='detached-return';dock.textContent='Return to map';
+ const dock=doc.createElement('button');dock.className='detached-return';dock.textContent=key==='resources'?'Return to tracker':'Return to map';
  dock.onclick=()=>win.close();
  const host=doc.createElement('div');
  if(key==='initiative'){
@@ -2884,6 +2901,7 @@ function detachPanel(key,title,laptop=false){
   host.className='detached-initiative-host';
   css.textContent+='\nhtml:has(body.detached-initiative){height:100%;min-height:0;overflow:hidden} body.detached-initiative{box-sizing:border-box;height:100dvh!important;min-height:0!important;margin:0!important;padding:6px!important;display:flex!important;flex-direction:column;gap:4px;overflow:hidden} body.detached-initiative .detached-initiative-host{flex:1 1 0!important;min-height:0!important;height:auto!important;overflow:auto!important;display:block!important} body.detached-initiative #initiativePanel{position:static!important;box-sizing:border-box;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;margin:0!important;padding:8px!important} body.detached-initiative .detached-return{flex:0 0 auto;align-self:flex-start;margin:0!important}';
  }
+ if(key==='resources')doc.body.classList.add('detached-resources');
  doc.body.replaceChildren(dock,host);
  doc.body.classList.toggle('dm-laptop',laptop);
  let spaceHeld=false;
@@ -2965,20 +2983,23 @@ function detachPanel(key,title,laptop=false){
   win.scrollTo(0,scroll);
  }
  const observer=new MutationObserver(sync);
- observer.observe(source,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['disabled','aria-current','hidden']});
+ observer.observe(source,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['disabled','aria-current','aria-expanded','data-docked','data-spell-open','hidden','style']});
  detachedPanels.set(key,{win,observer,syncChatFilters(){
   for(const id of chatFilterIds){const control=host.querySelector('#'+id);if(control)control.value=el(id).value}
  }});
  Object.assign(panelPlacement[key],windowBounds(win),{detached:true});
  queueRecovery();
  source.hidden=true;
+ if(key==='resources')showResources(true);
  sync();
  win.addEventListener('pagehide',()=>{
   observer.disconnect();
   if(detachedPanels.get(key)?.win!==win)return;
   detachedPanels.delete(key);
   panelPlacement[key].detached=false;el(key+'Popout').textContent='Pop out';
-  if(key==='rolls')showRolls(!closePanelOnExit);else showInitiative(!closePanelOnExit);
+  if(key==='rolls')showRolls(!closePanelOnExit);
+  else if(key==='initiative')showInitiative(!closePanelOnExit);
+  else showResources(typeof afterClose==='function'?afterClose(closePanelOnExit):!closePanelOnExit);
  },{once:true});
  return win;
 }

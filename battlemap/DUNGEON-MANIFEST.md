@@ -25,3 +25,9 @@ node battlemap/tools/validate-dungeon-manifest.cjs battlemap/examples/elven-sanc
 For definitions with catalog references, pass a second file containing a JSON array of scene IDs from the intended catalog. The validator reads the files without writing any data. It checks manifest structure, reference resolution against the supplied IDs, and coordinate types. Game integration must also authorize reads of referenced scenes, validate bundled map content, and check entry placement against the destination scene geometry.
 
 Keep live actor state, private player data, and runtime placements out of a reusable definition. Bundled maps should use template data and stable asset references. Saved adventure snapshots require a separate format and explicit export.
+
+## Character resources
+
+In Play mode, select a character standee and choose **Resources** in the top toolbar or its standee controls. Add named counters with current and maximum values and choose **Manual**, **Short rest**, or **Long rest** reset behavior. **Add D&D presets** creates spell slot counters for levels 1–9, a pact-magic pool, and hit dice; set each maximum for the character and rules in use. These counters are trackers only and do not automatically change when a spell is cast.
+
+Short and long rests show the counters that will change and ask before applying the reset. Only counters assigned that rest type reset. Hit dice default to manual because systems differ in how they recover. Counters are private to the character and GM unless **Visible to other players** is enabled. Server saves are tied to the controlled standee; during a dungeon transfer, the active character's resources move with its shared HP, conditions, and combat notes. Resource changes on a shared map are authoritative and reject stale revisions. On a local, offline map, counters are stored with the exported scene.

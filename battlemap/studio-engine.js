@@ -696,7 +696,7 @@ const squadBadges={
  '1':{icon:'◆',color:'#16857e'},'2':{icon:'▲',color:'#bd652c'},'3':{icon:'■',color:'#46505b'},
  '4':{icon:'⬟',color:'#f2e5ca',ink:'#463522'},'5':{icon:'⬢',color:'#765039'}
 };
-function standeeBloodLevel(p){const hp=Number(p.hp),max=Number(p.maxHp);if(roomProfile?.gm===false&&Number.isInteger(p.woundSeverity)&&p.woundSeverity>=0&&p.woundSeverity<=3)return p.woundSeverity;if(p.hp==null||p.maxHp==null||!Number.isFinite(hp)||!Number.isFinite(max)||max<=0||hp<=0)return 0;return hp/max<=.1?3:hp/max<=.25?2:hp/max<=.5?1:0}
+function standeeBloodLevel(p){const hp=Number(p.hp),max=Number(p.maxHp);if(p.hp!=null&&p.maxHp!=null&&Number.isFinite(hp)&&Number.isFinite(max)&&max>0)return hp<=0?0:hp/max<=.1?3:hp/max<=.25?2:hp/max<=.5?1:0;if(roomProfile?.gm===false&&Number.isInteger(p.woundSeverity)&&p.woundSeverity>=0&&p.woundSeverity<=3)return p.woundSeverity;return 0}
 const statusMarks=[];
 let pinnedStatus=null;
 function statusAt(e){
@@ -7573,6 +7573,7 @@ function draw(action,reusePan=false){
   }
  }finally{
   if(action==='Camera settled')lastCameraDraw=cameraReleasedAt=null;
+  positionMapCompass();
   drawRemoteMovementPreviews();
   lightingFrame=null;performanceDraw=null;
   if(!pathWallBenchmarkDrawing&&progressiveLight&&!action?.startsWith?.('Test: '))scheduleProgressiveLightSlice();
@@ -10363,9 +10364,10 @@ function newPiece(){
  if(tool==='volume'&&toolForm==='cylinder')return {type:'volume',r:0,z:0,form:'cylinder',extents:[3,3,.5],groundSurface:true,treeHoleRadius:.75,platformRailings:true};
  if(tool&&sceneryPiece({type:tool}))return {type:tool,r:0,z:tool==='ceilingArt'?3:0,art:sceneryBrush};
  const size=standeeSizes.find(size=>size.id===el('footprint').value)||standeeSizes[2];
- return tokenTool?{type:'standee',...tokenTool,size:size.footprint,sizeCategory:size.id,z:0}:{type:tool,r:0,z:0};
+ if(tokenTool){const {dungeonEntryMode,...template}=tokenTool;return {type:'standee',...template,size:size.footprint,sizeCategory:size.id,z:0}}
+ return {type:tool,r:0,z:0};
 }
-el('pan').onclick=()=>{panMode=!panMode;el('pan').classList.toggle('active',panMode);message(panMode?'Drag anywhere to pan.':'Drag open ground to pan. Middle-drag to rotate.');refresh()};
+el('pan').onclick=()=>{panMode=!panMode;el('pan').classList.toggle('active',panMode);refresh()};
 el('standeeVisibility').onclick=()=>{
  showThroughTerrain=!showThroughTerrain;
  el('standeeVisibility').setAttribute('aria-pressed',String(showThroughTerrain));
@@ -10416,7 +10418,7 @@ canvas.addEventListener('contextmenu',e=>{
   const token=hit(...coords(e),null,false,face=>(face.standee||face.shadow)&&ownsRoomStandee(face.p))?.p;
   if(token&&!standeeHidden(token)){
    const selectionChanged=selected!==token;
-   selected=token;openStandeeHud(token);
+   selected=token;window.updateCharacterResourceBar?.();openStandeeHud(token);
    if(selectionChanged)draw('Standee selection');
   }else{
    const area=hitArea(...coords(e));
@@ -10792,7 +10794,7 @@ canvas.onpointerdown=e=>{
  }
  if(playing){
   if(f?.p?.type==='standee'){
-   selected=f.p;
+   selected=f.p;window.updateCharacterResourceBar?.();
    recordStandeeInput(e,selected);
    closeStandeeHud();
    drag={standee:selected,grabPlane:f.shadow?f.shadowLevel:selected.z,x,y,previewVision:gmVisionArmed};
@@ -11221,6 +11223,7 @@ function finishCameraPan(){
   lastCameraDraw=cameraReleasedAt=null;
  }
 }
+let pendingDungeonEntry=null;
 canvas.onpointerup=e=>{
  if(terrainMenuPress?.id===e.pointerId&&e.button===2){
   const press=terrainMenuPress;terrainMenuPress=null;terrainMenuSuppressUntil=performance.now()+400;
@@ -11348,7 +11351,8 @@ canvas.onpointerup=e=>{
   }else if(p.characterRoomId&&tokens.some(token=>token.roomId===p.characterRoomId||token.characterRoomId===p.characterRoomId)){
    message('This standee already appears on this map. Use Place as new for a separate standee.');
   }else if(valid(p,undefined,null,areas,e.altKey)){
-   remember();if(!tokenTool)p.roomId=crypto.randomUUID();(tokenTool?tokens:pieces).push(p);
+   remember();if(tokenTool)p.roomId??=p.characterRoomId||crypto.randomUUID();else p.roomId=crypto.randomUUID();(tokenTool?tokens:pieces).push(p);
+   if(tokenTool?.dungeonEntryMode)pendingDungeonEntry={token:p,mode:tokenTool.dungeonEntryMode};
    message('Piece placed. Click to place another, or press Esc.');
   }
   else message('That piece does not fit here.');
@@ -11365,6 +11369,7 @@ canvas.onpointerup=e=>{
   else message('That piece does not fit here.');
  }
  ghost=null;drag=null;refresh();
+ if(pendingDungeonEntry){const entry=pendingDungeonEntry;pendingDungeonEntry=null;void window.applyDungeonEntry?.(entry.token,entry.mode)}
 };
 canvas.onpointerleave=()=>{
  if(!pinnedStatus)statusTooltip(null);
@@ -12392,20 +12397,160 @@ function compassBearing(yaw,pitch,overhead){
  // including pitch, so the arrow points north on the actual screen.
  return overhead?0:Math.atan2(Math.sin(yaw),Math.cos(yaw)*Math.sin(pitch))*180/Math.PI;
 }
-function updateCameraCompass(){
- const compass=el('cameraCompass');if(!compass)return;
- const bearing=compassBearing(angle,tilt,topDown),rounded=bearing.toFixed(3);
- if(compass.dataset.bearing===rounded)return;
- compass.dataset.bearing=rounded;
- el('cameraCompassRose').setAttribute('transform','rotate('+rounded+' 60 60)');
- for(const [id,offset] of [['N',0],['E',90],['S',180],['W',270]]){
-  const radians=(bearing+offset)*Math.PI/180,label=el('compass'+id);
-  label.setAttribute('x',60+Math.sin(radians)*49);
-  label.setAttribute('y',60-Math.cos(radians)*49);
+const mapOrientationCompass=document.createElement('div');
+mapOrientationCompass.id='mapOrientationCompass';
+mapOrientationCompass.hidden=true;
+mapOrientationCompass.setAttribute('role','group');
+mapOrientationCompass.setAttribute('aria-label','Cardinal directions for the map view');
+mapOrientationCompass.innerHTML='<div id="mapCompassN" class="map-compass-anchor map-compass-n-label"><span class="map-compass-print"><svg id="mapCompassArrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 20 19 12 15 4 19Z"/></svg><span>N</span></span></div><span id="mapCompassE" class="map-compass-anchor map-compass-label"><span class="map-compass-print">E</span></span><span id="mapCompassS" class="map-compass-anchor map-compass-label"><span class="map-compass-print">S</span></span><span id="mapCompassW" class="map-compass-anchor map-compass-label"><span class="map-compass-print">W</span></span>';
+el('map').parentElement.append(mapOrientationCompass);
+function compassAnchorStandee(){
+ const playerView=roomProfile?.gm===false;
+ const available=tokens.filter(token=>token.type==='standee'&&
+  !token.incognito&&!token.conditions?.includes('dead'));
+ const candidates=available.filter(token=>['pc','player','character'].includes(baseStandeeRole(token))||token.controllerNames?.length);
+ if(playerView){
+  const owned=available.filter(ownsRoomStandee);
+  return owned.find(token=>token.roomId===roomProfile.characterKey)||
+   (selected&&owned.includes(selected)?selected:null)||candidates.find(ownsRoomStandee)||owned[0]||null;
  }
- const directions=['up','upper right','right','lower right','down','lower left','left','upper left'];
- const direction=directions[Math.round(((bearing%360+360)%360)/45)%8];
- el('cameraCompassTitle').textContent='North points '+direction+' on your screen';
+ if(selected&&candidates.includes(selected))return selected;
+ const active=activeInitiative===null?null:linkedStandee(activeInitiative);
+ return candidates.includes(active)?active:candidates[0]||available.find(token=>token.controllerNames?.length)||null;
+}
+function positionMapCompass(){
+ const prefs=mapCompassPreferences();
+ if(!prefs.show){mapOrientationCompass.hidden=true;return}
+ const anchor=compassAnchorStandee();
+ if(!anchor||!W||!H){mapOrientationCompass.hidden=true;return}
+ // Use the canvas' untransformed layout offset. During a pan preview the
+ // bitmap itself is CSS-translated; getBoundingClientRect() would add that
+ // translation a second time and make these world anchors jump on release.
+ const offsetX=canvas.offsetLeft,offsetY=canvas.offsetTop;
+ const projectedFootprint=[];
+ const includePoint=value=>{
+  if(!Number.isFinite(value[0])||!Number.isFinite(value[1]))return;
+  projectedFootprint.push([value[0],value[1]]);
+ };
+ // Bound the walkable floor, rather than projecting wall tops or detached
+ // props. Reproject cached world vertices using the live camera state so the
+ // outline remains aligned during CSS-based pan previews.
+ const walkableTypes=new Set(['terrace','stone','bridge','volume']);
+ for(const surface of faces){
+  if(!surface.p||surface.preview||surface.standee||surface.shadow||!walkableTypes.has(surface.p.type)||
+     !Number.isFinite(surface.z)||!surface.world?.length||
+     surface.world.some(vertex=>Math.abs(vertex[2]-surface.z)>.001))continue;
+  for(const vertex of surface.world)includePoint(point(...vertex));
+ }
+ // The WebGL renderer doesn't populate standard face records. Use the top
+ // footprints of walkable pieces as its geometry-only fallback.
+ if(!projectedFootprint.length)for(const piece of pieces){
+  if(!piece||!walkableTypes.has(piece.type)||!visiblePiece(piece))continue;
+  const [width,depth,height]=dimensions(piece),x=piece.x,y=piece.y,z=(piece.z||0)+height;
+  const corners=turnTerrainPoints([[x,y,z],[x+width,y,z],[x+width,y+depth,z],[x,y+depth,z]],piece);
+  for(const vertex of corners)includePoint(point(...vertex));
+ }
+ if(!projectedFootprint.length){mapOrientationCompass.hidden=true;return}
+ const origin=basePoint(anchor),center=point(...origin);
+ if(!Number.isFinite(center[0])||!Number.isFinite(center[1])){mapOrientationCompass.hidden=true;return}
+ let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+ for(const value of projectedFootprint){left=Math.min(left,value[0]);right=Math.max(right,value[0]);top=Math.min(top,value[1]);bottom=Math.max(bottom,value[1])}
+ left=Math.min(left,center[0]);right=Math.max(right,center[0]);top=Math.min(top,center[1]);bottom=Math.max(bottom,center[1]);
+ const boardClipped=left<0||right>W||top<0||bottom>H||right-left>W*.88||bottom-top>H*.88;
+ left=Math.max(0,left);right=Math.min(W,right);top=Math.max(0,top);bottom=Math.min(H,bottom);
+ if(right-left<20||bottom-top<20){mapOrientationCompass.hidden=true;return}
+ const directions=[['N',0,-1],['E',1,0],['S',0,1],['W',-1,0]];
+ const sorted=projectedFootprint.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+ const cross=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+ const lower=[],upper=[];
+ for(const value of sorted){while(lower.length>1&&cross(lower.at(-2),lower.at(-1),value)<=0)lower.pop();lower.push(value)}
+ for(const value of sorted.slice().reverse()){while(upper.length>1&&cross(upper.at(-2),upper.at(-1),value)<=0)upper.pop();upper.push(value)}
+ const hull=lower.slice(0,-1).concat(upper.slice(0,-1));
+ const rayExit=(vx,vy)=>{
+  let result=Infinity;
+  const intersect=(a,b)=>{
+   const sx=b[0]-a[0],sy=b[1]-a[1],ax=a[0]-center[0],ay=a[1]-center[1],den=vx*sy-vy*sx;
+   if(Math.abs(den)<1e-7)return;
+   const t=(ax*sy-ay*sx)/den,u=(ax*vy-ay*vx)/den;
+   if(t>0&&u>=-1e-7&&u<=1+1e-7)result=Math.min(result,t);
+  };
+  for(let i=0;i<hull.length;i++)intersect(hull[i],hull[(i+1)%hull.length]);
+  for(const distance of [vx>.0001?(W-center[0])/vx:vx<-.0001?(0-center[0])/vx:Infinity,vy>.0001?(H-center[1])/vy:vy<-.0001?(0-center[1])/vy:Infinity])if(distance>0)result=Math.min(result,distance);
+  return result;
+ };
+ const eastPoint=point(origin[0]+1,origin[1],origin[2]),southPoint=point(origin[0],origin[1]+1,origin[2]);
+ let ex=eastPoint[0]-center[0],ey=eastPoint[1]-center[1],sx=southPoint[0]-center[0],sy=southPoint[1]-center[1];
+ const eastLength=Math.hypot(ex,ey),southLength=Math.hypot(sx,sy);
+ if(!Number.isFinite(eastLength)||!Number.isFinite(southLength)||eastLength<.001||southLength<.001){mapOrientationCompass.hidden=true;return}
+ const eastUnitX=ex/eastLength,eastUnitY=ey/eastLength;
+ const planeScale=Math.sqrt(eastLength*southLength),eastScale=eastLength/planeScale,southScale=southLength/planeScale;
+ ex=ex/eastLength*eastScale;ey=ey/eastLength*eastScale;sx=sx/southLength*southScale;sy=sy/southLength*southScale;
+ mapOrientationCompass.hidden=false;
+ let railX=null,railY=null,railDistance=0;
+ if(boardClipped){
+  const section=canvas.parentElement,nav=el('playerInteractionTools'),sectionLeft=section.getBoundingClientRect().left;
+  const safeLeft=Math.max(22,nav&&!nav.hidden?nav.getBoundingClientRect().right-sectionLeft+18:22),safeRight=W-22;
+  railX=(safeLeft+safeRight)/2;railY=H/2;
+  let radius=0;
+  for(const id of ['E','W']){
+   const label=el('mapCompass'+id),print=label.querySelector('.map-compass-print'),scale=prefs.sizes[id]/100;
+   label.style.fontSize=(13*scale)+'px';label.style.color=prefs.color;
+   print.style.transform='matrix('+ex+','+ey+','+sx+','+sy+',0,0)';
+   label.style.left=(offsetX+railX)+'px';label.style.top=(offsetY+railY)+'px';
+   const rect=label.getBoundingClientRect();
+   radius=Math.max(radius,Math.abs(eastUnitX)*rect.width/2+Math.abs(eastUnitY)*rect.height/2);
+  }
+  const limitX=Math.abs(eastUnitX)>.0001?Math.min((railX-safeLeft-radius)/Math.abs(eastUnitX),(safeRight-railX-radius)/Math.abs(eastUnitX)):Infinity;
+  const limitY=Math.abs(eastUnitY)>.0001?Math.min((railY-22-radius)/Math.abs(eastUnitY),(H-22-railY-radius)/Math.abs(eastUnitY)):Infinity;
+  railDistance=Math.max(0,Math.min(limitX,limitY));
+ }
+ for(const [id,wx,wy] of directions){
+  const projectedStep=point(origin[0]+wx,origin[1]+wy,origin[2]);
+  let vx=projectedStep[0]-center[0],vy=projectedStep[1]-center[1],length=Math.hypot(vx,vy);
+  if(!Number.isFinite(length)||length<.001)continue;
+  vx/=length;vy/=length;
+  const edge=rayExit(vx,vy);
+  if(!Number.isFinite(edge))continue;
+  const label=el('mapCompass'+id),print=label.querySelector('.map-compass-print'),scale=prefs.sizes[id]/100;
+  label.style.color=prefs.color;label.style.fontSize=((id==='N'?14:13)*scale)+'px';
+  // Put the glyph in the projected map plane: its baseline follows east and
+  // its vertical axis follows south, so it reads like paint on the floor.
+  print.style.transform='matrix('+ex+','+ey+','+sx+','+sy+',0,0)';
+  if(id==='N'){
+   const arrow=el('mapCompassArrow');arrow.style.width=(31*scale)+'px';arrow.style.height=(31*scale)+'px';
+   arrow.style.transform='none';
+  }
+  label.style.left=(offsetX+center[0]+vx*edge)+'px';label.style.top=(offsetY+center[1]+vy*edge)+'px';
+  const rect=label.getBoundingClientRect(),markerRadius=Math.abs(vx)*rect.width/2+Math.abs(vy)*rect.height/2;
+  const gap=50;
+  const endX=boardClipped&&(id==='E'||id==='W')?railX+(id==='E'?1:-1)*eastUnitX*railDistance:center[0]+vx*(edge+markerRadius+gap);
+  const endY=boardClipped&&(id==='E'||id==='W')?railY+(id==='E'?1:-1)*eastUnitY*railDistance:center[1]+vy*(edge+markerRadius+gap);
+  label.style.left=(offsetX+endX)+'px';label.style.top=(offsetY+endY)+'px';
+ }
+}
+let lastMapCompassBearing=0;
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>positionMapCompass()).observe(el('map').parentElement);
+function updateCameraCompass(){
+ const bearing=compassBearing(angle,tilt,topDown),rounded=bearing.toFixed(3);
+ const compass=el('cameraCompass');
+ if(compass&&compass.dataset.bearing!==rounded){
+  compass.dataset.bearing=rounded;
+  el('cameraCompassRose').setAttribute('transform','rotate('+rounded+' 60 60)');
+  const directions=['up','upper right','right','lower right','down','lower left','left','upper left'];
+  const direction=directions[Math.round(((bearing%360+360)%360)/45)%8];
+  el('cameraCompassTitle').textContent='North points '+direction+' on your screen';
+ }
+ const roseOrigin=point(0,0,0);
+ for(const [id,wx,wy] of [['N',0,-1],['E',1,0],['S',0,1],['W',-1,0]]){
+  const projected=point(wx,wy,0),vx=projected[0]-roseOrigin[0],vy=projected[1]-roseOrigin[1],length=Math.hypot(vx,vy),label=el('compass'+id);
+  if(!Number.isFinite(length)||length<.001)continue;
+  label.setAttribute('x',60+vx/length*49);
+  label.setAttribute('y',60+vy/length*49);
+ }
+ const toolbarRose=el('toolbarCompassRose');
+ if(toolbarRose)toolbarRose.setAttribute('transform','rotate('+rounded+' 60 60)');
+ if(mapOrientationCompass.dataset.bearing!==rounded){mapOrientationCompass.dataset.bearing=rounded;lastMapCompassBearing=bearing}
+ positionMapCompass();
 }
 
 function viewCubePlacement(width,height,obstacles,preferredHeight){
@@ -12458,9 +12603,11 @@ function syncCompassLayout(){
 }
 let cubeLayoutFrame=null;
 function scheduleViewCubeLayout(){
+ if(viewCube.closest('#cameraPanel'))return;
  if(cubeLayoutFrame!==null)return;
  cubeLayoutFrame=requestAnimationFrame(()=>{
   cubeLayoutFrame=null;
+  if(viewCube.closest('#cameraPanel'))return;
   if(compactCompass.matches)return;
   const host=canvas.parentElement.getBoundingClientRect();
   const obstacles=[el('rollsPanel'),canvas.parentElement.querySelector('.camera')].filter(node=>node&&!node.hidden&&node.getClientRects().length)
@@ -14227,15 +14374,19 @@ el('file').onchange=async e=>{
 function syncWorkspaceTabs(active,open){
  const shell=el('workspaceSidebar');
  if(!shell)return;
+ const keys=['rolls','initiative','resources','camera','tacticalMap'];
  if(open&&!panelIsDetached(active)){
-  const other=active==='rolls'?'initiative':'rolls';
-  el(other+'Panel').hidden=true;
-  el(other+'Toggle').setAttribute('aria-expanded','false');
+  for(const key of keys)if(key!==active){
+   el(key==='tacticalMap'?'tacticalMapPanel':key==='camera'?'cameraPanel':key+'Panel').hidden=true;
+   if(key==='rolls'||key==='initiative')el(key==='rolls'?'rollsToggle':'initiativeToggle').setAttribute('aria-expanded','false');
+   if(key==='tacticalMap')el('tacticalMapToggle').setAttribute('aria-expanded','false');
+  }
  }
- shell.hidden=el('rollsPanel').hidden&&el('initiativePanel').hidden;
- for(const key of ['rolls','initiative']){
+ shell.hidden=keys.every(key=>el(key==='tacticalMap'?'tacticalMapPanel':key==='camera'?'cameraPanel':key+'Panel').hidden);
+ for(const key of keys){
   const button=el('workspaceTab'+key);
-  button.setAttribute('aria-selected',String(!el(key+'Panel').hidden));
+  const panel=el(key==='tacticalMap'?'tacticalMapPanel':key==='camera'?'cameraPanel':key+'Panel');
+  button.setAttribute('aria-selected',String(!panel.hidden));
  }
 }
 function showRolls(open){
@@ -14245,6 +14396,23 @@ function showRolls(open){
  if(open){const feed=el('rollsFeed');feed.scrollTop=feed.scrollHeight;}
  el('rollsToggle').setAttribute('aria-expanded',String(open));syncWorkspaceTabs('rolls',open);queueRecovery();
 }
+function showResources(open){
+ el('resourcesPanel').hidden=!open||panelIsDetached('resources');
+ syncWorkspaceTabs('resources',open);queueRecovery();
+}
+function showCamera(open){
+ el('cameraPanel').hidden=!open;
+ syncWorkspaceTabs('camera',open);queueRecovery();
+}
+function showTacticalMap(open){
+ const panel=el('tacticalMapPanel');
+ panel.hidden=!open;
+ el('tacticalMapToggle').setAttribute('aria-expanded',String(open));
+ if(open)document.dispatchEvent(new Event('tactical-map-opened'));
+ syncWorkspaceTabs('tacticalMap',open);queueRecovery();
+}
+window.showTacticalMapPanel=showTacticalMap;
+window.showCharacterResourcesPanel=showResources;
 el('rollsToggle').onclick=()=>{if(panelIsDetached('rolls'))detachedPanels.get('rolls').win.focus();else showRolls(el('rollsPanel').hidden)};
 // Clear only this browser's current view; keep cards for moderation and restoration.
 el('rollsClear').onclick=()=>{
@@ -14841,6 +15009,46 @@ const preferenceFields=[
  ['markerColor','battlemap.initiativeMarkerColor','#f3e2b8',value=>/^#[0-9a-f]{6}$/i.test(value)]
 ];
 const preferences={};
+const mapCompassPreferenceCache=new Map();
+function mapCompassPreferenceKey(){return 'battlemap.mapCompass.v1:'+(roomProfile?.name?encodeURIComponent(roomProfile.name):'local')}
+function mapCompassPreferences(){
+ const key=mapCompassPreferenceKey();
+ if(!mapCompassPreferenceCache.has(key)){
+  const value={show:true,color:'#ff7542',sizes:{N:100,E:75,S:75,W:75}};
+  try{const saved=JSON.parse(localStorage.getItem(key));if(saved&&typeof saved==='object'){
+   if(typeof saved.show==='boolean')value.show=saved.show;
+   if(typeof saved.color==='string'&&/^#[0-9a-f]{6}$/i.test(saved.color))value.color=saved.color;
+   for(const direction of ['N','E','S','W'])if(Number.isFinite(saved.sizes?.[direction]))value.sizes[direction]=Math.max(50,Math.min(200,saved.sizes[direction]));
+  }}catch{}
+  mapCompassPreferenceCache.set(key,value);
+ }
+ return mapCompassPreferenceCache.get(key);
+}
+function saveMapCompassPreferences(){
+ const value=mapCompassPreferences();
+ try{localStorage.setItem(mapCompassPreferenceKey(),JSON.stringify(value))}catch{}
+ updateCameraCompass();positionMapCompass(compassBearing(angle,tilt,topDown));
+}
+const mapCompassPreferenceFieldset=document.createElement('fieldset');
+mapCompassPreferenceFieldset.id='mapCompassPreferences';
+mapCompassPreferenceFieldset.innerHTML='<legend>Map compass</legend><label><input id="mapCompassShow" type="checkbox"> Show cardinal rays</label><label for="mapCompassColor">Compass color</label><input id="mapCompassColor" type="color"><div class="map-compass-size-controls"></div>';
+const mapCompassSizeControls=mapCompassPreferenceFieldset.querySelector('.map-compass-size-controls');
+for(const [direction,label] of [['N','North arrow and label'],['E','East label'],['S','South label'],['W','West label']]){
+ const row=document.createElement('label');row.className='map-compass-size-row';
+ row.innerHTML='<span>'+label+'</span><input type="range" min="50" max="200" step="10" aria-label="'+label+' size"><output>100%</output>';
+ const input=row.querySelector('input'),output=row.querySelector('output');input.dataset.direction=direction;
+ input.oninput=()=>{const prefs=mapCompassPreferences();prefs.sizes[direction]=Number(input.value);output.textContent=input.value+'%';saveMapCompassPreferences()};
+ mapCompassSizeControls.append(row);
+}
+el('preferencesDialog').querySelector('form').insertBefore(mapCompassPreferenceFieldset,el('previewHint'));
+el('mapCompassShow').onchange=()=>{mapCompassPreferences().show=el('mapCompassShow').checked;saveMapCompassPreferences()};
+el('mapCompassColor').oninput=()=>{mapCompassPreferences().color=el('mapCompassColor').value;saveMapCompassPreferences()};
+function loadMapCompassPreferenceControls(){
+ const prefs=mapCompassPreferences();el('mapCompassShow').checked=prefs.show;el('mapCompassColor').value=prefs.color;
+ for(const input of mapCompassSizeControls.querySelectorAll('input')){
+  const direction=input.dataset.direction;input.value=String(prefs.sizes[direction]);input.nextElementSibling.textContent=input.value+'%';
+ }
+}
 const miniatureFinishPreferences=new Map();
 function enhancedMiniatureFinishesKey(){
  const name=roomProfile?.name;
@@ -14944,6 +15152,7 @@ function drawPreferencePreview(){
  focusStandee(preferencePreview.target);
 }
 el('preferences').onclick=()=>{
+ loadMapCompassPreferenceControls();
  el('standeeNameDefault').disabled=playing;
  el('enhancedMiniatureFinishes').checked=enhancedMiniatureFinishesEnabled();
  el('miniatures3d').checked=preferences.miniatures3d!==false;
@@ -15115,11 +15324,17 @@ function updateInitiativePanel(){
 }
 el('workspaceTabrolls').onclick=()=>{if(panelIsDetached('rolls'))detachedPanels.get('rolls').win.focus();else showRolls(true)};
 el('workspaceTabinitiative').onclick=()=>{if(panelIsDetached('initiative'))detachedPanels.get('initiative').win.focus();else showInitiative(true)};
-el('workspaceCollapse').onclick=()=>{showRolls(false);showInitiative(false)};
+el('workspaceTabresources').onclick=()=>{if(panelIsDetached('resources'))detachedPanels.get('resources').win.focus();else showResources(true)};
+el('workspaceTabcamera').onclick=()=>showCamera(true);
+el('workspaceTabtacticalMap').onclick=()=>showTacticalMap(true);
+el('workspaceCollapse').onclick=()=>{showRolls(false);showInitiative(false);showResources(false);showCamera(false);showTacticalMap(false)};
 function showInitiative(open){
  el('initiativePanel').hidden=!open||panelIsDetached('initiative');
  el('initiativeToggle').setAttribute('aria-expanded',String(open));syncWorkspaceTabs('initiative',open);queueRecovery();
 }
+el('resourcesClose').onclick=()=>showResources(false);
+el('resourcesPopout').onclick=()=>window.popOutCharacterResources?.(true);
+window.detachCharacterResources=afterClose=>detachPanel('resources','Resources',false,afterClose);
 el('initiativeToggle').onclick=()=>{if(panelIsDetached('initiative'))detachedPanels.get('initiative').win.focus();else showInitiative(el('initiativePanel').hidden)};
 el('initiativeRollNpcs').onclick=()=>{if(roomProfile?.gm===false)return;const pending=tokens.filter(t=>t.type==='standee'&&standeeRole(t)==='enemy'&&!t.conditions?.includes('dead')&&initiativeKeyFor(t)===undefined);if(!pending.length)return;remember(true);for(const token of pending){const modifier=Number.isSafeInteger(token.initiativeModifier)?token.initiativeModifier:0;const roll=chatRoll('1d20'+(modifier>=0?'+':'')+modifier);if(!roll)continue;const key=crypto.randomUUID();token.initiativeKey=key;initiativeEntries.set(key,{name:libraryName(token),total:roll.total,modifier,roomId:token.roomId});}publishInitiative();refresh()};
 el('initiativeClear').onclick=()=>{if(roomProfile&&!roomProfile.gm)return;remember(true);initiativeEntries.clear();activeInitiative=null;linkingInitiative=null;roomRound=1;publishInitiative();refresh()};

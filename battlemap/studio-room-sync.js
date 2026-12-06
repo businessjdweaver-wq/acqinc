@@ -35,7 +35,8 @@ async function roomRpc(name,args,accessToken){
  if(!response.ok){
   console.error('Battlemap room request failed',name,response.status,data?.code);
   if(response.status===401)throw roomProblem('Session authentication failed.','authentication');
-  if((name==='dungeon_activate'||name==='journal_grant')&&data?.code==='P0001'&&typeof data.message==='string')throw roomProblem(data.message,'request');
+  if(name==='dungeon_entry'&&response.status===404)throw roomProblem('Party-average entry needs the dungeon-run database migration before it can be used in this shared session.','request');
+  if((name==='dungeon_activate'||name==='dungeon_entry'||name==='journal_grant')&&data?.code==='P0001'&&typeof data.message==='string')throw roomProblem(data.message,'request');
   if(response.status===403||data?.code==='42501')throw roomProblem('This account does not have permission for that update.','authorization');
   if(data?.code==='57014'||data?.code==='55P03'||response.status===504)throw roomProblem('The database timed out while processing the update.','timeout',true);
   if(data?.code==='40001'||data?.code==='40P01'||response.status===409)throw roomProblem('The scene changed while processing the update.','conflict',true);
@@ -707,6 +708,73 @@ function pollRoom(){
  });
  return roomPollTask;
 }
+function isDungeonRunScene(sceneId){
+ const scene=scenes.find(item=>item.id===sceneId);
+ if(scene?.dungeonRunId)return true;
+ if(!scene)return false;
+ const members=scenes.filter(item=>item.folder===scene.folder&&Array.isArray(item.dungeonRoutes));
+ const connected=new Set([sceneId]);let changed=true;
+ while(changed){changed=false;for(const item of members)for(const route of item.dungeonRoutes||[]){
+  const target=route.sceneId;if(!target)continue;
+  if(connected.has(item.id)&&!connected.has(target)){connected.add(target);changed=true}
+  if(connected.has(target)&&!connected.has(item.id)){connected.add(item.id);changed=true}
+ }}
+ return connected.size>1;
+}
+function applyLocalPartyDepletion(token){
+ const eligible=tokens.filter(member=>member!==token&&member.type==='standee'&&baseStandeeRole(member)==='pc'&&
+  !member.incognito&&!member.dungeonInactive&&
+  !member.conditions?.some(condition=>['obscured','invisible','dead','unconscious'].includes(condition)));
+ const rates=[];
+ for(const member of eligible){
+  const memberRates=[];
+  const hpMax=Number(member.maxHp),hp=Number(member.hp);
+  if(Number.isFinite(hpMax)&&hpMax>0&&Number.isFinite(hp))memberRates.push(Math.max(0,hpMax-Math.min(hpMax,hp))/hpMax);
+  for(const resource of Array.isArray(member.resources)?member.resources:[]){
+   const max=Number(resource.max),current=Number(resource.current);
+   if(Number.isFinite(max)&&max>0&&Number.isFinite(current))memberRates.push(Math.max(0,max-Math.min(max,current))/max);
+  }
+  if(memberRates.length)rates.push(memberRates.reduce((sum,rate)=>sum+rate,0)/memberRates.length);
+ }
+ const depletion=rates.length?rates.reduce((sum,rate)=>sum+rate,0)/rates.length:0;
+ const maxHp=Number(token.maxHp);
+ if(Number.isFinite(maxHp)&&maxHp>=0)token.hp=Math.max(0,maxHp-Math.round(maxHp*depletion));
+ token.tempHp=0;
+ if(Array.isArray(token.resources))token.resources=token.resources.map(resource=>{
+  const max=Number(resource.max);
+  return {...resource,current:Number.isFinite(max)&&max>=0?Math.max(0,max-Math.round(max*depletion)):resource.current};
+ });
+ refresh();scheduleSceneAutosave(0);
+ return {depletion,partySize:rates.length};
+}
+window.applyDungeonEntry=async(token,mode)=>{
+ if(!token||!['full','average'].includes(mode))return;
+ if(!isDungeonRunScene(currentSceneId))return;
+ try{
+  if(mode==='full'){
+   token.hp=Number.isFinite(Number(token.maxHp))?Number(token.maxHp):token.hp;token.tempHp=0;
+   if(Array.isArray(token.resources))token.resources=token.resources.map(resource=>({...resource,current:resource.max}));
+  }
+  if(roomProfile?.gm){
+   await outboundRoom;
+   await flushRoomPatch();
+   if(roomPatchBusy||roomPatchPending)throw Error('Wait for the new standee to synchronize, then try its entry option again.');
+   if(!roomDraftAttached||currentSceneId!==roomState.sceneId||!tokens.some(item=>item.roomId===token.roomId))
+    throw Error('The new standee has not synchronized to the active dungeon map yet.');
+   const result=await roomRpc('dungeon_entry',{ticket:roomProfile.token,requested_scene:roomState.sceneId,
+    target_standee_id:token.roomId,template_standee_id:token.ownerStandeeId||token.characterRoomId||null,
+    mode,expected_revision:roomRevision});
+   await pollRoom();window.updateCharacterResourceBar?.();
+   message(mode==='average'?'Joined with the dungeon party’s average depletion.':'Joined at full health and resources.');
+   return result;
+  }
+  if(roomProfile)throw Error('Only the GM can set a new character’s dungeon-run entry state.');
+  if(mode==='average'){
+   const result=applyLocalPartyDepletion(token);
+   message('Joined with the dungeon party’s average depletion ('+result.partySize+' characters).');
+  }else{refresh();scheduleSceneAutosave(0);message('Joined at full health and resources.')}
+ }catch(error){message('Could not set dungeon entry resources: '+error.message)}
+};
 async function syncRoomOnce(){
  const profileAtStart=roomProfile,sceneAtStart=requestedRoomScene;
  // Routine background polling should not flicker the connection badge.

@@ -27,7 +27,9 @@
     "./studio-dungeon-flowchart.js",
     "./studio-miniature-editor.js",
     "./studio-room-sync.js",
-    "./studio-player-tools.js"
+    "./studio-player-tools.js",
+    "./studio-resources-model.js",
+    "./studio-resources.js"
   ];
   Promise.all(parts.map(async path => {
     const build = document.getElementById("battlemapBuild")?.textContent.trim() || "unknown";

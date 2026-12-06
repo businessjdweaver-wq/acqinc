@@ -264,9 +264,9 @@ function tacticalObserveWalls(centers,blockers,state,topology){
  return updates;
 }
 function tacticalMapMarkup(){
- return '<!doctype html><html><head><meta charset="utf-8"><title>Tactical map</title><style>body{margin:0;background:#171c1a;color:#eee;font:14px system-ui}header{padding:10px;display:flex;justify-content:space-between;align-items:center}canvas{display:block;width:100%;height:calc(100vh - 52px);background:#101412}button{cursor:pointer}</style></head><body><header><strong>Tactical map · explored squares only</strong><span id="count"></span></header><canvas id="tacticalCanvas"></canvas></body></html>';
+ return '<!doctype html><html><head><meta charset="utf-8"><title>Tactical map</title><style>body{margin:0;background:#171c1a;color:#eee;font:14px system-ui}header{padding:10px;display:flex;justify-content:space-between;align-items:center}canvas{display:block;width:100%;height:calc(100vh - 52px);background:#101412}button{cursor:pointer}</style></head><body><header><strong>Tactical map · explored squares only</strong></header><canvas id="tacticalCanvas"></canvas></body></html>';
 }
-function tacticalDrawCanvas(canvas,label){
+function tacticalDrawCanvas(canvas){
  if(!canvas)return;
  const width=Math.max(240,Math.round(canvas.clientWidth||320)),height=Math.max(180,Math.round(canvas.clientHeight||240));
  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
@@ -303,7 +303,6 @@ function tacticalDrawCanvas(canvas,label){
   ctx.beginPath();ctx.arc(x,y,8,0,Math.PI*2);ctx.fillStyle='#213832';ctx.fill();
   ctx.strokeStyle='#9bdac7';ctx.stroke();ctx.fillStyle='#e9fff8';ctx.fillText(note.marker||'•',x,y,14);
  }
- if(label){const state=tacticalReadDiscovery();const key=tacticalDiscoveryKey();const mismatch=state.topology!==tacticalTopologyVersion();label.textContent=visible.length+' squares · stored '+state.cells.length+' · level '+floor+' · '+tacticalScanStatus+(mismatch?' · topology mismatch':'')+(tacticalStorageError?' · storage '+tacticalStorageError:'')+(tacticalLastRecorded?.key&&tacticalLastRecorded.key!==key?' · storage key changed':'');}
 }
 function tacticalMapCellAt(canvas,clientX,clientY){
  const view=tacticalMapViews.get(canvas),rect=canvas.getBoundingClientRect();
@@ -412,9 +411,9 @@ function showTacticalNote(doc,note){
 }
 function tacticalMapRender(){
  const panel=document.getElementById('tacticalMapPanel');
- if(panel&&!panel.hidden)tacticalDrawCanvas(document.getElementById('tacticalMapCanvas'),document.getElementById('tacticalMapCount'));
+ if(panel&&!panel.hidden)tacticalDrawCanvas(document.getElementById('tacticalMapCanvas'));
  if(tacticalMapWindow&&!tacticalMapWindow.closed){
-  try{tacticalDrawCanvas(tacticalMapWindow.document.getElementById('tacticalCanvas'),tacticalMapWindow.document.getElementById('count'))}catch{}
+  try{tacticalDrawCanvas(tacticalMapWindow.document.getElementById('tacticalCanvas'))}catch{}
  }
 }
 function tacticalMapOpenWindow(){
@@ -427,7 +426,7 @@ function tacticalMapOpenWindow(){
 }
 function tacticalMapInit(){
  const button=document.getElementById('tacticalMapToggle'),panel=document.getElementById('tacticalMapPanel'),playerButton=document.getElementById('playerTacticalMap');
- if(!button||!panel)return;panel.style.display='none';
+ if(!button||!panel)return;
  bindTacticalMapContext(document.getElementById('tacticalMapCanvas'));
 
  document.addEventListener('tactical-map-opened',()=>{try{tacticalScanSignature='';tacticalScheduleScan();tacticalMapRender()}catch(error){tacticalScanStatus='Map error: '+error.message;console.warn('Tactical map rendering error',error)}});
