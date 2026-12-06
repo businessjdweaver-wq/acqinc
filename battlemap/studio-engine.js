@@ -13527,10 +13527,6 @@ function drawPathObjectHandles(standeeReadouts){
     const nearby=false;
     if(playing&&!roomProfile?.gm){
      if(!door||opening.secret)continue;
-     const topology=wallVisibilityTopology();
-     const portal=topology.portals?.find(p=>p.wallId===wall.id&&p.kind==='Door'&&
-      Math.hypot(p.center[0]-anchor[0],p.center[1]-anchor[1])<.35);
-     const ownRegions=new Set(prepareFogObservers().observers.map(o=>topology.regionAt?.(o.distance)));
      if(!fogPointVisible([...anchor,z])&&![-.08,.08].some(offset=>fogPointVisible([anchor[0]+offset,anchor[1],z])||fogPointVisible([anchor[0],anchor[1]+offset,z])))continue;
      if(!nearby&&!cameraHandleTest(visionBlockers())([...anchor,z]))continue;
     }
