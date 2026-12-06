@@ -15232,7 +15232,6 @@ function saveGraphicsQualityOptions(){
 }
 for(const input of graphicsQualityOptions.querySelectorAll('input'))input.onchange=saveGraphicsQualityOptions;
 Object.assign(preferences,{graphicsTextures:graphicsQualityOptionsFor(preferences.graphicsQuality).textures,graphicsResolution:graphicsQualityOptionsFor(preferences.graphicsQuality).resolution,graphicsDetailedLighting:graphicsQualityOptionsFor(preferences.graphicsQuality).lighting});
-syncGraphicsQualityOptions();
 function buildPreferencesModal(){
  const dialog=el('preferencesDialog'),form=dialog.querySelector('form');
  if(form.querySelector('.preferences-content'))return;
@@ -15281,6 +15280,7 @@ function movePreferenceControl(id,target){
  target.append(wrapper);
 }
 buildPreferencesModal();
+syncGraphicsQualityOptions();
 let playerPreferenceSaveTimer=null,playerPreferenceReady=false,playerPreferenceRevision=0,playerPreferencePending=false;
 function playerPreferenceCacheKey(name=roomProfile?.name){return 'battlemap.playerPreferences.v1:'+(name?encodeURIComponent(name):'local')}
 function playerPreferenceSnapshot(){
