@@ -8973,6 +8973,44 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  if(performanceDraw)performanceDraw.paintMs=Number(Math.max(0,performance.now()-paintStart-(performanceDraw.lightingMs-paintLighting)).toFixed(2));
  }finally{if(overlap)ctx.restore()}
 }
+// Match the painted base and the projected native base rather than a fixed ellipse.
+function standeeBaseHit(f,x,y){
+ const p=f.p,look=activeStandeeLook(p),obscured=standeeObscured(p);
+ const settings=sceneMiniatureSettings(p);
+ const legacy=!obscured&&(look?.base||settings)?miniatureBaseSettings(settings||{base:look.base}):null;
+ const base=!obscured&&!f.dead&&!p.incognito?standeeBaseWithSharedOverride(p,legacy):null;
+ const custom=base&&base.shape!=='off';
+ const inside=(cx,cy,rx,ry,diamond=false,square=false)=>{
+  const u=Math.abs(x-cx)/Math.max(rx,1),v=Math.abs(y-cy)/Math.max(ry,1);
+  return square?Math.max(u,v)<=1:diamond?u+v<=1:u*u+v*v<=1;
+ };
+ if(f.flat){
+  const [cx,cy,r]=f.flat;
+  const radius=custom?Math.max(r,standeeGridPixelSize()*p.size*.425*base.size):r;
+  return inside(cx,cy,radius,radius,false,custom&&base.shape==='square');
+ }
+ if(custom&&(f.nativeBase||settings&&preferences.miniatures3d)){
+  const [cx,cy,cz]=basePoint(p),radius=p.size*.425*base.size;
+  const heading=defaultFacingHeading-(trackingFacing(p)??0)*Math.PI/180;
+  const ring=[];
+  for(const h of [0,studioMiniatureBaseHeight(p.size)]){
+   const count=base.shape==='square'?4:32;
+   for(let i=0;i<count;i++){
+    const angle=heading+2*Math.PI*i/count+(count===4?Math.PI/4:0);
+    const r=count===4?radius*Math.SQRT2:radius;
+    ring.push(point(cx+r*Math.cos(angle),cy+r*Math.sin(angle),cz+h+.002));
+   }
+  }
+  // Convex hull of the top and bottom rims, including the visible side.
+  ring.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const half=points=>{const out=[];for(const q of points){while(out.length>1&&cross(out.at(-2),out.at(-1),q)<=0)out.pop();out.push(q)}return out};
+  const lower=half(ring),upper=half([...ring].reverse()),hull=[...lower.slice(0,-1),...upper.slice(0,-1)];
+  return hull.length>=3&&hull.every((a,i)=>cross(a,hull[(i+1)%hull.length],[x,y])>=-.01);
+ }
+ const [a,b,c]=f.projected,rx=custom?standeeGridPixelSize()*p.size*.5*base.size:f.baseWidth*.55;
+ return inside((a[0]+b[0])/2,c[1],rx+1,rx*.4+1,custom&&base.shape==='square');
+}
 function hit(x,y,exclude=null,surfaceOnly=false,accept=null,includeDoors=false,source=faces,physical=false){
  for(let index=source.length-1;index>=0;index--){
   const f=source[index];
@@ -8983,15 +9021,14 @@ function hit(x,y,exclude=null,surfaceOnly=false,accept=null,includeDoors=false,s
    if(((2*x-a[0]-c[0])/(c[0]-a[0]))**2+((2*y-a[1]-c[1])/(c[1]-a[1]))**2<=1)return f;
    continue;
   }
+  if(f.standee&&standeeBaseHit(f,x,y))return f;
   if(f.flat){
+   if(f.standee)continue;
    const [cx,cy,r]=f.flat;
    if((x-cx)**2+(y-cy)**2<=r*r)return f;
    continue;
   }
   if(f.standee){
-   const [left,right,base]=f.projected;
-   const width=f.baseWidth,cx=(left[0]+right[0])/2;
-   if(((x-cx)/(width*.55))**2+((y-base[1])/(width*.22))**2<=1)return f;
    if(f.dead)continue;
   }
   let positive=false,negative=false;
