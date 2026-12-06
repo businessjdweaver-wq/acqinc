@@ -4110,14 +4110,7 @@ function updatePlayCombatStats(){
  const conditions=playCombatStats?.querySelector('output');
  const text=(token.conditions||[]).map(condition=>condition.charAt(0).toUpperCase()+condition.slice(1)).join(' · ');
  if(conditions&&conditions.textContent!==text)conditions.textContent=text;
- const panel=el('playCombatDialog');
- if(panel.open&&!spellbookHost){
-  const rect=panel.getBoundingClientRect(),target=playCombatTokenBounds(token);
-  if(combatPanelOverlaps(rect,target)&&!positionPlayCombat(token))panel.close();
- }
-}
-function combatPanelOverlaps(a,b){
- return a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+ // The combat sheet may cover the standee when the player moves it beneath the panel.
 }
 function playCombatStatValue(raw,previous,adjustable){
  if(raw==='')return null;
@@ -4974,7 +4967,6 @@ playCombatHeader.onpointermove=event=>{
  const panel=playCombatPanel.getBoundingClientRect();
  const left=Math.max(0,Math.min(innerWidth-panel.width,event.clientX-playCombatDrag.x));
  const top=Math.max(0,Math.min(innerHeight-panel.height,event.clientY-playCombatDrag.y));
- if(playCombatStandee&&combatPanelOverlaps({left,right:left+panel.width,top,bottom:top+panel.height},playCombatTokenBounds(playCombatStandee)))return;
  playCombatPanel.style.left=left+'px';
  playCombatPanel.style.top=top+'px';
 };
