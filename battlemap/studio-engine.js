@@ -7017,6 +7017,7 @@ function recordStandeeInput(event,standee){
  if(standeeInputSamples.length>100)standeeInputSamples.shift();
  pendingStandeeInput=null;
 }
+let rendererComparisons=[];
 let performanceTimer=null,renderingReport=null,lastCameraDraw=null,cameraReleasedAt=null;
 const roundedMs=value=>Number(value.toFixed(2));
 function cameraTimingPercentiles(samples,key){
@@ -7048,6 +7049,7 @@ function updatePerformanceReadout(){
  output.textContent=[
   latest.view+' · '+latest.role+' '+latest.mode+' · '+ordered.length+' redraws',
   'Draw ms: last '+latest.drawMs+' / median '+typical+' / p95 '+slow,
+  ...rendererComparisons.flatMap(run=>run.results.map(result=>run.lights+' lights · '+result.renderer+' '+result.gesture+' · p95 '+result.frameP95Ms+' ms/frame · '+result.drawP95Ms+' ms/draw')),
   latest.session+' · '+latest.action+' · geometry '+latest.geometryMs+' ms · paint '+latest.paintMs+' ms',
   'Geometry ms: visibility setup '+(latest.visibilitySetupMs??0)+' / ground '+(latest.groundGeometryMs??0)+' / face generation and projection '+(latest.faceGeometryMs??0)+' / culling '+(latest.cullingMs??0)+' / fog '+(latest.fogGeometryMs??0),
   latest.cameraFrameMs!=null?'Camera draw interval '+latest.cameraFrameMs+' ms':latest.cameraReleaseMs!=null?'Release to settled draw complete '+latest.cameraReleaseMs+' ms':'',
@@ -7072,13 +7074,97 @@ el('performanceToggle').onclick=()=>{
   updatePerformanceReadout();performanceTimer=setInterval(updatePerformanceReadout,400);
  }
 };
-el('performanceReset').onclick=()=>{performanceSamples.length=0;standeeInputSamples.length=0;pendingStandeeInput=null;renderingReport=textureTestReport=pathWallBenchmarkReport=null;lastCameraDraw=cameraReleasedAt=null;el('performanceStatus').textContent='';updatePerformanceReadout()};
+el('performanceReset').onclick=()=>{performanceSamples.length=0;rendererComparisons=[];standeeInputSamples.length=0;pendingStandeeInput=null;renderingReport=textureTestReport=pathWallBenchmarkReport=null;lastCameraDraw=cameraReleasedAt=null;el('performanceStatus').textContent='';updatePerformanceReadout()};
 el('performanceCopy').onclick=async()=>{
  const output=el('performanceStatus');
  try{
-  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,cameraTiming:cameraTimingSummary(),standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
+  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,cameraTiming:cameraTimingSummary(),rendererComparisons,standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
   output.textContent='Copied';
  }catch{output.textContent='Clipboard unavailable'}
+};
+const rendererComparisonButton=document.createElement('button');
+rendererComparisonButton.type='button';
+rendererComparisonButton.textContent='Compare Standard and WebGL';
+el('performanceTest').insertAdjacentElement('afterend',rendererComparisonButton);
+rendererComparisonButton.onclick=async()=>{
+ const status=el('performanceStatus');
+ const unavailable=studioWebGLUnavailableReason();
+ if(unavailable){status.textContent=unavailable;return}
+ if(drag||carry||cameraDetailTimer!==null||panSettleTimer!==null||!W||!H||document.hidden){
+  status.textContent='Keep the map visible and the camera still before comparing renderers.';
+  return;
+ }
+ const rendererEnabled=studioWebGLEnabled;
+ const camera={angle,tilt,zoom,panX,panY,topDown};
+ const scene={sceneId:currentSceneId,revision:roomRevision,pieces,areas,tokens,role:roomProfile,width:W,height:H,dpr:devicePixelRatio,quality:preferences.graphicsQuality};
+ const lights=activeLights().length;
+ const baselineLightState=JSON.stringify(activeLights());
+ const controls=[...el('performancePanel').querySelectorAll('button')];
+ const enabledControls=controls.filter(button=>!button.disabled);
+ enabledControls.forEach(button=>button.disabled=true);
+ const results=[];
+ const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+ const checkScene=()=>{
+  if(drag||carry||document.hidden||!playing||topDown!==camera.topDown||
+   scene.sceneId!==currentSceneId||scene.revision!==roomRevision||scene.role!==roomProfile||
+   scene.pieces!==pieces||scene.areas!==areas||scene.tokens!==tokens||
+   scene.width!==canvas.clientWidth||scene.height!==canvas.clientHeight||
+   scene.dpr!==devicePixelRatio||scene.quality!==preferences.graphicsQuality||
+   baselineLightState!==JSON.stringify(activeLights())){
+   throw Error('Comparison interrupted because the map or session changed. Try again with the map still.');
+  }
+ };
+ try{
+  for(const renderer of ['Standard','WebGL']){
+   studioWebGLEnabled=renderer==='WebGL';
+   for(const gesture of ['Pan','Orbit']){
+    status.textContent='Comparing '+renderer+' '+gesture.toLowerCase()+'…';
+    await nextFrame();
+    checkScene();
+    ({angle,tilt,zoom,panX,panY}=camera);
+    draw('Test: Comparison seed');
+    const samples=[];
+    for(let frame=0;frame<32;frame++){
+     await nextFrame();
+     checkScene();
+     const wave=Math.sin(frame*2*Math.PI/16);
+     ({angle,tilt,zoom,panX,panY}=camera);
+     if(gesture==='Pan'){panX+=wave*60;panY+=wave*24}
+     else angle+=wave*.28;
+     const action=gesture==='Pan'?'Test: Pan preview':'Test: Orbit light preview';
+     const previous=performanceSamples.at(-1);
+     const start=performance.now();
+     draw(action);
+     const fullDrawMs=roundedMs(performance.now()-start);
+     const sample=performanceSamples.at(-1);
+     if(sample===previous||sample?.action!==action||
+      (sample.renderer==='WebGL trial')!==(renderer==='WebGL')){
+      throw Error(renderer+' could not complete the draw.');
+     }
+     const next=await nextFrame();
+     if(frame>=4)samples.push({...sample,fullDrawMs,frameMs:roundedMs(Math.max(0,next-start))});
+    }
+    results.push({renderer,gesture,samples,
+     drawP95Ms:cameraTimingPercentiles(samples,'fullDrawMs').p95,
+     frameP95Ms:cameraTimingPercentiles(samples,'frameMs').p95,
+     reusedFrames:samples.filter(sample=>sample.panSnapshot||sample.webGLTerrainReused).length});
+   }
+  }
+  checkScene();
+  rendererComparisons.push({lights,quality:scene.quality,width:scene.width,height:scene.height,dpr:scene.dpr,
+   zoom:camera.zoom,role:roomProfile?.gm===false?'Player':roomProfile?.gm?'GM':'Local',results});
+  if(rendererComparisons.length>4)rendererComparisons.shift();
+  status.textContent='Comparison complete. Copy log to share the results.';
+ }catch(error){status.textContent=error.message}
+ finally{
+  studioWebGLEnabled=rendererEnabled;
+  if(currentSceneId===scene.sceneId&&roomProfile===scene.role&&topDown===camera.topDown&&!drag&&!carry){
+   ({angle,tilt,zoom,panX,panY}=camera);
+  }
+  enabledControls.forEach(button=>button.disabled=false);
+  draw('Test: Comparison restore');
+  updatePerformanceReadout();
+ }
 };
 el('performanceTest').onclick=async()=>{
  const button=el('performanceTest'),status=el('performanceStatus');
