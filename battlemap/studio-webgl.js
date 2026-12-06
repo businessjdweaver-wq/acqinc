@@ -926,6 +926,13 @@ function studioWebGLStandeeOverlay(visibleTokens,focal,preview,carried){
 }
 function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  const {terrain,movement,visibleTokens,blockers,appearance}=frame;
+ let phaseStarted=performanceDraw?performance.now():0;
+ const recordPhase=name=>{
+  if(!performanceDraw)return;
+  const now=performance.now();
+  performanceDraw[name]=roundedMs(now-phaseStarted);
+  phaseStarted=now;
+ };
  const projector=studioWebGLProjector();
  const cutaway=retainTerrain?frame.cutawayModes??new Map():studioWebGLCutaway(frame);
  if(!retainTerrain){
@@ -935,6 +942,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
   performanceDraw.webGLCutawayFaces=cutaway.size;
   performanceDraw.webGLTexturedFaces=frame.texturedFaces;
  }
+ recordPhase('webGLCutawayMs');
  ctx.setTransform(ratio,0,0,ratio,0,0);
  ctx.clearRect(0,0,W,H);
  const reproject=f=>{
@@ -948,6 +956,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  const surfaceFaces=terrain.filter(f=>cutaway.get(f.terrainIndex)!=='hide').map(reproject).filter(f=>visibleProjection(f.projected));
  const front=(a,b)=>Number(a.z!==0||a.standee)-Number(b.z!==0||b.standee)||a.depth-b.depth;
  movementSurfaces=movement.map(reproject).filter(f=>visibleProjection(f.projected)).sort(front);
+ recordPhase('webGLProjectionMs');
  faces=[];
  const confirmed=playerStandeePreview?.scene===currentSceneId?playerStandeePreview.token:null;
  const preview=destination||confirmed;
@@ -957,10 +966,12 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  studioWebGLOverlayTokens=new Set(preview?[...allowed,preview]:allowed);
  try{
  const {instances,rendered,markAnchors,nativeBases}=frame.pendingTerrain?{instances:[],rendered:new Set(),markAnchors:new Map(),nativeBases:new Set()}:studioWebGLMiniatures(studioWebGLOverlayTokens,frame);
+ recordPhase('webGLMiniatureSetupMs');
  if(!retainTerrain||instances.length||studioWebGLHadMiniatures){
   studioWebGLDrawTerrain(appearance,projector,instances);
   studioWebGLHadMiniatures=!!instances.length;
  }
+ recordPhase('webGLSubmitMs');
  for(const token of allowed)if(visiblePiece(token))drawStandee(token,false);
  if(preview&&visiblePiece(preview))drawStandee(preview,!confirmed);
  const standees=faces.sort((a,b)=>a.depth-b.depth);
@@ -970,6 +981,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  const indexByFace=new Map(faces.map((face,index)=>[face,index]));
  const hideBehindTerrain=face=>face.p!==focalOverlay&&!isMovingStandeePreview(face.p)&&!showThroughTerrain&&!playerAllyCameraVisible(face.p);
  const cover=surfaceFaces.filter(f=>f.p&&!f.windowPane&&!cutaway.has(f.terrainIndex)).map(f=>[indexByFace.get(f),f,projectedBounds(f.projected)]);
+ recordPhase('webGLOcclusionOrderMs');
  for(const f of standees){
   ctx.save();ctx.globalAlpha=f.preview?.72:1;
   if(hideBehindTerrain(f)){
@@ -991,6 +1003,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
   else {f.nativeBase=nativeBases.has(f.p);paintBattlefieldStandee(f,frame.showLighting,blockers);}
   ctx.restore();
  }
+ recordPhase('webGLStandeePaintMs');
  for(const token of allowed){
   const aura=visibleStandeeAura(token);
   if(aura)drawAreaVolume(aura);
@@ -1001,6 +1014,7 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  drawInitiativePing();drawBoardPings();updateMapHandleLayer(blockers,readouts);updateObjectHandleHover();
  drawArcaneEyes();drawJournalPins();positionCharacterPanel();updatePlayCombatStats();
  el('startup').hidden=true;
+ recordPhase('webGLOverlayMs');
  }finally{studioWebGLOverlayTokens=null}
 }
 

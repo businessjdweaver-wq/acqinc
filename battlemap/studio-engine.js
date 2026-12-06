@@ -7049,11 +7049,12 @@ function updatePerformanceReadout(){
  output.textContent=[
   latest.view+' · '+latest.role+' '+latest.mode+' · '+ordered.length+' redraws',
   'Draw ms: last '+latest.drawMs+' / median '+typical+' / p95 '+slow,
-  ...rendererComparisons.flatMap(run=>run.results.map(result=>run.lights+' lights · '+result.renderer+' '+result.gesture+' · p95 '+result.frameP95Ms+' ms/frame · '+result.drawP95Ms+' ms/draw')),
+  ...rendererComparisons.flatMap(run=>run.results.map(result=>run.lights+' lights · '+result.renderer+' '+result.gesture+' · p95 '+result.frameP95Ms+' ms/frame · '+result.drawP95Ms+' ms/draw · settle '+(result.settleDrawMs??'–')+' ms')),
   latest.session+' · '+latest.action+' · geometry '+latest.geometryMs+' ms · paint '+latest.paintMs+' ms',
   'Geometry ms: visibility setup '+(latest.visibilitySetupMs??0)+' / ground '+(latest.groundGeometryMs??0)+' / face generation and projection '+(latest.faceGeometryMs??0)+' / culling '+(latest.cullingMs??0)+' / fog '+(latest.fogGeometryMs??0),
   latest.cameraFrameMs!=null?'Camera draw interval '+latest.cameraFrameMs+' ms':latest.cameraReleaseMs!=null?'Release to settled draw complete '+latest.cameraReleaseMs+' ms':'',
   latest.cameraInputCount?'Camera inputs merged into this draw: '+latest.cameraInputCount+' · input to draw start '+latest.cameraInputToDrawStartMs+' ms':'',
+  latest.webGLProjectionMs!=null?'WebGL ms: projection '+latest.webGLProjectionMs+' / occlusion order '+latest.webGLOcclusionOrderMs+' / submission '+latest.webGLSubmitMs+' / overlays '+latest.webGLOverlayMs:'',
   'Paint ms: ground '+latest.groundMs+' / faces '+latest.facePaintMs+' / overlays '+latest.overlayMs,
   latest.paintBreakdown?Object.entries(latest.paintBreakdown).map(([name,data])=>name+' '+data.ms+' ms ('+data.calls+')').join(' · '):'',
   'Last redraw: ordering '+latest.orderMs+' ms · lighting '+latest.lightingMs+' ms · '+latest.faces+' faces',
@@ -7141,10 +7142,16 @@ rendererComparisonButton.onclick=async()=>{
       (sample.renderer==='WebGL trial')!==(renderer==='WebGL')){
       throw Error(renderer+' could not complete the draw.');
      }
-     const next=await nextFrame();
-     if(frame>=4)samples.push({...sample,fullDrawMs,frameMs:roundedMs(Math.max(0,next-start))});
+     await nextFrame();
+     if(frame>=4)samples.push({...sample,fullDrawMs,frameMs:roundedMs(performance.now()-start)});
     }
-    results.push({renderer,gesture,samples,
+    checkScene();
+    const settleStart=performance.now();
+    draw('Test: '+gesture+' settled',gesture==='Pan');
+    const settleDrawMs=roundedMs(performance.now()-settleStart);
+    await nextFrame();
+    const settleToNextFrameMs=roundedMs(performance.now()-settleStart);
+    results.push({renderer,gesture,samples,settleDrawMs,settleToNextFrameMs,
      drawP95Ms:cameraTimingPercentiles(samples,'fullDrawMs').p95,
      frameP95Ms:cameraTimingPercentiles(samples,'frameMs').p95,
      reusedFrames:samples.filter(sample=>sample.panSnapshot||sample.webGLTerrainReused).length});
@@ -7486,6 +7493,25 @@ function fadePreviousBattlefield(previous){
  const fade=image.animate([{opacity:1},{opacity:0}],{duration:180,easing:'ease-out'});
  fade.onfinish=()=>image.remove();
 }
+function previewStudioWebGLPan(frame,view){
+ const base=paintedCamera;
+ if(!base||base.preview||frame.pendingTerrain||!canvas.classList.contains('studioWebGLActive')||
+  base.angle!==view.angle||base.tilt!==view.tilt||base.zoom!==view.zoom||base.topDown!==topDown||
+  base.width!==view.width||base.height!==view.height)return false;
+ keepBattlefieldVisible();
+ const x=panX-base.panX,y=panY-base.panY;
+ // Refresh the painted viewport during long drags so the exposed edge stays bounded.
+ if(Math.abs(x)>W*.22||Math.abs(y)>H*.22)return false;
+ if(!zoomTransformActive)zoomBackgroundBefore=canvas.parentElement.style.background;
+ const transform='translate('+x+'px,'+y+'px)';
+ studioWebGL.layer.style.transform=transform;
+ canvas.style.transform=transform;
+ el('routeOverlay').style.transform=transform;
+ zoomOffset=[x,y];zoomTransformActive=true;
+ drawStandeeNames(zoomOffset,1);
+ drawBoardPings();
+ return true;
+}
 function draw(action,reusePan=false){
  movementPreviewSyncSession();
  const rendererRedraw=action==='WebGL recovery'||action==='WebGL fallback';
@@ -7499,6 +7525,10 @@ function draw(action,reusePan=false){
  toggle.title=webglUnavailableReason||'Switch between the standard and WebGL renderers';
  toggle.setAttribute('aria-pressed',String(webgl));
  if(!webgl){
+  if(studioWebGL?.layer.style.transform){
+   studioWebGL.layer.style.transform='';
+   paintedCamera=null;
+  }
   studioWebGL?.hide();
   studioWebGLFrame=null;
   canvas.classList.remove('studioWebGLActive');
@@ -7543,37 +7573,43 @@ function draw(action,reusePan=false){
    if(performanceDraw)performanceDraw.renderer='WebGL trial';
    try{
     prepareStudioWebGL();
-    if(zoomTransformActive){
-     canvas.style.transform='';
-     el('movingStandeeOverlay').style.transform='';
-     el('routeOverlay').style.transform='';
-     canvas.parentElement.style.background=zoomBackgroundBefore;
-     zoomTransformActive=false;
+    const key=studioWebGLKey(),frame=studioWebGLFrame,view=studioWebGLView();
+    const validFrame=frame&&frame.key.every((value,i)=>Object.is(value,key[i]));
+    const panPreview=snapshotPan&&!carry&&validFrame&&!studioWebGL.isLost()&&previewStudioWebGLPan(frame,view);
+    if(performanceDraw)performanceDraw.panSnapshot=!!panPreview;
+    if(!panPreview){
+     studioWebGL.layer.style.transform='';
+     if(zoomTransformActive){
+      canvas.style.transform='';
+      el('movingStandeeOverlay').style.transform='';
+      el('routeOverlay').style.transform='';
+      canvas.parentElement.style.background=zoomBackgroundBefore;
+      zoomTransformActive=false;
+     }
+     clearPanPaint();
+     el('battlefieldFade')?.remove();
+     el('movingStandeeOverlay').hidden=true;
+     const reuse=validFrame&&studioWebGLCoverageContains(frame.coverage,view)&&
+      (studioWebGLCameraAction.test(action)||!!carry&&carry.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye);
+     if(performanceDraw)performanceDraw.webGLTerrainReused=!!reuse;
+     if(reuse){
+      const {width,height}=canvas.getBoundingClientRect();
+      if(!width||!height)return;
+      W=width;H=height;S=Math.min(W/(gridLimit(0)+17),H/(gridLimit(1)+6))*zoom;C=Math.cos(angle);D=Math.sin(angle);
+      keepBattlefieldVisible();
+      const ratio=battlefieldPixelRatio(preferences.graphicsQuality,false);
+      if(canvas.width!==Math.round(W*ratio))canvas.width=Math.round(W*ratio);
+      if(canvas.height!==Math.round(H*ratio))canvas.height=Math.round(H*ratio);
+      drawStudioWebGLFrame(frame,ratio,carry&&ghost?ghost:null);
+     }else{
+      studioWebGLCapture=true;
+      studioWebGLBoundedCapture=mapFogEnabled()&&action?.startsWith?.('Confirmed move');
+      lightingFrame=timeLighting(startLightingFrame);
+      drawBattlefield(false,action,false,false);
+     }
+     paintedCamera={angle,tilt,topDown,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight,preview:false};
+     if(handleLayer)handleLayer.style.visibility=panningHandles?'hidden':'';
     }
-    clearPanPaint();
-    el('battlefieldFade')?.remove();
-    el('movingStandeeOverlay').hidden=true;
-    const key=studioWebGLKey(), frame=studioWebGLFrame;
-    const reuse=frame&&studioWebGLCoverageContains(frame.coverage,studioWebGLView())&&frame.key.every((value,i)=>Object.is(value,key[i]))&&
-     (studioWebGLCameraAction.test(action)||!!carry&&carry.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye);
-    if(performanceDraw)performanceDraw.webGLTerrainReused=!!reuse;
-    if(reuse){
-     const {width,height}=canvas.getBoundingClientRect();
-     if(!width||!height)return;
-     W=width;H=height;S=Math.min(W/(gridLimit(0)+17),H/(gridLimit(1)+6))*zoom;C=Math.cos(angle);D=Math.sin(angle);
-     keepBattlefieldVisible();
-     const ratio=battlefieldPixelRatio(preferences.graphicsQuality,false);
-     if(canvas.width!==Math.round(W*ratio))canvas.width=Math.round(W*ratio);
-     if(canvas.height!==Math.round(H*ratio))canvas.height=Math.round(H*ratio);
-     drawStudioWebGLFrame(frame,ratio,carry&&ghost?ghost:null);
-    }else{
-     studioWebGLCapture=true;
-     studioWebGLBoundedCapture=mapFogEnabled()&&action?.startsWith?.('Confirmed move');
-     lightingFrame=timeLighting(startLightingFrame);
-     drawBattlefield(false,action,false,false);
-    }
-    paintedCamera={angle,tilt,topDown,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight,preview:false};
-    if(handleLayer)handleLayer.style.visibility='';
    }catch(error){
     if(action==='WebGL recovery')throw error;
     if(studioWebGL?.isLost()){
@@ -7985,6 +8021,7 @@ function projectedBounds(points){
 }
 function paintPlayerStandees(destination=null){
  if(studioWebGLEnabled&&studioWebGLFrame&&canvas.classList.contains('studioWebGLActive')){
+  if(zoomTransformActive)return false;
   const view=studioWebGLView();
   const sameView=paintedCamera&&!paintedCamera.preview&&
    Object.keys(view).every(key=>paintedCamera[key]===view[key]);
