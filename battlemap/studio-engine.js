@@ -1368,10 +1368,9 @@ let spellPlacement=null,familiarView=null;
 function spellEyes(){
  return tokens.filter(t=>ownsRoomStandee(t)&&!t.incognito&&!t.conditions?.includes('dead')&&Array.isArray(t.arcaneEye)).map(t=>t.arcaneEye);
 }
-function eyeSees(target,blockers){
+function eyeSees(target,blockers,eyes=lightingFrame?.spellEyeOrigins??spellEyes()){
  // Arcane Eye has normal sight in illuminated areas and darkvision to 30 ft.
  // Its line of sight starts at the eye, independently of the caster's position.
- const eyes=lightingFrame?(lightingFrame.spellEyeOrigins??=spellEyes()):spellEyes();
  return eyes.some(eye=>{
   if(!visionRayClear(eye,target,blockers))return false;
   const distance=5*Math.hypot(...eye.map((v,i)=>v-target[i]));
@@ -6469,6 +6468,7 @@ function cachedFogSightline(eye,target,blockers){
 // v1.468: 2D plan-view visibility diagnostic. Never drives rendering.
 // Compare conservative planar blocker intersection with authoritative 3D rays;
 // this exposes where a future shared top-down visibility mask needs elevation logic.
+const planarVisionAuditEnabled=new URLSearchParams(location.search).get('planarFogAudit')==='1';
 let planarVisionAudit=null;
 function planarVisionBlocked(eye,target,blockers){
  const dx=target[0]-eye[0],dy=target[1]-eye[1];
@@ -6590,7 +6590,6 @@ let fogFastPatchSkips=0;
 // Spatial fog workload counters, reset with each lighting frame. These identify
 // the regions actually sampled during movement without changing visibility.
 let fogRegionStats={regions:new Set(),samples:0,cacheHits:0,observerTests:0,rangeRejects:0,rayTests:0};
- planarVisionAudit={compared:0,planarBlocked:0,threeDBlocked:0,agreements:0,falseBlocked:0,missedBlockers:0,limit:192,visibleCompared:0,blockedCompared:0,nearCompared:0,farCompared:0,localFogSamples:0,distantFogSamples:0,distantIlluminated:0,localRadiusFeet:0,note:'Stratified diagnostics only; no fog visibility or range rules changed.'};
 let fogPreparedObservers=null;
 function prepareFogObservers(){
  const preview=gmVisionObserver();
@@ -6599,12 +6598,16 @@ function prepareFogObservers(){
   .filter(token=>(preview||ownsRoomStandee(token)&&!token.incognito)&&
    !token.conditions?.includes('dead')&&
    (!token.conditions?.includes('blinded')||!!token.blindsight));
- return {preview,observers:eligible.map(token=>{
+ const observers=eligible.map(token=>{
   const eye=standeeEyePoint(token);
   const distance=standeeVisionBase(token);
   const range=Math.max(Number(token.blindsight)||0,token.conditions?.includes('blinded')?0:Number(token.darkvision)||0)/5;
-  return {eye,distance,range,grounded:!token.flying};
- })};
+  return {eye,distance,range,rangeSquared:range*range,grounded:!token.flying};
+ });
+ const overview=lightingFrame?.fogOverview??playerFogOverview();
+ return {preview,observers,useRoomProximity:!overview&&!preview&&observers.length>0&&
+  observers.every(observer=>Math.abs(observer.distance[2])<=.15)};
+
 }
 function occupiedPlatformVisibility(observers){
  const platforms=new Map();
@@ -6645,8 +6648,7 @@ function fogRegionKey(target){
 let proximityRoomGate={frame:null,topology:null,observers:null,allowed:null};
 let proximityRoomGateSkips=0;
 function roomProximityReject(target,prepared){
- if(playerFogOverview()||prepared.preview||!prepared.observers.length||Math.abs(target[2])>.15||
-    prepared.observers.some(o=>Math.abs(o.distance[2])>.15))return false;
+ if(!prepared.useRoomProximity||Math.abs(target[2])>.15)return false;
  const frame=fogCache;
  if(proximityRoomGate.frame!==frame||proximityRoomGate.observers!==prepared){
   const topology=wallVisibilityTopology();
@@ -6675,9 +6677,10 @@ function roomProximityReject(target,prepared){
  return true;
 }
 function fogPointVisible(target,respectFogMode=true){
- if(respectFogMode&&!mapFogEnabled())return true;
+ if(respectFogMode&&!(lightingFrame?.mapFog??mapFogEnabled()))return true;
  const key=target.join(',');
- if(fogCache?.points.has(key)){fogRegionStats.cacheHits++;return fogCache.points.get(key);}
+ const known=fogCache?.points.get(key);
+ if(known!==undefined){fogRegionStats.cacheHits++;return known;}
  fogRegionStats.samples++;
  fogRegionStats.regions.add(fogRegionKey(target));
  if(!fogRecentSamplePoints.has(key)){
@@ -6703,7 +6706,7 @@ function fogPointVisible(target,respectFogMode=true){
  // Defer construction/lookup of 3D blockers until a sightline is actually
  // needed. Most fog samples are outside darkvision and unilluminated.
  let blockers;
- const getBlockers=()=>blockers||(blockers=visionBlockers());
+ const getBlockers=()=>blockers??=(lightingFrame?.blockers??visionBlockers());
  // The working area is a measurement, not a visibility cutoff.
  // 30 feet of movement buffer beyond the longest observer darkvision.
  if(planarVisionAudit){
@@ -6718,7 +6721,7 @@ function fogPointVisible(target,respectFogMode=true){
  let illumination;
  const computeIllumination=()=>{
   if(illumination!==undefined)return illumination;
-  const moving=lightingFrame?.lights?.some(light=>light.carried)??activeLights().some(light=>light.carried);
+  const moving=lightingFrame?.hasMovingLights??activeLights().some(light=>light.carried);
   let cache=fogIlluminationCache?.values;
   if(moving){
    // Each exact carried-light configuration has its own bounded world-space
@@ -6739,7 +6742,8 @@ function fogPointVisible(target,respectFogMode=true){
     if(lightingFrame)lightingFrame.movingFogMask=cache;
    }
   }
-  if(cache?.has(key)){if(moving){fogMovingLightHits++;fogPrewarmReused+=cache.prewarmed?.delete(key)?1:0}return illumination=cache.get(key)}
+  const known=cache?.get(key);
+  if(known!==undefined){if(moving){fogMovingLightHits++;fogPrewarmReused+=cache.prewarmed?.delete(key)?1:0}return illumination=known}
   if(moving)fogMovingLightMisses++;
   illumination=!!(ambientAt(target,getBlockers())||lightAt(target,getBlockers()));
   if(cache&&cache.size<FOG_LIGHT_POINT_LIMIT)cache.set(key,illumination);
@@ -6754,10 +6758,11 @@ function fogPointVisible(target,respectFogMode=true){
   return result;
  };
  // Preserve Arcane Eye semantics, including its independent sight origin.
- const visible=(!prepared.preview&&eyeSees(target,getBlockers()))||prepared.observers.some(observer=>{
+ const arcaneEyes=prepared.preview?[]:lightingFrame?.spellEyeOrigins??spellEyes();
+ const visible=(arcaneEyes.length>0&&eyeSees(target,getBlockers(),arcaneEyes))||prepared.observers.some(observer=>{
   fogRegionStats.observerTests++;
   const dx=observer.distance[0]-target[0],dy=observer.distance[1]-target[1],dz=observer.distance[2]-target[2];
-  const inDarkvision=observer.range>0&&dx*dx+dy*dy+dz*dz<=observer.range*observer.range;
+  const inDarkvision=observer.range>0&&dx*dx+dy*dy+dz*dz<=observer.rangeSquared;
   if(!inDarkvision&&!illuminated()){
    fogRegionStats.rangeRejects++;
    if(planarVisionAudit){if(Math.hypot(dx,dy)>observer.range+6)planarVisionAudit.farRangeRejects++;else planarVisionAudit.nearRangeRejects++;}
@@ -7050,6 +7055,7 @@ function fogObjectVisible(object){
 }
 function startLightingFrame(){
  const blockers=visionBlockers(),lights=activeLights();
+ const spellEyeOrigins=spellEyes(),hasMovingLights=lights.some(light=>light.carried);
  completeSceneRayBlockers=blockers;
  const rooms=areas.filter(area=>area.shape==='room'||area.shape==='opening'||
   area.shape==='appearance').map(area=>area.shape==='appearance'?area.appearance?.ambient:area);
@@ -7077,7 +7083,7 @@ function startLightingFrame(){
  const movingLightSignature=JSON.stringify(lights.filter(light=>light.carried).map(light=>[
   lightRangeCenter(light),light.radius,light.bright,light.tint,light.lightElevation,light.spell
  ]));
- const signature=JSON.stringify([roomProfile?.gm,gmIgnoreLighting,playing,terrainLightSignature,movingLightSignature,observers,familiarView,spellEyes(),preview&&[basePoint(preview),preview.darkvision,preview.blindsight,preview.conditions]]);
+ const signature=JSON.stringify([roomProfile?.gm,gmIgnoreLighting,playing,terrainLightSignature,movingLightSignature,observers,familiarView,spellEyeOrigins,preview&&[basePoint(preview),preview.darkvision,preview.blindsight,preview.conditions]]);
  const fogRevision=Number(areas.find(a=>a.shape==='appearance')?.appearance?.fogRevision)||0;
  fogMemoryDrawAudit={visible:0,remembered:0,unseen:0,storedMatches:0};
  const fogSceneId=roomProfile?.gm===false?roomState.sceneId:currentSceneId;
@@ -7138,11 +7144,11 @@ function startLightingFrame(){
  fogDistantDarkComponentHashes=fogComponentHashes;
  fogFastPatchSkips=0;
  fogDistantDarkHits=0;
- fogDistantDarkEligible=!gmVisionObserver()&&!spellEyes().length&&!activeVisionFamiliar()&&!lights.some(light=>light.carried);
+ fogDistantDarkEligible=!preview&&!spellEyeOrigins.length&&!activeVisionFamiliar()&&!hasMovingLights;
  fogRegionStats={regions:new Set(),samples:0,cacheHits:0,observerTests:0,rangeRejects:0,rayTests:0};
  // Audit is per draw, never cumulative across the rail. Keep the previous frame's
  // values immutable in its performance snapshot.
- planarVisionAudit={compared:0,planarBlocked:0,threeDBlocked:0,agreements:0,falseBlocked:0,missedBlockers:0,limit:192,visibleCompared:0,blockedCompared:0,nearCompared:0,farCompared:0,localFogSamples:0,distantFogSamples:0,distantIlluminated:0,localRadiusFeet:0,nearRangeRejects:0,farRangeRejects:0,farLitTests:0,eligibleSamples:0,note:'Per-frame diagnostic; no hard local fog cutoff. Distant light and elevated sightlines remain enabled.'};
+ planarVisionAudit=planarVisionAuditEnabled?{compared:0,planarBlocked:0,threeDBlocked:0,agreements:0,falseBlocked:0,missedBlockers:0,limit:192,visibleCompared:0,blockedCompared:0,nearCompared:0,farCompared:0,localFogSamples:0,distantFogSamples:0,distantIlluminated:0,localRadiusFeet:0,nearRangeRejects:0,farRangeRejects:0,farLitTests:0,eligibleSamples:0,note:'Per-frame diagnostic; no hard local fog cutoff. Distant light and elevated sightlines remain enabled.'}:null;
  fogPreparedObservers=null;
  if(fogCache?.signature!==fogSignature)fogCache={signature:fogSignature,points:new Map(),terrainPatches:new Map(),terrainPatchCount:0};
  if(lightingCache?.signature!==signature||lightingCache.lightResults.size+lightingCache.surfaceLighting.size>24000){
@@ -7154,6 +7160,7 @@ function startLightingFrame(){
  if(fogPrewarmTimer!==null){clearTimeout(fogPrewarmTimer);fogPrewarmTimer=null}
  fogPrewarmJob=null;
  return {...lightingCache,blockers,lights,terrainLightSignature,movingLightSignature,
+  spellEyeOrigins,hasMovingLights,mapFog:!!preview||playerFogEnabled(),fogOverview:playerFogOverview(),
   ambientSetting:areas.find(a=>a.shape==='appearance')?.appearance?.ambient,visibility:new Map()};
 }
 function timeLighting(work){
@@ -8660,7 +8667,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   }
   distanceExcludedFaces++;return true;
  };
- const wallSpellEyes=fogPrepared.preview?[]:spellEyes();
+ const wallSpellEyes=fogPrepared.preview?[]:lightingFrame?.spellEyeOrigins??spellEyes();
  const wallPruningDisabledReasons=[];
  if(roomProfile?.gm!==false)wallPruningDisabledReasons.push('not a player view');
  if(fogPrepared.preview)wallPruningDisabledReasons.push('GM vision preview');

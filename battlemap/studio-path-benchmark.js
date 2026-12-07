@@ -386,7 +386,7 @@ async function runSightlineReplay(){
   }
   const keys=['mainThreadMs','candidateLookupMs','sightIntersectionMs','lightIntersectionMs','illuminationMs','fogGeometryMs','lightingMs'];
   const medianMs=Object.fromEntries(keys.map(key=>[key,pathWallBenchmarkStats(samples,key)]));
-  sightlineReplayReport={sceneId:scene,revision,renderer:'WebGL',setup,medianMs,samples,
+  sightlineReplayReport={sceneId:scene,revision,renderer:'WebGL',setup,planarAuditEnabled:planarVisionAuditEnabled,medianMs,samples,
    note:'Local synthetic confirmed redraws at distinct observer positions. Illumination includes any candidate lookup and light intersections inside it. Timings overlap and exclude network and presentation.'};
   status.textContent='Sightline replay · '+medianMs.mainThreadMs+' ms median · blocker lookup '+medianMs.candidateLookupMs+
    ' ms · sight intersections '+medianMs.sightIntersectionMs+' ms · illumination '+medianMs.illuminationMs+' ms · Copy log to share.';
