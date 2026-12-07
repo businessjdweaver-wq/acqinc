@@ -1150,12 +1150,33 @@ function rayBlockerCandidates(blockers,start,end){
  const y0=Math.floor(loY/index.cell),y1=Math.floor(hiY/index.cell);
  // Very long or off-map rays fall back to the original exhaustive scan.
  if(!Number.isFinite(x0+y0+x1+y1)||(x1-x0+1)*(y1-y0+1)>4096)return blockers;
- const ids=new Set(index.oversize);
- for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)
-  for(const id of index.buckets.get(x+','+y)??[])ids.add(id);
- // Preserve original order, including for partially transmitting walls.
- return [...ids].sort((a,b)=>a-b).map(i=>blockers[i]).filter(b=>
-  b[0][1]>=loX&&b[0][0]<=hiX&&b[1][1]>=loY&&b[1][0]<=hiY&&b[2][1]>=loZ&&b[2][0]<=hiZ);
+ // Nearby samples frequently span the same cell rectangle. Cache only the
+ // ordered broad-phase indices. Actual bounds and ray intersections are
+ // still evaluated for the exact endpoints and current blocker objects.
+ const rectangles=index.rectangles??=new Map();
+ const key=x0+','+y0+','+x1+','+y1;
+ let ordered=rectangles.get(key);
+ if(ordered){
+  if(performanceDraw)performanceDraw.rayCandidateGroupHits=(performanceDraw.rayCandidateGroupHits??0)+1;
+ }else{
+  if(performanceDraw)performanceDraw.rayCandidateGroupMisses=(performanceDraw.rayCandidateGroupMisses??0)+1;
+  const ids=new Set(index.oversize);
+  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)
+   for(const id of index.buckets.get(x+','+y)??[])ids.add(id);
+  // Keep the original order for rays passing through translucent walls.
+  ordered=[...ids].sort((a,b)=>a-b);
+  if(ordered.length<=256){
+   if(rectangles.size>=512)rectangles.delete(rectangles.keys().next().value);
+   rectangles.set(key,ordered);
+  }
+ }
+ const candidates=[];
+ for(const id of ordered){
+  const b=blockers[id];
+  if(b[0][1]>=loX&&b[0][0]<=hiX&&b[1][1]>=loY&&b[1][0]<=hiY&&b[2][1]>=loZ&&b[2][0]<=hiZ)
+   candidates.push(b);
+ }
+ return candidates;
 }
 function visionRayClear(from,to,blockers){
  if(performanceDraw)performanceDraw.rays++;
