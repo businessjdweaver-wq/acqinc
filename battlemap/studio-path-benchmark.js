@@ -228,7 +228,7 @@ sightlineRouteButton.textContent='Set sightline route';
 pathWallBenchmarkButton.before(sightlineReplayButton,sightlineRouteButton);
 const sightlineReplayRoutes=new Map();
 function sightlineReplayStorageKey(){
- return 'battlemap.sightlineReplay.v1:'+JSON.stringify([currentSceneId,roomProfile?.name]);
+ return 'battlemap.sightlineReplay.v2:'+JSON.stringify([currentSceneId,roomProfile?.name]);
 }
 function savedSightlineReplayRoute(){
  const key=sightlineReplayStorageKey();
@@ -246,13 +246,32 @@ function captureSightlineReplayRoute(){
   !t.conditions?.includes('dead');
  const token=eligible(selected)?selected:tokens.find(t=>t.torch&&eligible(t))??tokens.find(eligible);
  if(!token)throw Error('Select a standee you control.');
- const from=basePoint(token);
- const to=[[1,0],[0,1],[-1,0],[0,-1]].map(([dx,dy])=>[from[0]+dx,from[1]+dy,from[2]])
-  .find(next=>next[0]>=token.size/2&&next[1]>=token.size/2&&
-   next[0]<=gridLimit(0)-token.size/2&&next[1]<=gridLimit(1)-token.size/2&&
-   !movementSegment(from,next,token).blocked);
- if(!to)throw Error('Choose a standee with a clear adjacent square.');
- const setup={tokenId:token.roomId,size:token.size,from,to,camera:{angle,tilt,zoom,panX,panY},
+ const origin=basePoint(token),route=[origin];
+ const visited=new Set(['0,0']);
+ const directions=[[1,0],[0,1],[-1,0],[0,-1]];
+ const radius=token.size/2;
+ let best=route.slice(),checks=0;
+ const findRoute=(point,x=0,y=0,lastDirection=null)=>{
+  if(route.length>best.length)best=route.slice();
+  if(route.length===7||checks>=160)return;
+  const ordered=lastDirection?[lastDirection,...directions.filter(dir=>dir!==lastDirection)]:directions;
+  for(const dir of ordered){
+   const [dx,dy]=dir;
+   const nextX=x+dx,nextY=y+dy,key=nextX+','+nextY;
+   const next=[origin[0]+nextX,origin[1]+nextY,origin[2]];
+   if(visited.has(key)||next[0]<radius||next[1]<radius||
+    next[0]>gridLimit(0)-radius||next[1]>gridLimit(1)-radius)continue;
+   if(++checks>160)return;
+   if(movementSegment(point,next,token).blocked)continue;
+   route.push(next);visited.add(key);
+   findRoute(next,nextX,nextY,dir);
+   route.pop();visited.delete(key);
+   if(best.length===7)return;
+  }
+ };
+ findRoute(origin);
+ if(best.length<4)throw Error('Choose a standee with room to take three steps without revisiting a square.');
+ const setup={tokenId:token.roomId,size:token.size,positions:best,camera:{angle,tilt,zoom,panX,panY},
   viewport:[W,H],dpr:devicePixelRatio,quality:preferences.graphicsQuality,
   fogPreference:preferences.fogMemory,lights:activeLights().length};
  const key=sightlineReplayStorageKey();
@@ -284,8 +303,12 @@ async function runSightlineReplay(){
    setup.quality!==preferences.graphicsQuality||setup.fogPreference!==preferences.fogMemory||
    setup.lights!==activeLights().length)
    throw Error('Restore the saved viewport, graphics and fog settings, and light count, or set a new route.');
-  if(movementSegment(setup.from,setup.to,token).blocked||movementSegment(setup.to,setup.from,token).blocked)
-   throw Error('The saved route is blocked. Set a new route in this scene.');
+  const positions=setup.positions;
+  if(!Array.isArray(positions)||positions.length<4||positions.length>7||
+   positions.some(point=>!Array.isArray(point)||point.length!==3||!point.every(Number.isFinite))||
+   new Set(positions.map(point=>point.join(','))).size!==positions.length||
+   positions.slice(1).some((point,i)=>movementSegment(positions[i],point,token).blocked))
+   throw Error('The saved route is blocked or invalid. Set a new route in this scene.');
  }catch(error){status.textContent=error.message;return}
 
  const scene=currentSceneId,revision=roomRevision,profile=roomProfile,renderer=studioWebGLEnabled;
@@ -310,6 +333,8 @@ async function runSightlineReplay(){
  const samples=[];
  sightlineReplayReport=null;
  studioWebGLFrame=null;fogCache=null;fogSectorRayCache=null;lightingCache=null;lastSceneRayIndex=null;
+ fogIlluminationCache=null;fogMovingLightCache={signature:null,positions:new Map()};
+ recentSharpLightTargets.clear();sharpLightTargetScene=null;
  let testMemory=fogMemoryState?{...fogMemoryState,seen:new Set(fogMemoryState.seen),shading:new Map(),dirty:false,pending:false}:null;
  const measure=(position,action,warmDestination=null)=>{
   const live={tokens,selected,angle,tilt,zoom,panX,panY,C,D,fogMemoryState,pendingFogTravel,studioWebGLEnabled,playerStandeePreview};
@@ -347,15 +372,14 @@ async function runSightlineReplay(){
  };
  try{
   await nextFrame();validate();
-  let {worker}=measure(setup.from,'Test: Sightline replay setup',setup.to);
-  for(let i=0;i<6;i++){
-   status.textContent='Measuring sightlines · move '+(i+1)+' of 6…';
+  const [origin,...positions]=setup.positions;
+  let {worker}=measure(origin,'Test: Sightline replay setup',positions[0]);
+  for(const [i,position] of positions.entries()){
+   status.textContent='Measuring sightlines · move '+(i+1)+' of '+positions.length+'…';
    if(worker)await waitForWebGLFogRays(worker);
    await nextFrame();validate();
-   const position=i%2?setup.from:setup.to;
-   const destination=i%2?setup.to:setup.from;
    const prior=worker;
-   const result=measure(position,'Confirmed move · sightline replay',i<5?destination:null);
+   const result=measure(position,'Confirmed move · sightline replay',positions[i+1]??null);
    worker=result.worker;
    samples.push({...result.sample,workerPending:prior?.pending??null,
     workerReadyPoints:prior?.sightResults.points.size??0});
@@ -363,7 +387,7 @@ async function runSightlineReplay(){
   const keys=['mainThreadMs','candidateLookupMs','sightIntersectionMs','lightIntersectionMs','illuminationMs','fogGeometryMs','lightingMs'];
   const medianMs=Object.fromEntries(keys.map(key=>[key,pathWallBenchmarkStats(samples,key)]));
   sightlineReplayReport={sceneId:scene,revision,renderer:'WebGL',setup,medianMs,samples,
-   note:'Local synthetic confirmed redraws. Illumination includes any candidate lookup and light intersections inside it. Timings overlap and exclude network and presentation.'};
+   note:'Local synthetic confirmed redraws at distinct observer positions. Illumination includes any candidate lookup and light intersections inside it. Timings overlap and exclude network and presentation.'};
   status.textContent='Sightline replay · '+medianMs.mainThreadMs+' ms median · blocker lookup '+medianMs.candidateLookupMs+
    ' ms · sight intersections '+medianMs.sightIntersectionMs+' ms · illumination '+medianMs.illuminationMs+' ms · Copy log to share.';
  }catch(error){status.textContent=error.message}
