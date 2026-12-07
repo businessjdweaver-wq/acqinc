@@ -151,7 +151,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   tiles.set(image,index);
   return index;
  }
- const positionBuffer=gl.createBuffer(),styleBuffer=gl.createBuffer(),cutawayBuffer=gl.createBuffer();
+ const positionBuffer=gl.createBuffer(),styleBuffer=gl.createBuffer(),cutawayBuffer=gl.createBuffer(),visibleBuffer=gl.createBuffer();
  gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);
  gl.enableVertexAttribArray(0);
  gl.vertexAttribPointer(0,3,gl.FLOAT,false,12,0);
@@ -164,7 +164,10 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  gl.depthFunc(gl.LEQUAL);
  let count=0,colors=new Map(),blendAt=-Infinity,frame=0;
  let ranges=[],cutawayKey=null,opaqueCount=0,fadeCount=0;
- let lastView=null,positionKeys=[],trianglesBySurface=new Map(),floor=null,floorLayer=null;
+ let lastView=null,trianglesBySurface=new Map(),floor=null,floorLayer=null;
+ let residentScene=null,residentVertices=0,residentSlots=new Map();
+ let residentPositions=new Float32Array(0),residentStyles=new Float32Array(0);
+ const residentVertexLimit=196608;
  const blendWeight=now=>blendAt===null?0:Math.min(1,Math.max(0,(now-blendAt)/130));
  function render(now){
   frame=0;
@@ -187,7 +190,10 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   if(cutawayKey){
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cutawayBuffer);
    gl.drawElements(gl.TRIANGLES,opaqueCount,gl.UNSIGNED_INT,0);
-  }else gl.drawArrays(gl.TRIANGLES,0,count);
+  }else{
+   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,visibleBuffer);
+   gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,0);
+  }
   miniaturePass.draw(matrix,miniatures);
   if(cutawayKey&&fadeCount){
    gl.useProgram(program);
@@ -195,6 +201,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
    gl.depthMask(false);
    gl.uniform1f(terrainOpacity,.17);
+   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cutawayBuffer);
    gl.drawElements(gl.TRIANGLES,fadeCount,gl.UNSIGNED_INT,opaqueCount*4);
    gl.depthMask(true);
    gl.disable(gl.BLEND);
@@ -222,8 +229,8 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   }
   floor=next;
  }
- function upload(surfaces,blend){
-  const styles=[],nextColors=new Map(),nextKeys=[],triangles=[];
+ function upload(surfaces,blend,sceneKey){
+  const styles=[],nextColors=new Map(),records=[],occurrences=new Map();
   let tessellationHits=0,texturedFaces=0;
   const now=performance.now();
   const weight=blendWeight(now);
@@ -243,9 +250,12 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
     if(trianglesBySurface.size>=12000)trianglesBySurface.delete(trianglesBySurface.keys().next().value);
     trianglesBySurface.set(positionKey,mesh);
    }
-   nextKeys.push(positionKey);
-   triangles.push(mesh);
-   ranges.push({start:styles.length/21,count:mesh.length,face});
+   if(!mesh.length)continue;
+   // Coincident surfaces can have different styles. Give each visible
+   // occurrence its own slot while keeping exact geometry keys stable.
+   const occurrence=occurrences.get(positionKey)??0;
+   occurrences.set(positionKey,occurrence+1);
+   records.push({slotKey:positionKey+':'+occurrence,mesh,face,styleStart:styles.length});
    const slot=tileIndex(material?.image);
    if(slot>=0&&mesh.length)texturedFaces++;
    for(const point of mesh){
@@ -254,21 +264,73 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
     styles.push(...color,...previous,grid,Number(floorSurface),u,v,slot,material?.tintLuminance?2:Number(!!material?.cutout),Number(ghostTerrain),gridCoordinates[0],gridCoordinates[1],...textureLight,...previousTexture);
    }
   }
-  const positionsReused=nextKeys.length===positionKeys.length&&nextKeys.every((key,i)=>key===positionKeys[i]);
-  if(!positionsReused){
-   const positions=[];
-   for(const mesh of triangles)for(const point of mesh)positions.push(...point);
+  let newVertices=records.reduce((total,record)=>total+(residentSlots.has(record.slotKey)?0:record.mesh.length),0);
+  const reset=residentScene!==sceneKey||residentVertices+newVertices>residentVertexLimit&&newVertices>0;
+  if(reset){
+   residentScene=sceneKey;residentSlots.clear();residentVertices=0;
+   newVertices=styles.length/21;
+  }
+  const previousVertices=residentVertices;
+  const required=residentVertices+newVertices;
+  const grow=!residentPositions.length||required>residentPositions.length/3;
+  if(grow){
+   const capacity=2**Math.ceil(Math.log2(Math.max(1024,required)));
+   const positions=new Float32Array(capacity*3);
+   positions.set(residentPositions.subarray(0,residentVertices*3));
+   residentPositions=positions;
+   residentStyles=new Float32Array(capacity*21);
+  }
+  const packedStyles=new Float32Array(styles);
+  const active=new Uint32Array(styles.length/21);
+  let cursor=0;
+  for(const {slotKey,mesh,face,styleStart} of records){
+   let start=residentSlots.get(slotKey);
+   if(start===undefined){
+    start=residentVertices;
+    residentSlots.set(slotKey,start);
+    for(const point of mesh){residentPositions.set(point,residentVertices*3);residentVertices++}
+   }
+   ranges.push({start,count:mesh.length,face});
+   for(let i=0;i<mesh.length;i++)active[cursor++]=start+i;
+   residentStyles.set(packedStyles.subarray(styleStart,styleStart+mesh.length*21),start*21);
+  }
+  let positionUploadVertices=0;
+  if(grow||newVertices){
    gl.bindBuffer(gl.ARRAY_BUFFER,positionBuffer);
-   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(positions),gl.STATIC_DRAW);
-   positionKeys=nextKeys;
+   if(grow)gl.bufferData(gl.ARRAY_BUFFER,residentPositions.byteLength,gl.STATIC_DRAW);
+   const first=grow?0:previousVertices;
+   if(residentVertices>first){
+    gl.bufferSubData(gl.ARRAY_BUFFER,first*12,residentPositions.subarray(first*3,residentVertices*3));
+    positionUploadVertices=residentVertices-first;
+   }
   }
   gl.bindBuffer(gl.ARRAY_BUFFER,styleBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(styles),gl.DYNAMIC_DRAW);
-  count=styles.length/21;
+  if(grow)gl.bufferData(gl.ARRAY_BUFFER,residentStyles.byteLength,gl.DYNAMIC_DRAW);
+  const spans=[];
+  for(const {start,count} of ranges.slice().sort((a,b)=>a.start-b.start)){
+   const previous=spans.at(-1),end=start+count;
+   if(previous&&start-previous[1]<=64)previous[1]=Math.max(previous[1],end);
+   else spans.push([start,end]);
+  }
+  // Upload visible styles in a few contiguous writes. Fall back to one
+  // write when the active addresses are too fragmented.
+  const styleSpans=spans.length>16?[[0,residentVertices]]:spans;
+  let styleUploadBytes=0;
+  for(const [first,end] of styleSpans){
+   const values=residentStyles.subarray(first*21,end*21);
+   gl.bufferSubData(gl.ARRAY_BUFFER,first*84,values);
+   styleUploadBytes+=values.byteLength;
+  }
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,visibleBuffer);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,active,gl.DYNAMIC_DRAW);
+  count=active.length;
+  const positionsReused=positionUploadVertices===0;
   cutawayKey=null;
   colors=nextColors;
   blendAt=blend?null:-Infinity;
-  return {positionsReused,tessellationHits,texturedFaces};
+  return {positionsReused,tessellationHits,texturedFaces,positionUploadVertices,
+   residentVertices,reusedVertices:count-newVertices,visibleVertices:count,residentReset:reset,
+   styleUploadBytes,visibilityIndexBytes:active.byteLength};
  }
  function setCutaway(modes){
   const key=modes.size?[...modes].map(([index,mode])=>index+mode).join(','):'';
@@ -296,6 +358,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   cancelAnimationFrame(frame);
   render(performance.now());
  }
+ function resetTerrainCache(){residentScene=null}
  function hide(){
   layer.hidden=true;
   cancelAnimationFrame(frame);
@@ -310,7 +373,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   layer.remove();
   miniaturePass.destroy();
   gl.deleteTexture(floorTexture);gl.deleteTexture(atlas);gl.deleteBuffer(cutawayBuffer);
-  gl.deleteBuffer(positionBuffer);gl.deleteBuffer(styleBuffer);gl.deleteProgram(program);
+  gl.deleteBuffer(positionBuffer);gl.deleteBuffer(styleBuffer);gl.deleteBuffer(visibleBuffer);gl.deleteProgram(program);
  }
  function contextLost(event){
   event.preventDefault();
@@ -318,7 +381,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  }
  layer.addEventListener('webglcontextlost',contextLost);
  layer.addEventListener('webglcontextrestored',onContextRestored);
- return {layer,contextId,isLost:()=>gl.isContextLost(),setFloor,setCutaway,upload,draw,hide,destroy,miniaturePass,
+ return {layer,contextId,isLost:()=>gl.isContextLost(),setFloor,setCutaway,upload,draw,hide,destroy,resetTerrainCache,miniaturePass,
   diagnostics:()=>{
    const ext=gl.getExtension('WEBGL_debug_renderer_info');
    return {contextId,lost:gl.isContextLost(),vendor:gl.getParameter(ext?ext.UNMASKED_VENDOR_WEBGL:gl.VENDOR),
@@ -876,12 +939,21 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
   return Math.hypot(point[0]-focal.x,point[1]-focal.y)<=12;
  }):surfaces;
  const pendingTerrain=nearby.length<surfaces.length;
- const upload=studioWebGL.upload(nearby,blend);
+ const uploadStarted=performanceDraw?performance.now():0;
+ const upload=studioWebGL.upload(nearby,blend,key[0]);
  const coverage=studioWebGLBoundedCapture?{...studioWebGLView(),margin:studioWebGLCaptureMargin()}:null;
  if(performanceDraw){
   performanceDraw.webGLFogScope=coverage?'Viewport plus margin':'Full scene';
   if(coverage)performanceDraw.webGLCoverageMargin=coverage.margin;
   performanceDraw.webGLPositionsReused=upload.positionsReused;
+  performanceDraw.webGLPositionUploadVertices=upload.positionUploadVertices;
+  performanceDraw.webGLResidentVertices=upload.residentVertices;
+  performanceDraw.webGLReusedVertices=upload.reusedVertices;
+  performanceDraw.webGLVisibleVertices=upload.visibleVertices;
+  performanceDraw.webGLResidentReset=upload.residentReset;
+  performanceDraw.webGLTerrainUploadMs=roundedMs(performance.now()-uploadStarted);
+  performanceDraw.webGLStyleUploadBytes=upload.styleUploadBytes;
+  performanceDraw.webGLVisibilityIndexBytes=upload.visibilityIndexBytes;
   performanceDraw.webGLTessellationHits=upload.tessellationHits;
   performanceDraw.webGLTexturedFaces=upload.texturedFaces;
   performanceDraw.webGLMissingTextureFaces=surfaces.filter(surface=>surface.material).length-upload.texturedFaces;
@@ -892,7 +964,7 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
  if(pendingTerrain)requestAnimationFrame(()=>requestAnimationFrame(()=>{
   if(studioWebGLFrame!==frame||!studioWebGLEnabled)return;
   try{
-   const complete=studioWebGL.upload(surfaces,false);
+   const complete=studioWebGL.upload(surfaces,false,key[0]);
    frame.pendingTerrain=false;
    frame.texturedFaces=complete.texturedFaces;
    drawStudioWebGLFrame(frame,canvas.width/W,carry?.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye?ghost:null);
