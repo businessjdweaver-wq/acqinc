@@ -455,72 +455,8 @@ function studioWebGLCoverageContains(coverage,view){
 }
 function studioWebGLCaptureMargin(){
  // A bounded frame should cover at least one bitmap pan before it needs to be recentered.
+ if(studioWebGLBoundedCapture==='viewport')return 0;
  return studioWebGLBoundedCapture==='post move'?Math.ceil(Math.min(W,H)*.2):Math.ceil(Math.max(W,H)*.25);
-}
-let studioWebGLCoverageTimer=null;
-const studioWebGLCoverageWork=new WeakMap();
-const studioWebGLCoverageStats={jobs:0,canceled:0,completed:0,slices:0,preparedPoints:0,longestSliceMs:0};
-function cancelStudioWebGLCoverageWarmup(){
- if(studioWebGLCoverageTimer!==null){
-  clearTimeout(studioWebGLCoverageTimer);
-  studioWebGLCoverageStats.canceled++;
- }
- studioWebGLCoverageTimer=null;
-}
-function scheduleStudioWebGLCoverageWarmup(frame){
- if(!frame?.coverage||!playerFogEnabled()||playerFogOverview())return;
- if(lightingFrame&&fogCache){
-  studioWebGLCoverageWork.set(frame,{
-   lighting:lightingFrame,fog:fogCache,observers:fogPreparedObservers,
-   targets:[...fogRecentSamplePoints.entries()],index:0,prepared:0
-  });
- }
- const work=studioWebGLCoverageWork.get(frame);
- if(!work||work.index>=work.targets.length||work.prepared>=4096)return;
- cancelStudioWebGLCoverageWarmup();
- studioWebGLCoverageStats.jobs++;
- const ready=()=>{
-  if(!studioWebGLEnabled||studioWebGLFrame!==frame||studioWebGLUnavailableReason()||
-   fogCache!==work.fog||fogSectorRayCache?.blockers!==work.lighting.blockers||
-   document.hidden||drag||carry||roomMoving||moveConfirmPending||zoomTransformActive||
-   cameraDetailTimer!==null||panSettleTimer!==null)return false;
-  const key=studioWebGLKey();
-  return frame.key.every((value,index)=>Object.is(value,key[index]));
- };
- const run=()=>{
-  studioWebGLCoverageTimer=null;
-  if(!ready()){studioWebGLCoverageStats.canceled++;return}
-  const start=performance.now();
-  const savedLighting=lightingFrame,savedObservers=fogPreparedObservers,savedAudit=planarVisionAudit;
-  lightingFrame=work.lighting;
-  fogPreparedObservers=work.observers;
-  planarVisionAudit=null;
-  try{
-   while(work.index<work.targets.length&&work.prepared<4096&&performance.now()-start<5){
-    const [key,target]=work.targets[work.index++];
-    if(work.fog.points.has(key))continue;
-    const [x,y]=point(...target);
-    const margin=Math.ceil(Math.max(W,H)*.25);
-    if(x < -margin||x > W+margin||y < -margin||y > H+margin)continue;
-    // Populate only the exact visibility cache. Painting and fog memory
-    // updates stay in the normal draw for the current player view.
-    fogPointVisible(target);
-    work.prepared++;
-    studioWebGLCoverageStats.preparedPoints++;
-   }
-   work.observers=fogPreparedObservers;
-  }finally{
-   lightingFrame=savedLighting;fogPreparedObservers=savedObservers;planarVisionAudit=savedAudit;
-   studioWebGLCoverageStats.slices++;
-   studioWebGLCoverageStats.longestSliceMs=roundedMs(Math.max(studioWebGLCoverageStats.longestSliceMs,performance.now()-start));
-  }
-  if(work.index<work.targets.length&&work.prepared<4096)studioWebGLCoverageTimer=setTimeout(run,24);
-  else studioWebGLCoverageStats.completed++;
- };
- studioWebGLCoverageTimer=setTimeout(run,120);
-}
-for(const type of ['pointerdown','wheel','keydown']){
- window.addEventListener(type,cancelStudioWebGLCoverageWarmup,{capture:true,passive:true});
 }
 function studioWebGLView(){
  return {angle,tilt,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight};
