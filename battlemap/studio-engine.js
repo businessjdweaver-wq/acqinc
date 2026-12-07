@@ -3877,6 +3877,37 @@ function renderOptimizedPathWalls(solids){
  }
  flush();
 }
+let studioCpuTerrainReuseEnabled=true,studioCpuTerrainViewKey=null;
+let studioCpuGroundFaces=null,studioCpuWallFaces=new WeakMap(),studioCpuPatchKeys=new WeakMap();
+function resetStudioCpuTerrain(){
+ studioCpuTerrainViewKey=null;studioCpuGroundFaces=null;
+ studioCpuWallFaces=new WeakMap();studioCpuPatchKeys=new WeakMap();
+}
+function setStudioCpuTerrainView(){
+ if(!studioWebGLCapture||!studioCpuTerrainReuseEnabled||floorSceneEditing||wallPreview){
+  studioCpuTerrainViewKey=null;studioCpuGroundFaces=null;studioCpuWallFaces=new WeakMap();
+  return;
+ }
+ const view=JSON.stringify([currentSceneId,W,H,S,zoom,panX,panY,angle,tilt,topDown,
+  cameraFocusElevation,gridLimit(0),gridLimit(1),sceneGrid(),activeGridCalibration(),
+  activeGridCalibration()?importedFloorFootprint():null]);
+ if(studioCpuTerrainViewKey!==view){
+  studioCpuTerrainViewKey=view;studioCpuGroundFaces=null;studioCpuWallFaces=new WeakMap();
+ }
+}
+function appendStudioCpuGround(){
+ if(studioCpuTerrainViewKey===null){drawVisibleGround();return}
+ const coverage=studioWebGLBoundedCapture||'full';
+ if(studioCpuGroundFaces?.coverage===coverage){
+  for(const face of studioCpuGroundFaces.faces)faces.push({...face,cpuRetained:true});
+  if(performanceDraw)performanceDraw.cpuGroundFacesReused=studioCpuGroundFaces.faces.length;
+  return;
+ }
+ const start=faces.length;
+ drawVisibleGround();
+ studioCpuGroundFaces={coverage,faces:faces.slice(start).map(face=>({...face}))};
+ if(performanceDraw)performanceDraw.cpuGroundFacesBuilt=faces.length-start;
+}
 function renderPathWall(solid){
  const {poly,z,top,wall,opening}=solid;
  if(opening){renderPathOpening(solid);return}
@@ -3885,6 +3916,19 @@ function renderPathWall(solid){
  if(Math.abs(z)<=.15&&earlySectorInvisible(poly))return;
  const surface=wall;
  if(!surface.opacity)return;
+ let retained,key;
+ if(studioCpuTerrainViewKey!==null){
+  key=JSON.stringify([poly,z,top,solid.topProfile,solid.capPattern,solid.ends,wall.color,wall.z,wall.height,wall.hideBack]);
+  retained=studioCpuWallFaces.get(wall);
+  if(!retained){retained=new Map();studioCpuWallFaces.set(wall,retained)}
+  const saved=retained.get(key);
+  if(saved){
+   for(const face of saved)faces.push({...face,pathSolid:solid,cpuRetained:true});
+   if(performanceDraw)performanceDraw.cpuWallFacesReused=(performanceDraw.cpuWallFacesReused??0)+saved.length;
+   return;
+  }
+ }
+ const start=faces.length;
  const bottom=poly.map(([x,y])=>[x,y,z]),upper=poly.map(([x,y],i)=>[x,y,solid.topProfile?.[i]??top]);
  // Synthetic face owners stay out of legacy terrain editing and serialization.
  const owner={type:'volume',x:poly[0][0],y:poly[0][1],z,extents:[1,1,top-z],r:0};
@@ -3925,6 +3969,11 @@ function renderPathWall(solid){
   faces.at(-1).sidePattern={origin:poly[i],along,
    distance:basis.distance+(x-basis.origin[0])*ax+(y-basis.origin[1])*ay};
  });
+ if(retained){
+  if(retained.size>=512)retained.delete(retained.keys().next().value);
+  retained.set(key,faces.slice(start).map(face=>({...face})));
+ }
+ if(performanceDraw)performanceDraw.cpuWallFacesBuilt=(performanceDraw.cpuWallFacesBuilt??0)+faces.length-start;
 }
 function renderPathOpening({poly,z,top,wall,opening}){
  const left=wallLerp(poly[0],poly[3],.5),right=wallLerp(poly[1],poly[2],.5);
@@ -6902,8 +6951,15 @@ function terrainFogPatches(face){
  }
  const subdivide=face.p?.type==='volume'&&!face.p.form&&face.world.length===4&&
   (face.volumeTop||face.edge!==undefined);
- const worldKey=JSON.stringify(face.world);
- const cacheKey=(subdivide?'grid:':'face:')+worldKey+(face.surfaceLightOffset?'|'+face.surfaceLightOffset.join(','):'');
+ const offsetKey=face.surfaceLightOffset?.join(',')??'';
+ const retained=studioCpuTerrainReuseEnabled&&face.cpuRetained?studioCpuPatchKeys.get(face.world):null;
+ const worldKey=retained?.worldKey??JSON.stringify(face.world);
+ const cacheKey=retained&&retained.subdivide===subdivide&&retained.offsetKey===offsetKey?retained.cacheKey:
+  (subdivide?'grid:':'face:')+worldKey+(face.surfaceLightOffset?'|'+offsetKey:'');
+ if(studioCpuTerrainReuseEnabled&&studioWebGLCapture&&retained?.cacheKey!==cacheKey)
+  studioCpuPatchKeys.set(face.world,{worldKey,cacheKey,subdivide,offsetKey});
+ else if(retained?.cacheKey===cacheKey&&performanceDraw)
+  performanceDraw.cpuFogPatchKeysReused=(performanceDraw.cpuFogPatchKeysReused??0)+1;
  const cached=cache?.terrainPatches.get(cacheKey);
  if(cached)return cached;
  const persistent=persistentFogPatchGeometry.patches.get(cacheKey);
@@ -8423,9 +8479,10 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  earlyRoomCull=!overviewFog&&playerFogEnabled()&&!floorSceneEditing&&!gmVisionObserver()
   ?nearbyObserverRooms(wallVisibilityTopology(),fogPreparedObservers||(fogPreparedObservers=prepareFogObservers()))
   :null;
+ setStudioCpuTerrainView();
  recordGeometryStage('visibilitySetupMs');
  if(!cached){
- drawVisibleGround();
+ appendStudioCpuGround();
  recordGeometryStage('groundGeometryMs');
  // Stair treads share a persistent staircase identity. Reject the entire
  // group before creating any tread faces when its complete footprint is

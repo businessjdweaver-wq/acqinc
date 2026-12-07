@@ -331,13 +331,30 @@ async function runSightlineReplay(){
    throw Error('Replay interrupted because the scene or viewport changed.');
  };
  const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
- const samples=[];
+ const passes=[];
+ const reuseBefore=studioCpuTerrainReuseEnabled;
+ const liveMemory=fogMemoryState;
  sightlineReplayReport=null;
- studioWebGL?.resetTerrainCache();
- studioWebGLFrame=null;fogCache=null;fogSectorRayCache=null;lightingCache=null;lastSceneRayIndex=null;
- fogIlluminationCache=null;fogMovingLightCache={signature:null,positions:new Map()};
- recentSharpLightTargets.clear();sharpLightTargetScene=null;
- let testMemory=fogMemoryState?{...fogMemoryState,seen:new Set(fogMemoryState.seen),shading:new Map(),dirty:false,pending:false}:null;
+ let testMemory=null;
+ const resetPass=mode=>{
+  studioCpuTerrainReuseEnabled=mode==='Retained';
+  resetStudioCpuTerrain();
+  studioWebGL?.resetTerrainCache();
+  studioWebGLFrame=null;fogCache=null;fogSectorRayCache=null;lightingCache=null;lastSceneRayIndex=null;
+  persistentFogPatchGeometry={scene:null,patches:new Map(),count:0};
+  fogIlluminationCache=null;fogMovingLightCache={signature:null,positions:new Map()};
+  recentSharpLightTargets.clear();sharpLightTargetScene=null;
+  fogRecentSamplePoints.clear();
+  testMemory=liveMemory?{...liveMemory,seen:new Set(liveMemory.seen),shading:new Map(),dirty:false,pending:false}:null;
+ };
+ const visiblePatchKeys=()=>{
+  const frame=studioWebGLFrame;
+  if(!frame)return [];
+  const entry=face=>JSON.stringify([face.wallId??face.p?.roomId??null,face.p?.type??null,
+   !!face.doorFace,!!face.fixtureFace,!!face.rememberedFog,!!face.perimeterOnly,face.world??face.lightSample]);
+  return frame.terrain.map(entry).concat((frame.outlines??[]).map(entry),
+   [...frame.visibleTokens].map(actor=>JSON.stringify(['standee',actor.roomId??null,...basePoint(actor)]))).sort();
+ };
  const measure=(position,action,warmDestination=null)=>{
   const live={tokens,selected,angle,tilt,zoom,panX,panY,C,D,fogMemoryState,pendingFogTravel,studioWebGLEnabled,playerStandeePreview};
   Object.assign(observer,{x:position[0]-token.size/2,y:position[1]-token.size/2,z:position[2]});
@@ -364,7 +381,7 @@ async function runSightlineReplay(){
     y:warmDestination[1]-token.size/2,z:warmDestination[2]}:null;
    const worker=next?queueWorkerSightlines(next,observer,true):null;
    for(const name of fields)if(name.endsWith('Ms'))profile[name]=roundedMs(profile[name]);
-   return {sample:{...sample,position,mainThreadMs,...profile},worker};
+   return {sample:{...sample,position,mainThreadMs,...profile},worker,patchKeys:visiblePatchKeys()};
   }finally{
    sightlineReplayProfile=null;
    testMemory=fogMemoryState;
@@ -373,30 +390,48 @@ async function runSightlineReplay(){
   }
  };
  try{
-  await nextFrame();validate();
-  const [origin,...positions]=setup.positions;
-  let {worker}=measure(origin,'Test: Sightline replay setup',positions[0]);
-  for(const [i,position] of positions.entries()){
-   status.textContent='Measuring sightlines · move '+(i+1)+' of '+positions.length+'…';
-   if(worker)await waitForWebGLFogRays(worker);
+  const keys=['mainThreadMs','candidateLookupMs','sightIntersectionMs','lightIntersectionMs','illuminationMs',
+   'fogGeometryMs','lightingMs','groundGeometryMs','faceGeometryMs','webGLTerrainUploadMs',
+   'webGLPositionUploadVertices','webGLReusedVertices','cpuGroundFacesReused','cpuWallFacesReused','cpuFogPatchKeysReused'];
+  const patchLists=[];
+  for(const mode of ['Rebuilt','Retained']){
    await nextFrame();validate();
-   const prior=worker;
-   const result=measure(position,'Confirmed move · sightline replay',positions[i+1]??null);
-   worker=result.worker;
-   samples.push({...result.sample,workerPending:prior?.pending??null,
-    workerReadyPoints:prior?.sightResults.points.size??0,
-    workerCompleteFogPoints:prior?.fogResults?.points.size??0});
+   resetPass(mode);
+   const samples=[];
+   const [origin,...positions]=setup.positions;
+   let {worker}=measure(origin,'Confirmed move · sightline replay setup',positions[0]);
+   const checks=[];
+   for(const [i,position] of positions.entries()){
+    status.textContent=mode+' terrain · move '+(i+1)+' of '+positions.length+'…';
+    if(worker)await waitForWebGLFogRays(worker);
+    await nextFrame();validate();
+    const prior=worker;
+    const result=measure(position,'Confirmed move · sightline replay',positions[i+1]??null);
+    worker=result.worker;
+    if(mode==='Rebuilt')patchLists.push(result.patchKeys);
+    else{
+     const baseline=patchLists[i],candidate=result.patchKeys;
+     checks.push({step:i+1,rebuilt:baseline.length,retained:candidate.length,
+      matches:baseline.length===candidate.length&&baseline.every((key,index)=>key===candidate[index])});
+    }
+    samples.push({...result.sample,workerPending:prior?.pending??null,
+     workerReadyPoints:prior?.sightResults.points.size??0,
+     workerCompleteFogPoints:prior?.fogResults?.points.size??0});
+   }
+   const medianMs=Object.fromEntries(keys.map(key=>[key,pathWallBenchmarkStats(samples,key)]));
+   passes.push({mode,medianMs,samples,checks});
   }
-  const keys=['mainThreadMs','candidateLookupMs','sightIntersectionMs','lightIntersectionMs','illuminationMs','fogGeometryMs','lightingMs','webGLTerrainUploadMs','webGLPositionUploadVertices','webGLReusedVertices'];
-  const medianMs=Object.fromEntries(keys.map(key=>[key,pathWallBenchmarkStats(samples,key)]));
-  sightlineReplayReport={sceneId:scene,revision,renderer:'WebGL',setup,planarAuditEnabled:planarVisionAuditEnabled,medianMs,samples,
-   note:'Local synthetic confirmed redraws at distinct observer positions with a fixed camera and a terrain cache seeded at the route origin. Illumination includes any candidate lookup and light intersections inside it. Timings overlap and exclude network and presentation.'};
-  status.textContent='Sightline replay · '+medianMs.mainThreadMs+' ms median · blocker lookup '+medianMs.candidateLookupMs+
-   ' ms · sight intersections '+medianMs.sightIntersectionMs+' ms · illumination '+medianMs.illuminationMs+' ms · Copy log to share.';
+  const [rebuilt,retained]=passes;
+  const patchesMatch=retained.checks.every(check=>check.matches);
+  sightlineReplayReport={sceneId:scene,revision,renderer:'WebGL',setup,planarAuditEnabled:planarVisionAuditEnabled,
+   medianMs:retained.medianMs,samples:retained.samples,passes,patchesMatch,
+   note:'Both passes use the same fixed camera and fresh-position route. Visibility comparison uses exact world patch coordinates and render classifications. Illumination timings overlap other phases. Timings exclude network and presentation.'};
+  status.textContent='Sightline replay · rebuilt '+rebuilt.medianMs.mainThreadMs+' ms · retained '+
+   retained.medianMs.mainThreadMs+' ms · '+(patchesMatch?'visible patches match':'visible patches differ')+' · Copy log to share.';
  }catch(error){status.textContent=error.message}
  finally{
   interrupt.abort();
-  studioWebGLEnabled=renderer;
+  studioWebGLEnabled=renderer;studioCpuTerrainReuseEnabled=reuseBefore;resetStudioCpuTerrain();
   studioWebGLFrame=null;fogCache=null;fogSectorRayCache=null;lightingCache=null;
   enabled.forEach(button=>button.disabled=false);
   draw('Test: Sightline replay restore');
