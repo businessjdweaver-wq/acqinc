@@ -7546,6 +7546,7 @@ function previewStudioWebGLPan(frame,view){
  return true;
 }
 function draw(action,reusePan=false){
+ if(/^(Camera |Touch |Test: )/.test(action))cancelStudioWebGLCoverageWarmup();
  movementPreviewSyncSession();
  const rendererRedraw=action==='WebGL recovery'||action==='WebGL fallback';
  const webglUnavailableReason=studioWebGLUnavailableReason();
@@ -7622,9 +7623,15 @@ function draw(action,reusePan=false){
      clearPanPaint();
      el('battlefieldFade')?.remove();
      el('movingStandeeOverlay').hidden=true;
-     const reuse=validFrame&&studioWebGLCoverageContains(frame.coverage,view)&&
+     const withinCoverage=validFrame&&studioWebGLCoverageContains(frame.coverage,view);
+     const reuse=withinCoverage&&
       (studioWebGLCameraAction.test(action)||!!carry&&carry.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye);
-     if(performanceDraw)performanceDraw.webGLTerrainReused=!!reuse;
+     if(performanceDraw){
+      performanceDraw.webGLTerrainReused=!!reuse;
+      if(!reuse&&studioWebGLCameraAction.test(action)){
+       performanceDraw.webGLReuseMiss=!frame?'no frame':!validFrame?'scene changed':!withinCoverage?'outside captured viewport':'action requires rebuild';
+      }
+     }
      if(reuse){
       const {width,height}=canvas.getBoundingClientRect();
       if(!width||!height)return;
@@ -7636,12 +7643,15 @@ function draw(action,reusePan=false){
       drawStudioWebGLFrame(frame,ratio,carry&&ghost?ghost:null);
      }else{
       studioWebGLCapture=true;
-      studioWebGLBoundedCapture=mapFogEnabled()&&action?.startsWith?.('Confirmed move');
+      const recenterPan=(action==='Camera pan'||action==='Camera settled'&&reusePan)&&
+       validFrame&&frame.coverage&&!withinCoverage;
+      studioWebGLBoundedCapture=mapFogEnabled()&&(action?.startsWith?.('Confirmed move')||recenterPan);
       lightingFrame=timeLighting(startLightingFrame);
       drawBattlefield(false,action,false,false);
      }
      paintedCamera={angle,tilt,topDown,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight,preview:false};
      if(handleLayer)handleLayer.style.visibility=panningHandles?'hidden':'';
+     if(action==='Camera settled'||action?.startsWith?.('Confirmed move'))scheduleStudioWebGLCoverageWarmup(studioWebGLFrame);
     }
    }catch(error){
     if(action==='WebGL recovery')throw error;

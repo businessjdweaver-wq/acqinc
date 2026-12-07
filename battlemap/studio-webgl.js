@@ -453,7 +453,43 @@ function studioWebGLCoverageContains(coverage,view){
   coverage.width===view.width&&coverage.height===view.height&&
   Math.abs(coverage.panX-view.panX)<=coverage.margin&&Math.abs(coverage.panY-view.panY)<=coverage.margin;
 }
-function studioWebGLCaptureMargin(){return Math.ceil(Math.min(W,H)*.2)}
+function studioWebGLCaptureMargin(){
+ // A bounded frame should cover at least one bitmap pan before it needs to be recentered.
+ return Math.ceil(Math.max(W,H)*.25);
+}
+let studioWebGLCoverageTimer=null,studioWebGLCoverageIdle=null;
+function cancelStudioWebGLCoverageWarmup(){
+ clearTimeout(studioWebGLCoverageTimer);
+ studioWebGLCoverageTimer=null;
+ if(studioWebGLCoverageIdle!==null){
+  window.cancelIdleCallback?.(studioWebGLCoverageIdle);
+  studioWebGLCoverageIdle=null;
+ }
+}
+function scheduleStudioWebGLCoverageWarmup(frame){
+ if(!frame?.coverage)return;
+ cancelStudioWebGLCoverageWarmup();
+ const ready=()=>{
+  if(!studioWebGLEnabled||studioWebGLFrame!==frame||studioWebGLUnavailableReason()||
+   document.hidden||drag||carry||moveConfirmPending||zoomTransformActive||
+   cameraDetailTimer!==null||panSettleTimer!==null)return false;
+  const key=studioWebGLKey();
+  return frame.key.every((value,index)=>Object.is(value,key[index]));
+ };
+ const expand=()=>{
+  studioWebGLCoverageIdle=null;
+  if(ready())draw('WebGL coverage warmup');
+ };
+ studioWebGLCoverageTimer=setTimeout(()=>{
+  studioWebGLCoverageTimer=null;
+  if(!ready())return;
+  if(typeof window.requestIdleCallback==='function')studioWebGLCoverageIdle=window.requestIdleCallback(expand);
+  else expand();
+ },850);
+}
+for(const type of ['pointerdown','wheel','keydown']){
+ window.addEventListener(type,cancelStudioWebGLCoverageWarmup,{capture:true,passive:true});
+}
 function studioWebGLView(){
  return {angle,tilt,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight};
 }
@@ -873,6 +909,7 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
  const coverage=studioWebGLBoundedCapture?{...studioWebGLView(),margin:studioWebGLCaptureMargin()}:null;
  if(performanceDraw){
   performanceDraw.webGLFogScope=coverage?'Viewport plus margin':'Full scene';
+  if(coverage)performanceDraw.webGLCoverageMargin=coverage.margin;
   performanceDraw.webGLPositionsReused=upload.positionsReused;
   performanceDraw.webGLTessellationHits=upload.tessellationHits;
   performanceDraw.webGLTexturedFaces=upload.texturedFaces;
