@@ -669,12 +669,16 @@ function studioWebGLProjector(){
   origin[2]+x*axes[0][2]+y*axes[1][2]+z*axes[2][2]
  ]};
 }
+function studioWebGLBackgroundColor(appearance){
+ if(mapFogEnabled()&&!playerFogOverview())return '#23272a';
+ return /^#[\da-f]{6}$/i.test(appearance?.outsideColor||'')?appearance.outsideColor:'#c4b99f';
+}
 function studioWebGLDrawTerrain(appearance,{origin,axes},miniatures){
  const matrix=[];
  for(const [x,y,d] of axes)matrix.push(2*x/W,-2*y/H,-d/512,0);
  matrix.push(2*origin[0]/W-1,1-2*origin[1]/H,-origin[2]/512,1);
  studioWebGL.draw({matrix:new Float32Array(matrix),width:canvas.width,height:canvas.height,
-  background:studioWebGLColor(mapFogEnabled()&&!playerFogOverview()?'#23272a':appearance?.outsideColor||'#c4b99f').slice(0,3),
+  background:studioWebGLColor(studioWebGLBackgroundColor(appearance)).slice(0,3),
   gridColor:studioWebGLColor(gridColor()).slice(0,3),miniatures});
  canvas.classList.add('studioWebGLActive');
 }

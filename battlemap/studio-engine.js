@@ -7575,7 +7575,10 @@ function previewStudioWebGLPan(frame,view){
  const x=panX-base.panX,y=panY-base.panY;
  // Refresh the painted viewport during long drags so the exposed edge stays bounded.
  if(Math.abs(x)>W*.22||Math.abs(y)>H*.22)return false;
- if(!zoomTransformActive)zoomBackgroundBefore=canvas.parentElement.style.background;
+ if(!zoomTransformActive){
+  zoomBackgroundBefore=canvas.parentElement.style.background;
+  canvas.parentElement.style.background=studioWebGLBackgroundColor(frame.appearance);
+ }
  const transform='translate('+x+'px,'+y+'px)';
  studioWebGL.layer.style.transform=transform;
  canvas.style.transform=transform;
