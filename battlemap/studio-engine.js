@@ -1313,11 +1313,11 @@ const ambientNames=['Total darkness','Starlight','Moonlight','Overcast','Cloudy'
 const ambientRanges=[0,2,4,5,7,9];
 function interpolateLight(values,level){const n=Math.max(0,Math.min(5,level)),i=Math.floor(n);return values[i]+(values[Math.min(5,i+1)]-values[i])*(n-i)}
 function ambientAt(target,blockers){
- const setting=areas.find(a=>a.shape==='appearance')?.appearance?.ambient;
- const dark=roomIsDark(target);
- if(!setting?.enabled&&!dark)return {level:5};
+ const setting=lightingFrame?lightingFrame.ambientSetting??null:areas.find(a=>a.shape==='appearance')?.appearance?.ambient;
  const level=Math.max(0,Math.min(5,Number(setting?.enabled?setting.level:5)||0));
  if(!level)return null;
+ const dark=roomIsDark(target);
+ if(!setting?.enabled&&!dark)return {level:5};
  if(!dark)return {...setting,level};
  for(const opening of areas){
   if(opening.shape!=='opening'||!['Window','Door'].includes(opening.kind)||(opening.kind==='Window'?opening.shaded:!opening.open)||opening.secret)continue;
@@ -1341,7 +1341,8 @@ function spellEyes(){
 function eyeSees(target,blockers){
  // Arcane Eye has normal sight in illuminated areas and darkvision to 30 ft.
  // Its line of sight starts at the eye, independently of the caster's position.
- return spellEyes().some(eye=>{
+ const eyes=lightingFrame?(lightingFrame.spellEyeOrigins??=spellEyes()):spellEyes();
+ return eyes.some(eye=>{
   if(!visionRayClear(eye,target,blockers))return false;
   const distance=5*Math.hypot(...eye.map((v,i)=>v-target[i]));
   if(distance<=30)return true;
@@ -7086,7 +7087,8 @@ function startLightingFrame(){
  // Scene-load preparation will target stable wall geometry and fixed lights.
  if(fogPrewarmTimer!==null){clearTimeout(fogPrewarmTimer);fogPrewarmTimer=null}
  fogPrewarmJob=null;
- return {...lightingCache,blockers,lights,terrainLightSignature,movingLightSignature,visibility:new Map()};
+ return {...lightingCache,blockers,lights,terrainLightSignature,movingLightSignature,
+  ambientSetting:areas.find(a=>a.shape==='appearance')?.appearance?.ambient,visibility:new Map()};
 }
 function timeLighting(work){
  if(!performanceDraw||performanceDraw.timingLighting)return work();
@@ -8591,6 +8593,46 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   }
   distanceExcludedFaces++;return true;
  };
+ const wallDistancePruning={
+  enabled:distancePruneEnabled&&!spellEyes().length&&!activeVisionFamiliar()&&!(fogMemoryState&&pendingFogTravel),
+  checkedFaces:0,rejectedFaces:0,inRangeFaces:0
+ };
+ // Center and inset samples are convex combinations of these vertices.
+ // The translated 3D bounds therefore contain every sample on the face.
+ const wallReach=wallDistancePruning.enabled?[
+  ...fogPrepared.observers.map(observer=>[observer.distance,observer.range]),
+  ...fogLights.filter(light=>Number(light.radius)>0).map(light=>[lightRangeCenter(light),Number(light.radius)/5])
+ ]:[];
+ const wallOutsideVision=f=>{
+  if(!wallDistancePruning.enabled||!f.pathWall||!f.pathSolid||f.pathSolid.opening||
+   f.z!==null||Math.abs(f.pathSolid.z)>.15||f.fixtureFace||f.doorFace||f.preview||f.volumeTop||
+   !f.world.length)return false;
+  wallDistancePruning.checkedFaces++;
+  const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
+  const offset=f.surfaceLightOffset;
+  for(const point of f.world)for(let axis=0;axis<3;axis++){
+   const value=point[axis]+(offset?.[axis]??0);
+   if(!Number.isFinite(value))return false;
+   low[axis]=Math.min(low[axis],value);
+   high[axis]=Math.max(high[axis],value);
+  }
+  // Include the above-surface adjustment used by horizontal sample tests.
+  high[2]+=.035;
+  for(const [origin,radius] of wallReach){
+   let squared=0;
+   for(let axis=0;axis<3;axis++){
+    const outside=Math.max(low[axis]-origin[axis],origin[axis]-high[axis],0);
+    squared+=outside*outside;
+   }
+   // Borderline or malformed values fall back to the normal visibility tests.
+   if(!(squared>(radius+1e-6)**2)){
+    wallDistancePruning.inRangeFaces++;
+    return false;
+   }
+  }
+  wallDistancePruning.rejectedFaces++;
+  return true;
+ };
  const roomTopology=wallVisibilityTopology();
  const roomCandidates=roomTopology?wallVisibilityCandidates(roomTopology,fogPrepared):null;
  // Apply the same portal eligibility used by point visibility
@@ -8640,6 +8682,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   // The fixture anchor was already checked once, before emitting its mesh.
   if((f.staticFixture&&fogMemoryState)||f.spellMote)return [f];
   if(!f.world)return f.p?.origin&&fogObjectVisible(f.p)?[f]:[];
+  if(wallOutsideVision(f))return [];
   const platformSide=f.z===null&&occupiedPlatforms.has(f.p)&&!f.preview;
   const lowerPlatformFloor=occupiedPlatforms.size&&!f.preview&&!f.doorFace&&!f.fixtureFace&&!f.pathWall&&
    (!f.p||f.z!==null&&(f.p.groundSurface||['volume','terrace','stone','bridge'].includes(f.p.type)));
@@ -8774,6 +8817,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   fogDetail.otherMs=Math.max(0,performance.now()-fogStartDetail-measured);
   for(const key of ['patchGenerationMs','boundaryRefinementMs','visibilityMs','travelMemoryMs','memoryMs','projectionMs','otherMs'])fogDetail[key]=roundedMs(fogDetail[key]);
   for(const stats of Object.values(fogDetail.terrainVisibilityByType))stats.ms=roundedMs(stats.ms);
+  fogDetail.authoredWallDistancePruning=wallDistancePruning;
   fogDetail.preFogDistancePruning={enabled:distancePruneEnabled,ambientZero:noAmbient,checkedFaces:distanceCheckedFaces,excludedFaces:distanceExcludedFaces,lightExceptions:distanceLightExceptions};
   fogDetail.sampledRegions=fogRegionStats.regions.size;
   fogDetail.sampledPoints=fogRegionStats.samples;
