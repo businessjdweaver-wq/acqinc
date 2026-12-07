@@ -6838,7 +6838,7 @@ function fogPatchDefinitelyDark(patch){
  }
  return pts.every(p=>roomIsDark(p))&&roomIsDark(lo)&&roomIsDark(hi);
 }
-function refinedFogBoundaryPatches(patch){
+function refinedFogBoundaryPatches(patch,coarse=null){
  if(fogPatchDefinitelyDark(patch)){
   fogFastPatchSkips++;
   return [{...patch,visible:false}];
@@ -6863,6 +6863,12 @@ function refinedFogBoundaryPatches(patch){
     anyVisible=anyVisible||seen;
     if(seen!==centerVisible){mixed=true;break;}
    }
+  }
+  if(mixed&&coarse){
+   // Leave the uncertain floor patch dark until the authoritative refinement.
+   coarse.deferred++;
+   result.push({...part,visible:false});
+   return;
   }
   if(!mixed||depth>=maxDepth){
    // At the final resolution use the center, not an any-corner test that
@@ -8529,7 +8535,10 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  recordGeometryStage('cullingMs');
  if(overviewFog)faces=overviewFogFaces(faces,blockers);
  else if(mapFogEnabled()){
- const fogDetail=performanceDraw?{faces:0,patches:0,refinedPatches:0,patchGenerationMs:0,boundaryRefinementMs:0,visibilityMs:0,travelMemoryMs:0,memoryMs:0,projectionMs:0,otherMs:0}:null;
+ const fogDetail=performanceDraw?{faces:0,patches:0,refinedPatches:0,patchGenerationMs:0,boundaryRefinementMs:0,visibilityMs:0,travelMemoryMs:0,memoryMs:0,projectionMs:0,otherMs:0,
+  floorBoundarySamples:0,floorSurfaceSamples:0,terrainSurfaceSamples:0}:null;
+ const coarseFloor=studioWebGLCapture&&action==='Confirmed move · medium'&&roomProfile?.gm===false
+  ?{deferred:0}:null;
  // Sector-level fast path: only prune when the entire scene is explicitly
  // dark, has no active emitters, and the sector lies beyond every observer's
  // darkvision. Otherwise retain the original full 3D visibility pipeline.
@@ -8681,8 +8690,14 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   const patchStart=performance.now(),basePatches=terrainFogPatches(f);
  if(fogDetail)fogDetail.patchGenerationMs+=performance.now()-patchStart;
  for(const basePatch of basePatches){
-  const refineStart=performance.now(),patches=f.p?[basePatch]:refinedFogBoundaryPatches(basePatch);
-  if(fogDetail){fogDetail.boundaryRefinementMs+=performance.now()-refineStart;fogDetail.refinedPatches+=patches.length}
+  const refineStart=performance.now();
+  const beforeRefine=fogDetail?fogRegionStats.samples+fogRegionStats.cacheHits:0;
+  const patches=f.p?[basePatch]:refinedFogBoundaryPatches(basePatch,coarseFloor);
+  if(fogDetail){
+   fogDetail.boundaryRefinementMs+=performance.now()-refineStart;
+   fogDetail.refinedPatches+=patches.length;
+   fogDetail.floorBoundarySamples+=fogRegionStats.samples+fogRegionStats.cacheHits-beforeRefine;
+  }
   for(const patch of patches){
    if(fogDetail)fogDetail.patches++;
    const rememberTerrain=fogMemoryState&&!f.fixtureFace&&!f.preview;
@@ -8693,9 +8708,13 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    // that the patch is still visible. Reusing it unconditionally leaves
    // old torch/fog squares behind as a player moves or extinguishes light.
    const visibilityStart=performance.now();
+   const beforeVisibility=fogDetail?fogRegionStats.samples+fogRegionStats.cacheHits:0;
    const currentlyVisible=platformSide||lowerPlatformFloor&&platformLowerFloorVisible(patch.world,occupiedPlatforms)||
     forceTerrainVisible()||terrainFogPatchVisible(f.p?{...patch,ownerPiece:f.p}:patch);
-   if(fogDetail)fogDetail.visibilityMs+=performance.now()-visibilityStart;
+   if(fogDetail){
+    fogDetail.visibilityMs+=performance.now()-visibilityStart;
+    fogDetail[f.p?'terrainSurfaceSamples':'floorSurfaceSamples']+=fogRegionStats.samples+fogRegionStats.cacheHits-beforeVisibility;
+   }
    const travelStart=performance.now();
    if(rememberTerrain&&roomProfile?.gm!==false&&!currentlyVisible&&!fogMemoryState.seen.has(patch.memoryKey)&&fogSeenDuringTravel(patch,blockers)){
      fogMemoryState.seen.add(patch.memoryKey);fogMemoryState.dirty=true;
@@ -8742,7 +8761,9 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   if(!visibleRaisedSides.has(cap.p))continue;
   faces.push({...cap,perimeterOnly:true});
  }
+ if(coarseFloor?.deferred)lightingFrame.deferredFloorFog=coarseFloor.deferred;
  if(fogDetail){
+  fogDetail.deferredFloorPatches=coarseFloor?.deferred??0;
   const measured=fogDetail.patchGenerationMs+fogDetail.boundaryRefinementMs+fogDetail.visibilityMs+fogDetail.travelMemoryMs+fogDetail.memoryMs+fogDetail.projectionMs;
   fogDetail.otherMs=Math.max(0,performance.now()-fogStartDetail-measured);
   for(const key of ['patchGenerationMs','boundaryRefinementMs','visibilityMs','travelMemoryMs','memoryMs','projectionMs','otherMs'])fogDetail[key]=roundedMs(fogDetail[key]);
@@ -8811,6 +8832,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  if(studioWebGLCapture){
   studioWebGLCapture=false;
   uploadStudioWebGLFrame(blockers,showLighting,appearance,action);
+  if(lightingFrame?.deferredFloorFog)scheduleFloorFogRefinement(studioWebGLFrame);
   const destination=carry?.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye?ghost:null;
   drawStudioWebGLFrame(studioWebGLFrame,ratio,destination);
   return;
@@ -9950,6 +9972,23 @@ function runProgressiveLightSlice(){
   draw('Confirmed move · nearby Sharp');
  }
  scheduleProgressiveLightSlice();
+}
+let floorFogRefinementTimer=null;
+function scheduleFloorFogRefinement(frame){
+ clearTimeout(floorFogRefinementTimer);
+ const refine=()=>{
+  floorFogRefinementTimer=null;
+  if(frame!==studioWebGLFrame||!studioWebGLEnabled||studioWebGLUnavailableReason())return;
+  const key=studioWebGLKey();
+  if(!frame.key.every((value,index)=>Object.is(value,key[index])))return;
+  if(document.hidden||drag||carry||roomMoving||moveConfirmPending||zoomTransformActive||
+   panSettleTimer!==null||cameraDetailTimer!==null||performance.now()-lastProgressiveInput<450){
+   floorFogRefinementTimer=setTimeout(refine,350);
+   return;
+  }
+  draw('Confirmed move · floor edges refined');
+ };
+ floorFogRefinementTimer=setTimeout(refine,900);
 }
 let confirmedMovementRepaint=null;
 function scheduleConfirmedMovementRepaint(action,scene=currentSceneId,preview=null){
