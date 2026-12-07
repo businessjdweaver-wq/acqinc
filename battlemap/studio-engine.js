@@ -6838,7 +6838,7 @@ function fogPatchDefinitelyDark(patch){
  }
  return pts.every(p=>roomIsDark(p))&&roomIsDark(lo)&&roomIsDark(hi);
 }
-function refinedFogBoundaryPatches(patch,coarse=null){
+function refinedFogBoundaryPatches(patch){
  if(fogPatchDefinitelyDark(patch)){
   fogFastPatchSkips++;
   return [{...patch,visible:false}];
@@ -6863,12 +6863,6 @@ function refinedFogBoundaryPatches(patch,coarse=null){
     anyVisible=anyVisible||seen;
     if(seen!==centerVisible){mixed=true;break;}
    }
-  }
-  if(mixed&&coarse){
-   // Leave the uncertain floor patch dark until the authoritative refinement.
-   coarse.deferred++;
-   result.push({...part,visible:false});
-   return;
   }
   if(!mixed||depth>=maxDepth){
    // At the final resolution use the center, not an any-corner test that
@@ -6906,49 +6900,60 @@ function raisedTopOtherBlockers(piece){
  }
  return others;
 }
-function terrainFogPatchVisible(patch){
- if(patch.visible===undefined){
-  // Reject safely dark terrain patches before allocating sample points or
-  // running any 3D sightlines. Distance and every active light are checked
-  // against the entire patch, not merely its center.
-  if(fogPatchDefinitelyDark(patch)){
-   fogFastPatchSkips++;
-   patch.visible=false;
-   return false;
-  }
-  const center=fogFaceCenter(patch.world);
-  // Sample the air just above horizontal raised surfaces. Sampling the
-  // exact top plane can intersect the platform's own occluder and falsely
-  // classify an otherwise visible top as hidden.
-  const zs=patch.world.map(p=>p[2]??0);
-  const horizontal=zs.length>=3&&Math.max(...zs)-Math.min(...zs)<.001;
-  const raised=horizontal&&patch.world.some(p=>p[2]>.05);
-  const visible=point=>{
-   const sample=surfaceLightPoint(point,patch.surfaceLightOffset);
-   if(!raised)return fogPointVisible(sample);
-   const above=[sample[0],sample[1],sample[2]+.035];
-   if(fogPointVisible(above))return true;
-   // A raised slab can block rays terminating on its own top. Retest only
-   // for surfaces below an observer's eye, excluding the sampled slab
-   // itself while retaining every other wall, door and terrain blocker.
-   // This does not reveal high platforms or anything placed on top.
-   const piece=patch.ownerPiece;
-   if(!piece)return false;
-   const observers=(fogPreparedObservers||(fogPreparedObservers=prepareFogObservers())).observers;
-   const candidates=observers.filter(o=>o.eye[2]>=above[2]-.01);
-   if(!candidates.length)return false;
-   const blockers=raisedTopOtherBlockers(piece);
-   const lit=ambientAt(above,visionBlockers())||lightAt(above,visionBlockers());
-   return candidates.some(o=>{
-    const dx=o.distance[0]-above[0],dy=o.distance[1]-above[1],dz=o.distance[2]-above[2];
-    if(dx*dx+dy*dy+dz*dz>o.range*o.range&&!lit)return false;
-    return sightlineClear(o.eye,above,blockers);
-   });
-  };
-  patch.visible=visible(center)||patch.world.some(vertex=>
-   visible(vertex.map((value,i)=>value*.8+center[i]*.2)));
+// A patch's sample positions depend on its geometry and surface offset.
+// Visibility is evaluated against the current observer on every draw.
+const terrainFogSampleCache=new WeakMap();
+function terrainFogSamples(patch,stats){
+ const {world,surfaceLightOffset:offset}=patch;
+ const cached=terrainFogSampleCache.get(world);
+ if(cached&&[0,1,2].every(i=>(offset?.[i]??0)===(cached.offset?.[i]??0))){
+  if(stats)stats.sampleGeometryHits++;
+  return cached;
  }
- return patch.visible;
+ const center=fogFaceCenter(world);
+ const zs=world.map(p=>p[2]??0);
+ const raised=zs.length>=3&&Math.max(...zs)-Math.min(...zs)<.001&&world.some(p=>p[2]>.05);
+ const sample=point=>{
+  const p=surfaceLightPoint(point,offset);
+  return raised?[p[0],p[1],p[2]+.035]:p;
+ };
+ const result={offset,raised,center:sample(center),centerWorld:center,inset:null,sample};
+ terrainFogSampleCache.set(world,result);
+ return result;
+}
+function terrainFogPatchVisible(patch,piece=null,stats=null){
+ if(patch.visible!==undefined)return patch.visible;
+ if(fogPatchDefinitelyDark(patch)){
+  fogFastPatchSkips++;
+  return false;
+ }
+ const samples=terrainFogSamples(patch,stats);
+ const visible=target=>{
+  if(fogPointVisible(target))return true;
+  if(!samples.raised||!piece)return false;
+  // A slab can obstruct a ray ending on its own top. Only retest from
+  // eyes above the sample and exclude only the sampled slab.
+  const observers=(fogPreparedObservers||(fogPreparedObservers=prepareFogObservers())).observers;
+  const candidates=observers.filter(o=>o.eye[2]>=target[2]-.01);
+  if(!candidates.length)return false;
+  if(stats)stats.raisedRetests++;
+  const blockers=raisedTopOtherBlockers(piece);
+  const lit=ambientAt(target,visionBlockers())||lightAt(target,visionBlockers());
+  return candidates.some(o=>{
+   const dx=o.distance[0]-target[0],dy=o.distance[1]-target[1],dz=o.distance[2]-target[2];
+   if(dx*dx+dy*dy+dz*dz>o.range*o.range&&!lit)return false;
+   return sightlineClear(o.eye,target,blockers);
+  });
+ };
+ if(visible(samples.center)){
+  if(stats)stats.centerHits++;
+  return true;
+ }
+ samples.inset??=patch.world.map(vertex=>samples.sample(vertex.map((value,i)=>value*.8+samples.centerWorld[i]*.2)));
+ return samples.inset.some(point=>{
+  if(stats)stats.vertexChecks++;
+  return visible(point);
+ });
 }
 function nearbyPlayerDoor(object,reach=.5){
  if(object.kind!=='Door'||object.secret)return false;
@@ -8536,9 +8541,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  if(overviewFog)faces=overviewFogFaces(faces,blockers);
  else if(mapFogEnabled()){
  const fogDetail=performanceDraw?{faces:0,patches:0,refinedPatches:0,patchGenerationMs:0,boundaryRefinementMs:0,visibilityMs:0,travelMemoryMs:0,memoryMs:0,projectionMs:0,otherMs:0,
-  floorBoundarySamples:0,floorSurfaceSamples:0,terrainSurfaceSamples:0}:null;
- const coarseFloor=studioWebGLCapture&&action==='Confirmed move · medium'&&roomProfile?.gm===false
-  ?{deferred:0}:null;
+  floorBoundarySamples:0,floorSurfaceSamples:0,terrainSurfaceSamples:0,terrainVisibilityByType:{}}:null;
  // Sector-level fast path: only prune when the entire scene is explicitly
  // dark, has no active emitters, and the sector lies beyond every observer's
  // darkvision. Otherwise retain the original full 3D visibility pipeline.
@@ -8692,7 +8695,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  for(const basePatch of basePatches){
   const refineStart=performance.now();
   const beforeRefine=fogDetail?fogRegionStats.samples+fogRegionStats.cacheHits:0;
-  const patches=f.p?[basePatch]:refinedFogBoundaryPatches(basePatch,coarseFloor);
+  const patches=f.p?[basePatch]:refinedFogBoundaryPatches(basePatch);
   if(fogDetail){
    fogDetail.boundaryRefinementMs+=performance.now()-refineStart;
    fogDetail.refinedPatches+=patches.length;
@@ -8709,11 +8712,16 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    // old torch/fog squares behind as a player moves or extinguishes light.
    const visibilityStart=performance.now();
    const beforeVisibility=fogDetail?fogRegionStats.samples+fogRegionStats.cacheHits:0;
+   const terrainType=fogDetail&&f.p?(f.pathWall?'authored wall':f.doorFace?'door':f.fixtureFace?'fixture':f.volumeTop?'volume top':f.p.type??'other'):null;
+   const terrainStats=terrainType?(fogDetail.terrainVisibilityByType[terrainType]??={patches:0,samples:0,ms:0,centerHits:0,vertexChecks:0,raisedRetests:0,sampleGeometryHits:0}):null;
    const currentlyVisible=platformSide||lowerPlatformFloor&&platformLowerFloorVisible(patch.world,occupiedPlatforms)||
-    forceTerrainVisible()||terrainFogPatchVisible(f.p?{...patch,ownerPiece:f.p}:patch);
+    forceTerrainVisible()||terrainFogPatchVisible(patch,f.p,terrainStats);
    if(fogDetail){
-    fogDetail.visibilityMs+=performance.now()-visibilityStart;
-    fogDetail[f.p?'terrainSurfaceSamples':'floorSurfaceSamples']+=fogRegionStats.samples+fogRegionStats.cacheHits-beforeVisibility;
+    const elapsed=performance.now()-visibilityStart;
+    const samples=fogRegionStats.samples+fogRegionStats.cacheHits-beforeVisibility;
+    fogDetail.visibilityMs+=elapsed;
+    fogDetail[f.p?'terrainSurfaceSamples':'floorSurfaceSamples']+=samples;
+    if(terrainStats){terrainStats.patches++;terrainStats.samples+=samples;terrainStats.ms+=elapsed}
    }
    const travelStart=performance.now();
    if(rememberTerrain&&roomProfile?.gm!==false&&!currentlyVisible&&!fogMemoryState.seen.has(patch.memoryKey)&&fogSeenDuringTravel(patch,blockers)){
@@ -8761,12 +8769,11 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   if(!visibleRaisedSides.has(cap.p))continue;
   faces.push({...cap,perimeterOnly:true});
  }
- if(coarseFloor?.deferred)lightingFrame.deferredFloorFog=coarseFloor.deferred;
  if(fogDetail){
-  fogDetail.deferredFloorPatches=coarseFloor?.deferred??0;
   const measured=fogDetail.patchGenerationMs+fogDetail.boundaryRefinementMs+fogDetail.visibilityMs+fogDetail.travelMemoryMs+fogDetail.memoryMs+fogDetail.projectionMs;
   fogDetail.otherMs=Math.max(0,performance.now()-fogStartDetail-measured);
   for(const key of ['patchGenerationMs','boundaryRefinementMs','visibilityMs','travelMemoryMs','memoryMs','projectionMs','otherMs'])fogDetail[key]=roundedMs(fogDetail[key]);
+  for(const stats of Object.values(fogDetail.terrainVisibilityByType))stats.ms=roundedMs(stats.ms);
   fogDetail.preFogDistancePruning={enabled:distancePruneEnabled,ambientZero:noAmbient,checkedFaces:distanceCheckedFaces,excludedFaces:distanceExcludedFaces,lightExceptions:distanceLightExceptions};
   fogDetail.sampledRegions=fogRegionStats.regions.size;
   fogDetail.sampledPoints=fogRegionStats.samples;
@@ -8832,7 +8839,6 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  if(studioWebGLCapture){
   studioWebGLCapture=false;
   uploadStudioWebGLFrame(blockers,showLighting,appearance,action);
-  if(lightingFrame?.deferredFloorFog)scheduleFloorFogRefinement(studioWebGLFrame);
   const destination=carry?.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye?ghost:null;
   drawStudioWebGLFrame(studioWebGLFrame,ratio,destination);
   return;
@@ -9972,23 +9978,6 @@ function runProgressiveLightSlice(){
   draw('Confirmed move · nearby Sharp');
  }
  scheduleProgressiveLightSlice();
-}
-let floorFogRefinementTimer=null;
-function scheduleFloorFogRefinement(frame){
- clearTimeout(floorFogRefinementTimer);
- const refine=()=>{
-  floorFogRefinementTimer=null;
-  if(frame!==studioWebGLFrame||!studioWebGLEnabled||studioWebGLUnavailableReason())return;
-  const key=studioWebGLKey();
-  if(!frame.key.every((value,index)=>Object.is(value,key[index])))return;
-  if(document.hidden||drag||carry||roomMoving||moveConfirmPending||zoomTransformActive||
-   panSettleTimer!==null||cameraDetailTimer!==null||performance.now()-lastProgressiveInput<450){
-   floorFogRefinementTimer=setTimeout(refine,350);
-   return;
-  }
-  draw('Confirmed move · floor edges refined');
- };
- floorFogRefinementTimer=setTimeout(refine,900);
 }
 let confirmedMovementRepaint=null;
 function scheduleConfirmedMovementRepaint(action,scene=currentSceneId,preview=null){
