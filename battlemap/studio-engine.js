@@ -6193,18 +6193,26 @@ function finishFogWorkerJob(job,success){
 }
 const fogWorkerStats={queued:0,completed:0,reused:0,failed:0,lastRayCount:0,lastWorkerMs:0,discarded:0,
  sightLookups:0,sightMissNotReady:0,sightMissBlockers:0,sightMissEye:0,sightMissTarget:0,
+ exactLightRayHits:0,exactLightRayMisses:0,
  lightRaysQueued:0,lightRaysCompleted:0,lightRaysReused:0,lastLightBatch:null,
  repaintRayMisses:0,repaintRaysQueued:0,repaintRaysCompleted:0,repaintRaysReused:0,repaintFailed:0};
 const recentSharpLightTargets=new Map();
 let sharpLightTargetScene=null;
 function sampledLightTransmission(start,end,blockers){
  const cache=fogSectorRayCache;
+ const eligible=!!cache&&blockers===cache.blockers&&!!lightingFrame&&!wallBenchmarkHybrid;
+ const startKey=eligible?start.join(','):null;
+ const targetKey=end.join(',');
+ if(eligible){
+  const known=cache.exactLightRays?.get(startKey)?.get(targetKey);
+  if(known!==undefined){fogWorkerStats.exactLightRayHits++;return known}
+ }
  if(useFogRayWorker()&&roomProfile?.gm===false){
   if(sharpLightTargetScene!==currentSceneId){
    recentSharpLightTargets.clear();
    sharpLightTargetScene=currentSceneId;
   }
-  const key=end.join(',');
+  const key=targetKey;
   recentSharpLightTargets.set(key,end);
   if(recentSharpLightTargets.size>4096)recentSharpLightTargets.delete(recentSharpLightTargets.keys().next().value);
   const value=blockers===cache?.blockers?cache?.workerLight?.get(start.join(','))?.get(key):undefined;
@@ -6218,7 +6226,19 @@ function sampledLightTransmission(start,end,blockers){
    if(pending.size<4096&&!(repaintJob?.cache===cache&&repaintJob.rays.has(rayKey)))pending.set(rayKey,[start,end]);
   }
  }
- return wallRayTransmission(start,end,blockers);
+ const transmission=wallRayTransmission(start,end,blockers);
+ if(eligible){
+  fogWorkerStats.exactLightRayMisses++;
+  const sources=cache.exactLightRays??=new Map();
+  let targets=sources.get(startKey);
+  if(!targets){
+   if(sources.size>=16)sources.delete(sources.keys().next().value);
+   targets=new Map();sources.set(startKey,targets);
+  }
+  if(targets.size>=8192)targets.delete(targets.keys().next().value);
+  targets.set(targetKey,transmission);
+ }
+ return transmission;
 }
 
 function serializeFogWorkerBlockers(blockers){
@@ -7641,7 +7661,7 @@ function draw(action,reusePan=false){
  const fixedStandeeMove=movementPreview&&!cameraPreview&&carry.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye;
  const simplified=movementPreview&&!fixedStandeeMove||!topDown&&(cameraPreview||action==='Test: Orbit'||action==='Test: Zoom');
  const start=el('performancePanel').hidden&&!action?.startsWith?.('Test: ')?null:performance.now();
- const workerKeys=['reused','lightRaysReused','sightLookups','sightMissNotReady','sightMissBlockers','sightMissEye','sightMissTarget'];
+ const workerKeys=['reused','lightRaysReused','sightLookups','sightMissNotReady','sightMissBlockers','sightMissEye','sightMissTarget','exactLightRayHits','exactLightRayMisses'];
  const workerCounts=start!==null?workerKeys.map(key=>fogWorkerStats[key]):null;
  const dragFrame=cameraMoving&&(drag?.orbit||drag?.pan)&&start!==null;
  if(start!==null)performanceDraw={rays:0,lightCandidates:0,orderMs:0,lightingMs:0,geometryMs:0,paintMs:0,groundMs:0,facePaintMs:0,overlayMs:0,action:typeof action==='string'?action:carry?'Standee preview':drag?.orbit?'Camera rotation':drag?.pan?'Camera pan':drag?.piece||drag?.members?'Build movement':'Other redraw'};
@@ -7798,6 +7818,8 @@ function draw(action,reusePan=false){
    }
    performanceDraw.fogWorkerSightHits=fogWorkerStats.reused-workerCounts[0];
    performanceDraw.fogWorkerLightHits=fogWorkerStats.lightRaysReused-workerCounts[1];
+   performanceDraw.exactLightRayHits=fogWorkerStats.exactLightRayHits-workerCounts[7];
+   performanceDraw.exactLightRayMisses=fogWorkerStats.exactLightRayMisses-workerCounts[8];
    if(workerCounts)performanceDraw.fogWorkerSightLookup=Object.fromEntries(workerKeys.filter(key=>key.startsWith('sight')).map(key=>[key,fogWorkerStats[key]-workerCounts[workerKeys.indexOf(key)]]));
    performanceSamples.push({...performanceDraw,lightingMs:Number(performanceDraw.lightingMs.toFixed(2)),at:Date.now(),drawMs:Number((performance.now()-start).toFixed(2)),
     detail:webgl?'WebGL trial':lightOrbit?'Light orbit preview':cameraPreview?'Camera preview':simplified?'Reduced':'Full',renderScale:battlefieldPixelRatio(preferences.graphicsQuality,!webgl&&cameraPreview),zoom,view:topDown?'Top down':'3D',role:roomProfile?.gm===false?'Player':roomProfile?.gm?'GM':'Local',
