@@ -6839,52 +6839,64 @@ function fogPatchDefinitelyDark(patch){
  }
  return pts.every(p=>roomIsDark(p))&&roomIsDark(lo)&&roomIsDark(hi);
 }
-function refinedFogBoundaryPatches(patch){
+const floorBoundaryGeometry=new WeakMap();
+let floorBoundaryPass=0;
+function floorBoundaryNode(world,offset,memoryKey=null){
+ const center=fogFaceCenter(world);
+ return {world,offset,memoryKey,center,probePoints:[surfaceLightPoint(center,offset)],children:null,pass:0,visibility:[]};
+}
+function refinedFogBoundaryPatches(patch,stats){
  if(fogPatchDefinitelyDark(patch)){
   fogFastPatchSkips++;
   return [{...patch,visible:false}];
  }
- // Apply in both camera projections: the visibility boundary is in world
- // coordinates, so isometric view must not fall back to whole-square fog.
- // Only ground faces are passed here; terrain walls retain their own tests.
  if(patch.world.length!==4)return [patch];
+ const offset=patch.surfaceLightOffset;
+ let root=floorBoundaryGeometry.get(patch.world);
+ if(!root||![0,1,2].every(i=>(root.offset?.[i]??0)===(offset?.[i]??0))){
+  root=floorBoundaryNode(patch.world,offset);
+  floorBoundaryGeometry.set(patch.world,root);
+ }else if(stats)stats.floorGeometryHits++;
  const result=[],maxDepth=2;
- const visit=(part,depth,parentSeen)=>{
-  const center=fogFaceCenter(part.world);
-  // Leaf tiles use only their center; avoid constructing four unused
-  // vertex samples for every one of the many refined leaf patches.
-  const points=depth>=maxDepth?[center]:[center,...part.world.map(vertex=>vertex.map((v,i)=>v*.92+center[i]*.08))];
-  // Stop sampling as soon as both visibility states are established.
-  // At the refinement limit only the center determines the painted tile.
-  const centerVisible=fogPointVisible(surfaceLightPoint(points[0],part.surfaceLightOffset));
-  let mixed=false,anyVisible=centerVisible;
+ const probe=(node,index)=>{
+  if(node.pass!==floorBoundaryPass){
+   node.pass=floorBoundaryPass;
+   node.visibility.length=0;
+  }
+  const cached=node.visibility[index];
+  if(cached!==undefined){if(stats)stats.floorProbeReuse++;return cached}
+  // Only build an inset sample when the short-circuiting probe needs it.
+  const point=node.probePoints[index]??=surfaceLightPoint(
+   node.world[index-1].map((value,i)=>value*.92+node.center[i]*.08),node.offset);
+  return node.visibility[index]=fogPointVisible(point,false);
+ };
+ const visit=(node,depth,parentSeen)=>{
+  const centerVisible=probe(node,0);
+  let mixed=false;
   if(depth<maxDepth){
-   for(let i=1;i<points.length;i++){
-    const seen=fogPointVisible(surfaceLightPoint(points[i],part.surfaceLightOffset));
-    anyVisible=anyVisible||seen;
-    if(seen!==centerVisible){mixed=true;break;}
+   for(let i=1;i<=4;i++){
+    if(probe(node,i)!==centerVisible){mixed=true;break}
    }
   }
-  if(!mixed||depth>=maxDepth){
-   // At the final resolution use the center, not an any-corner test that
-   // paints the entire square visible across the circular sight boundary.
-   part.visible=depth?centerVisible:anyVisible;
+  if(!mixed){
+   const part=depth?{world:node.world,surfaceLightOffset:offset,wholeFace:false,memoryKey:node.memoryKey}:patch;
+   part.visible=centerVisible;
    if(parentSeen&&fogMemoryState&&!fogMemoryState.seen.has(part.memoryKey)){
     fogMemoryState.seen.add(part.memoryKey);
     fogMemoryState.dirty=true;
    }
    result.push(part);return;
   }
-  const [a,b,c,d]=part.world;
-  const midpoint=(p,q)=>p.map((v,i)=>(v+q[i])/2);
-  const ab=midpoint(a,b),bc=midpoint(b,c),cd=midpoint(c,d),da=midpoint(d,a);
-  const quads=[[a,ab,center,da],[ab,b,bc,center],[center,bc,c,cd],[da,center,cd,d]];
-  for(const world of quads)visit({
-   world,surfaceLightOffset:part.surfaceLightOffset,wholeFace:false,
-   memoryKey:'face:'+JSON.stringify(world)
-  },depth+1,parentSeen);
+  if(!node.children){
+   const [a,b,c,d]=node.world,center=node.center;
+   const midpoint=(p,q)=>p.map((v,i)=>(v+q[i])/2);
+   const ab=midpoint(a,b),bc=midpoint(b,c),cd=midpoint(c,d),da=midpoint(d,a);
+   const quads=[[a,ab,center,da],[ab,b,bc,center],[center,bc,c,cd],[da,center,cd,d]];
+   node.children=quads.map(world=>floorBoundaryNode(world,offset,'face:'+JSON.stringify(world)));
+  }
+  for(const child of node.children)visit(child,depth+1,parentSeen);
  };
- visit(patch,0,!!fogMemoryState?.seen.has(patch.memoryKey));
+ visit(root,0,!!fogMemoryState?.seen.has(patch.memoryKey));
  return result;
 }
 // Per-lighting-frame blocker exclusions for raised top visibility.
@@ -8542,8 +8554,9 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  recordGeometryStage('cullingMs');
  if(overviewFog)faces=overviewFogFaces(faces,blockers);
  else if(mapFogEnabled()){
+ floorBoundaryPass++;
  const fogDetail=performanceDraw?{faces:0,patches:0,refinedPatches:0,patchGenerationMs:0,boundaryRefinementMs:0,visibilityMs:0,travelMemoryMs:0,memoryMs:0,projectionMs:0,otherMs:0,
-  floorBoundarySamples:0,floorSurfaceSamples:0,terrainSurfaceSamples:0,terrainVisibilityByType:{}}:null;
+  floorBoundarySamples:0,floorGeometryHits:0,floorProbeReuse:0,floorSurfaceSamples:0,terrainSurfaceSamples:0,terrainVisibilityByType:{}}:null;
  // Sector-level fast path: only prune when the entire scene is explicitly
  // dark, has no active emitters, and the sector lies beyond every observer's
  // darkvision. Otherwise retain the original full 3D visibility pipeline.
@@ -8752,7 +8765,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  for(const basePatch of basePatches){
   const refineStart=performance.now();
   const beforeRefine=fogDetail?fogRegionStats.samples+fogRegionStats.cacheHits:0;
-  const patches=f.p?[basePatch]:refinedFogBoundaryPatches(basePatch);
+  const patches=f.p?[basePatch]:refinedFogBoundaryPatches(basePatch,fogDetail);
   if(fogDetail){
    fogDetail.boundaryRefinementMs+=performance.now()-refineStart;
    fogDetail.refinedPatches+=patches.length;
