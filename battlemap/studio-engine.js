@@ -1277,8 +1277,8 @@ function roomIsDark([x,y,z]){
  for(const room of rooms)if(room.origin[2]<=z&&(!story||room.origin[2]>=story.origin[2]))story=room;
  return story?.dark===true;
 }
-function activeLights(){
- return [...areas.filter(a=>a.shape==='light'&&a.on).map(a=>drag?.fixture===a&&drag.next?{...a,origin:drag.next}:a),...tokens.filter(t=>t.torch&&!t.incognito).map(t=>({shape:"light",on:true,carried:true,origin:[t.x+(t.size-1)/2,t.y+(t.size-1)/2,standeeVisionBase(t)[2]],lightElevation:.65,radius:t.torchDim??40,bright:t.torchBright??20,tint:t.torchColor||"#ffcc80"}) )];
+function activeLights(sceneTokens=tokens){
+ return [...areas.filter(a=>a.shape==='light'&&a.on).map(a=>drag?.fixture===a&&drag.next?{...a,origin:drag.next}:a),...sceneTokens.filter(t=>t.torch&&!t.incognito).map(t=>({shape:"light",on:true,carried:true,origin:[t.x+(t.size-1)/2,t.y+(t.size-1)/2,standeeVisionBase(t)[2]],lightElevation:.65,radius:t.torchDim??40,bright:t.torchBright??20,tint:t.torchColor||"#ffcc80"}) )];
 }
 function lightAt(target,blockers,carriedOnly=false,brightOnly=false,blend=false){
  return timeLighting(()=>computeLightAt(target,blockers,carriedOnly,brightOnly,blend));
@@ -6239,7 +6239,7 @@ function finishFogWorkerJob(job,success){
 }
 const fogWorkerStats={queued:0,completed:0,reused:0,failed:0,lastRayCount:0,lastWorkerMs:0,discarded:0,
  sightLookups:0,sightMissNotReady:0,sightMissBlockers:0,sightMissEye:0,sightMissTarget:0,
- exactLightRayHits:0,exactLightRayMisses:0,
+ exactLightRayHits:0,exactLightRayMisses:0,fogPointsPrepared:0,fogPointsReused:0,
  lightRaysQueued:0,lightRaysCompleted:0,lightRaysReused:0,lastLightBatch:null,
  repaintRayMisses:0,repaintRaysQueued:0,repaintRaysCompleted:0,repaintRaysReused:0,repaintFailed:0};
 const recentSharpLightTargets=new Map();
@@ -6339,14 +6339,36 @@ function sendRepaintRays(){
   fogWorkerStats.repaintFailed++;
  }
 }
-function queueWorkerSightlines(destination,standee){
+// The worker handles an exact subset of player fog. Other lighting or
+// multiple sight origins stay on the full renderer path.
+function confirmedFogWorkerInputs(prepared,lights){
+ if(prepared.preview||prepared.observers.length!==1||activeVisionFamiliar()||
+  (lightingFrame?.spellEyeOrigins??spellEyes()).length||!sceneWallPaths().length||wallBenchmarkHybrid)return null;
+ const ambient=lightingFrame?.ambientSetting??areas.find(a=>a.shape==='appearance')?.appearance?.ambient;
+ if(!ambient?.enabled||Number(ambient.level)!==0)return null;
+ const lightInputs=[];
+ for(const light of lights){
+  if(!(Number(light.radius)>0))continue;
+  const overhead=light.fixture==='overhead';
+  const intensity=overhead?Math.max(0,Math.min(1,Number(light.intensity??100))):1;
+  if(!intensity)continue;
+  const center=lightRangeCenter(light);
+  const start=overhead?null:lightRayStart(light,center);
+  if(![...center,...(start??[]),Number(light.radius)].every(Number.isFinite))return null;
+  lightInputs.push({center,start,radius:Number(light.radius)});
+ }
+ const {eye,distance,range}=prepared.observers[0];
+ if(![...eye,...distance,range].every(Number.isFinite))return null;
+ return {eye,distance,range,lights:lightInputs};
+}
+function queueWorkerSightlines(destination,standee,prepareCompleteFog=false){
  if(playerFogOverview())return null;
  const cache=fogSectorRayCache;
  if(!useFogRayWorker()||!cache?.blockers||!playerFogEnabled()||!cache.recentSightTargets?.size)return null;
  let job;
  try{
   if(!fogRayWorker){
-   fogRayWorker=new Worker('./studio-fog-worker.js?v=1803');
+   fogRayWorker=new Worker('./studio-fog-worker.js?v=1819');
    fogRayWorker.onerror=()=>{
     fogWorkerStats.failed++;
     fogRayWorker.terminate();
@@ -6361,7 +6383,14 @@ function queueWorkerSightlines(destination,standee){
      const {offset,sight}=data;
      if(!Number.isInteger(offset)||offset<0||offset+sight.length>job.points.length)return;
      job.cache.workerRays=job.sightResults;
-     for(let i=0;i<sight.length;i++)job.sightResults.points.set(job.points[offset+i].join(','),!!sight[i]);
+     const fog=data.fog;
+     if(fog&&fog.length===sight.length&&job.fogResults)job.cache.confirmedFogPoints=job.fogResults;
+     for(let i=0;i<sight.length;i++){
+      const key=job.points[offset+i].join(',');
+      job.sightResults.points.set(key,!!sight[i]);
+      if(fog&&job.fogResults)job.fogResults.points.set(key,!!fog[i]);
+     }
+     if(fog&&job.fogResults)fogWorkerStats.fogPointsPrepared+=fog.length;
      return;
     }
     fogWorkerJob=null;
@@ -6389,6 +6418,9 @@ function queueWorkerSightlines(destination,standee){
   const proposed={...standee,...destination};
   const eye=standeeEyePoint(proposed);
   const base=standeeVisionBase(proposed);
+  const proposedTokens=prepareCompleteFog?tokens.map(token=>token===standee?proposed:token):null;
+  const proposedFog=proposedTokens?confirmedFogWorkerInputs(prepareFogObservers(proposedTokens),activeLights(proposedTokens)):null;
+  const fogInputs=proposedFog?.eye.every((value,i)=>value===eye[i])?proposedFog:null;
   // Warm real sightline targets first, favoring the current viewport near the destination.
   const buckets=[[],[],[]];
   for(const target of cache.recentSightTargets.values()){
@@ -6397,7 +6429,17 @@ function queueWorkerSightlines(destination,standee){
    const near=(target[0]-base[0])**2+(target[1]-base[1])**2<=36;
    buckets[onScreen&&near?0:onScreen?1:2].push(target);
   }
-  const points=buckets.flatMap(bucket=>bucket.reverse()).slice(0,4096);
+  let points=buckets.flatMap(bucket=>bucket.reverse()).slice(0,4096);
+  if(fogInputs){
+   const exact=new Map(points.map(target=>[target.join(','),target]));
+   for(const [key,target] of fogRecentSamplePoints){
+    if(exact.size>=8192)break;
+    if(exact.has(key))continue;
+    const [x,y]=point(...target);
+    if(x>=0&&x<=W&&y>=0&&y<=H)exact.set(key,target);
+   }
+   points=[...exact.values()];
+  }
   const lightStart=standee.torch&&!standee.incognito&&sceneWallPaths().length
    ?lightRayStart({origin:[destination.x+(standee.size-1)/2,
      destination.y+(standee.size-1)/2,base[2]],lightElevation:.65}):null;
@@ -6411,9 +6453,10 @@ function queueWorkerSightlines(destination,standee){
   let complete;
   const done=new Promise(resolve=>{complete=resolve});
   job={id,cache,points,lightStart,lightPoints,done,complete,pending:true,started:performance.now(),
-   sightResults:{eye:eye.join(','),points:new Map()}};
+   sightResults:{eye:eye.join(','),points:new Map()},
+   fogResults:fogInputs?{key:JSON.stringify(fogInputs),points:new Map()}:null};
   fogWorkerJob=job;
-  fogRayWorker.postMessage({id,blockers,eye,points,lightStart,lightPoints,streamSight:true});
+  fogRayWorker.postMessage({id,blockers,eye,points,lightStart,lightPoints,streamSight:true,fogInputs});
   fogWorkerCache=cache;
   fogWorkerStats.queued++;
   return job;
@@ -6591,10 +6634,10 @@ let fogFastPatchSkips=0;
 // the regions actually sampled during movement without changing visibility.
 let fogRegionStats={regions:new Set(),samples:0,cacheHits:0,observerTests:0,rangeRejects:0,rayTests:0};
 let fogPreparedObservers=null;
-function prepareFogObservers(){
+function prepareFogObservers(sceneTokens=tokens){
  const preview=gmVisionObserver();
  const familiar=activeVisionFamiliar();
- const eligible=(preview?[preview]:tokens.filter(t=>t.familiarCaster?t===familiar:t.roomId!==familiar?.familiarCaster||!familiar))
+ const eligible=(preview?[preview]:sceneTokens.filter(t=>t.familiarCaster?t===familiar:t.roomId!==familiar?.familiarCaster||!familiar))
   .filter(token=>(preview||ownsRoomStandee(token)&&!token.incognito)&&
    !token.conditions?.includes('dead')&&
    (!token.conditions?.includes('blinded')||!!token.blindsight));
@@ -6691,6 +6734,23 @@ function fogPointVisible(target,respectFogMode=true){
  if(roomProximityReject(target,prepared)){
   if(fogCache&&fogCache.points.size<180000)fogCache.points.set(key,false);
   return false;
+ }
+ // Room and portal eligibility is checked on the live scene before using a
+ // worker result. The blocker signature belongs to fogSectorRayCache.
+ const warmedFog=lightingFrame&&!planarVisionAudit?fogSectorRayCache?.confirmedFogPoints:null;
+ if(warmedFog){
+  if(lightingFrame.confirmedFogKey===undefined){
+   const inputs=confirmedFogWorkerInputs(prepared,lightingFrame.lights);
+   lightingFrame.confirmedFogKey=inputs?JSON.stringify(inputs):null;
+  }
+  if(lightingFrame.confirmedFogKey===warmedFog.key){
+   const visible=warmedFog.points.get(key);
+   if(visible!==undefined){
+    fogWorkerStats.fogPointsReused++;
+    if(fogCache&&fogCache.points.size<180000)fogCache.points.set(key,visible);
+    return visible;
+   }
+  }
  }
  // Reuse cross-frame unilluminated negatives only while the moving observer
  // remains beyond darkvision; never reuse an old 3D occlusion result.
@@ -7747,7 +7807,7 @@ function draw(action,reusePan=false){
  const fixedStandeeMove=movementPreview&&!cameraPreview&&carry.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye;
  const simplified=movementPreview&&!fixedStandeeMove||!topDown&&(cameraPreview||action==='Test: Orbit'||action==='Test: Zoom');
  const start=el('performancePanel').hidden&&!action?.startsWith?.('Test: ')?null:performance.now();
- const workerKeys=['reused','lightRaysReused','sightLookups','sightMissNotReady','sightMissBlockers','sightMissEye','sightMissTarget','exactLightRayHits','exactLightRayMisses'];
+ const workerKeys=['reused','lightRaysReused','sightLookups','sightMissNotReady','sightMissBlockers','sightMissEye','sightMissTarget','exactLightRayHits','exactLightRayMisses','fogPointsReused'];
  const workerCounts=start!==null?workerKeys.map(key=>fogWorkerStats[key]):null;
  const dragFrame=cameraMoving&&(drag?.orbit||drag?.pan)&&start!==null;
  if(start!==null)performanceDraw={rays:0,lightCandidates:0,orderMs:0,lightingMs:0,geometryMs:0,paintMs:0,groundMs:0,facePaintMs:0,overlayMs:0,action:typeof action==='string'?action:carry?'Standee preview':drag?.orbit?'Camera rotation':drag?.pan?'Camera pan':drag?.piece||drag?.members?'Build movement':'Other redraw'};
@@ -7906,6 +7966,7 @@ function draw(action,reusePan=false){
    performanceDraw.fogWorkerLightHits=fogWorkerStats.lightRaysReused-workerCounts[1];
    performanceDraw.exactLightRayHits=fogWorkerStats.exactLightRayHits-workerCounts[7];
    performanceDraw.exactLightRayMisses=fogWorkerStats.exactLightRayMisses-workerCounts[8];
+   performanceDraw.workerCompleteFogHits=fogWorkerStats.fogPointsReused-workerCounts[9];
    if(workerCounts)performanceDraw.fogWorkerSightLookup=Object.fromEntries(workerKeys.filter(key=>key.startsWith('sight')).map(key=>[key,fogWorkerStats[key]-workerCounts[workerKeys.indexOf(key)]]));
    performanceSamples.push({...performanceDraw,lightingMs:Number(performanceDraw.lightingMs.toFixed(2)),at:Date.now(),drawMs:Number((performance.now()-start).toFixed(2)),
     detail:webgl?'WebGL trial':lightOrbit?'Light orbit preview':cameraPreview?'Camera preview':simplified?'Reduced':'Full',renderScale:battlefieldPixelRatio(preferences.graphicsQuality,!webgl&&cameraPreview),zoom,view:topDown?'Top down':'3D',role:roomProfile?.gm===false?'Player':roomProfile?.gm?'GM':'Local',
@@ -10160,6 +10221,8 @@ function scheduleConfirmedMovementRepaint(action,scene=currentSceneId,preview=nu
   if(sample){
    sample.confirmToRepaintStartMs=roundedMs(repaintStart-preview.confirmedAt);
    sample.sightWorkerTargetsReady=workerJob?.sightResults.points.size??0;
+   sample.completeFogTargetsReady=workerJob?.fogResults?.points.size??0;
+   if(workerJob)sample.confirmToSightWorkerStartMs=roundedMs(workerJob.started-preview.confirmedAt);
    sample.sightWorkerState=workerJob?(workerJob.pending?'pending':workerJob.workerMs!=null?'ready':'discarded or failed'):'not queued';
   }
   refresh(action);
@@ -10209,7 +10272,7 @@ async function commitCarry(confirmedAt=performance.now()){
      preview.awaitingFrame=false;
      if(playerStandeePreview!==preview||currentSceneId!==preview.scene)return;
      if(preview.sample)preview.sample.confirmToPreviewFrameOpportunityMs=roundedMs(performance.now()-confirmedAt);
-     const job=queueWorkerSightlines(preview.token,piece);
+     const job=queueWorkerSightlines(preview.token,piece,webgl);
      if(webgl)preview.workerJob=job;
     });
     await moveRoomStandee(piece,ghost);

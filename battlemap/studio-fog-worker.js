@@ -116,8 +116,19 @@ function wallRayTransmission(start,end,blockers){
  return transmission;
 }
 
+function confirmedFogVisible(target,inputs,sight){
+ if(!sight)return false;
+ const {distance,range,lights}=inputs;
+ const dx=distance[0]-target[0],dy=distance[1]-target[1],dz=distance[2]-target[2];
+ if(range>0&&dx*dx+dy*dy+dz*dz<=range*range)return true;
+ for(const {center,start,radius} of lights){
+  if(Math.hypot(center[0]-target[0],center[1]-target[1],center[2]-target[2])*5>radius)continue;
+  if(!start||wallRayTransmission(start,[target[0],target[1],target[2]+.65],blockers)>0)return true;
+ }
+ return false;
+}
 self.onmessage=({data})=>{
- const {id,eye,points=[],lightStart,lightPoints=[],repaintRays,streamSight}=data;
+ const {id,eye,points=[],lightStart,lightPoints=[],repaintRays,streamSight,fogInputs}=data;
  try{
   if(data.blockers){
    blockers=data.blockers.map(record=>Object.assign(record.bounds,{wallPrism:record.prism,terrain:record.terrain}));
@@ -129,7 +140,11 @@ self.onmessage=({data})=>{
    for(let i=offset;i<end;i++)visible[i]=sightlineClear(eye,points[i],blockers);
    if(streamSight){
     const sight=visible.slice(offset,end);
-    self.postMessage({id,sight,offset},[sight.buffer]);
+    if(fogInputs){
+     const fog=new Uint8Array(sight.length);
+     for(let i=0;i<fog.length;i++)fog[i]=confirmedFogVisible(points[offset+i],fogInputs,sight[i]);
+     self.postMessage({id,sight,fog,offset},[sight.buffer,fog.buffer]);
+    }else self.postMessage({id,sight,offset},[sight.buffer]);
    }
   }
   const transmission=new Float64Array(repaintRays?.length??lightPoints.length);

@@ -360,7 +360,7 @@ async function runSightlineReplay(){
     throw Error('WebGL did not finish the sightline replay draw.');
    const next=warmDestination?{...observer,x:warmDestination[0]-token.size/2,
     y:warmDestination[1]-token.size/2,z:warmDestination[2]}:null;
-   const worker=next?queueWorkerSightlines(next,observer):null;
+   const worker=next?queueWorkerSightlines(next,observer,true):null;
    for(const name of fields)if(name.endsWith('Ms'))profile[name]=roundedMs(profile[name]);
    return {sample:{...sample,position,mainThreadMs,...profile},worker};
   }finally{
@@ -382,7 +382,8 @@ async function runSightlineReplay(){
    const result=measure(position,'Confirmed move · sightline replay',positions[i+1]??null);
    worker=result.worker;
    samples.push({...result.sample,workerPending:prior?.pending??null,
-    workerReadyPoints:prior?.sightResults.points.size??0});
+    workerReadyPoints:prior?.sightResults.points.size??0,
+    workerCompleteFogPoints:prior?.fogResults?.points.size??0});
   }
   const keys=['mainThreadMs','candidateLookupMs','sightIntersectionMs','lightIntersectionMs','illuminationMs','fogGeometryMs','lightingMs'];
   const medianMs=Object.fromEntries(keys.map(key=>[key,pathWallBenchmarkStats(samples,key)]));
