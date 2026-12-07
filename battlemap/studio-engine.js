@@ -8612,18 +8612,22 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  if(fogPrepared.preview)wallPruningDisabledReasons.push('GM vision preview');
  if(!noAmbient)wallPruningDisabledReasons.push('ambient light is not explicitly zero');
  if(!fogPrepared.observers.length&&!wallSpellEyes.length)wallPruningDisabledReasons.push('no active observer or Arcane Eye');
- const keepWallTravelHistory=!!(fogMemoryState&&pendingFogTravel);
+ const keepTravelHistory=!!(fogMemoryState&&pendingFogTravel);
  const wallDistancePruning={
   enabled:!wallPruningDisabledReasons.length,disabledReasons:wallPruningDisabledReasons,
   checkedFaces:0,rejectedFaces:0,inRangeFaces:0,historyFaces:0,
-  pendingTravelHistory:keepWallTravelHistory,arcaneEyes:wallSpellEyes.length,
+  pendingTravelHistory:keepTravelHistory,arcaneEyes:wallSpellEyes.length,
   familiarView:!!activeVisionFamiliar()
  };
  // Center and inset samples are convex combinations of these vertices.
  // The translated 3D bounds therefore contain every sample on the face.
  // Familiar vision is already in the prepared observer list. Arcane Eye has
  // 30 ft darkvision and can also see lit samples covered by the light bounds.
- const wallReach=wallDistancePruning.enabled?[
+ const floorDistancePruning={
+  enabled:wallDistancePruning.enabled,disabledReasons:wallPruningDisabledReasons,
+  checkedFaces:0,rejectedFaces:0,inRangeFaces:0,historyFaces:0,platformExceptions:0
+ };
+ const fogRangeBounds=wallDistancePruning.enabled?[
   ...fogPrepared.observers.map(observer=>[observer.distance,observer.range]),
   ...wallSpellEyes.map(eye=>[eye,6]),
   ...fogLights.filter(light=>Number(light.radius)>0).map(light=>[lightRangeCenter(light),Number(light.radius)/5])
@@ -8632,7 +8636,10 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   if(!wallDistancePruning.enabled||!f.pathWall||!f.pathSolid||f.pathSolid.opening||
    f.z!==null||Math.abs(f.pathSolid.z)>.15||f.fixtureFace||f.doorFace||f.preview||f.volumeTop||
    !f.world.length)return false;
-  wallDistancePruning.checkedFaces++;
+  return outsideFogReach(f,wallDistancePruning,.035);
+ };
+ const outsideFogReach=(f,stats,raisedSampleAllowance=0)=>{
+  stats.checkedFaces++;
   const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
   const offset=f.surfaceLightOffset;
   for(const point of f.world)for(let axis=0;axis<3;axis++){
@@ -8642,8 +8649,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    high[axis]=Math.max(high[axis],value);
   }
   // Include the above-surface adjustment used by horizontal sample tests.
-  high[2]+=.035;
-  for(const [origin,radius] of wallReach){
+  high[2]+=raisedSampleAllowance;
+  for(const [origin,radius] of fogRangeBounds){
    let squared=0;
    for(let axis=0;axis<3;axis++){
     const outside=Math.max(low[axis]-origin[axis],origin[axis]-high[axis],0);
@@ -8651,11 +8658,11 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    }
    // Borderline or malformed values fall back to the normal visibility tests.
    if(!(squared>(radius+1e-6)**2)){
-    wallDistancePruning.inRangeFaces++;
+    stats.inRangeFaces++;
     return false;
    }
   }
-  wallDistancePruning.rejectedFaces++;
+  stats.rejectedFaces++;
   return true;
  };
  const roomTopology=wallVisibilityTopology();
@@ -8708,17 +8715,35 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   if((f.staticFixture&&fogMemoryState)||f.spellMote)return [f];
   if(!f.world)return f.p?.origin&&fogObjectVisible(f.p)?[f]:[];
   const wallBeyondCurrentSight=wallOutsideVision(f);
-  if(wallBeyondCurrentSight&&!keepWallTravelHistory)return [];
+  if(wallBeyondCurrentSight&&!keepTravelHistory)return [];
   if(wallBeyondCurrentSight)wallDistancePruning.historyFaces++;
   const platformSide=f.z===null&&occupiedPlatforms.has(f.p)&&!f.preview;
   const lowerPlatformFloor=occupiedPlatforms.size&&!f.preview&&!f.doorFace&&!f.fixtureFace&&!f.pathWall&&
    (!f.p||f.z!==null&&(f.p.groundSurface||['volume','terrace','stone','bridge'].includes(f.p.type)));
+  // A platform can expose lower terrain independently of normal range.
+  // Protect any ground face that overlaps one of those floor rectangles.
+  let floorBeyondCurrentSight=false;
+  const groundFace=!f.p&&f.z===0&&!f.preview&&!f.fixtureFace&&!f.doorFace&&
+   !f.volumeTop&&!f.spellMote&&!f.staticFixture&&f.world.length&&
+   f.world.every(point=>Math.abs(point[2])<1e-7);
+  if(groundFace&&floorDistancePruning.enabled){
+   const underOccupiedPlatform=lowerPlatformFloor&&[...occupiedPlatforms.values()].some(({below,bounds})=>{
+    if(Math.abs(below)>=2e-7)return false;
+    const [left,top,right,bottom]=bounds;
+    return !(f.world.every(p=>p[0]<left)||f.world.every(p=>p[0]>right)||
+     f.world.every(p=>p[1]<top)||f.world.every(p=>p[1]>bottom));
+   });
+   if(underOccupiedPlatform)floorDistancePruning.platformExceptions++;
+   else floorBeyondCurrentSight=outsideFogReach(f,floorDistancePruning);
+   if(floorBeyondCurrentSight&&!keepTravelHistory)return [];
+   if(floorBeyondCurrentSight)floorDistancePruning.historyFaces++;
+  }
   // Never discard doors, openings, elevated terrain or fixtures using
   // the planar distance shortcut; they retain authoritative 3D checks.
   // Raised surfaces (including platforms below five feet) can be visible
   // over a nearby obstruction; never planar-prune them.
   const raisedSurface=f.world.some(v=>fogPrepared.observers.some(o=>Math.abs((v[2]??0)-(o.distance[2]??0))>.15));
-  if(!raisedSurface&&!f.doorFace&&!f.fixtureFace&&!f.preview&&!f.spellMote&&!f.staticFixture&&!f.volumeTop&&!f.pathWall&&!platformSide&&!lowerPlatformFloor&&preFogDistanceReject(f))return [];
+  if(!(groundFace&&floorDistancePruning.enabled)&&!raisedSurface&&!f.doorFace&&!f.fixtureFace&&!f.preview&&!f.spellMote&&!f.staticFixture&&!f.volumeTop&&!f.pathWall&&!platformSide&&!lowerPlatformFloor&&preFogDistanceReject(f))return [];
   // Experimental aggressive culling: reject faces wholly in disconnected
   // authored-wall regions before fog patch generation and ray sampling.
   // Keep cross-boundary faces and dynamic/portal geometry in the 3D renderer.
@@ -8765,7 +8790,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  for(const basePatch of basePatches){
   const refineStart=performance.now();
   const beforeRefine=fogDetail?fogRegionStats.samples+fogRegionStats.cacheHits:0;
-  const patches=f.p?[basePatch]:refinedFogBoundaryPatches(basePatch,fogDetail);
+  const patches=f.p?[basePatch]:floorBeyondCurrentSight?[{...basePatch,visible:false}]:refinedFogBoundaryPatches(basePatch,fogDetail);
   if(fogDetail){
    fogDetail.boundaryRefinementMs+=performance.now()-refineStart;
    fogDetail.refinedPatches+=patches.length;
@@ -8845,6 +8870,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   for(const key of ['patchGenerationMs','boundaryRefinementMs','visibilityMs','travelMemoryMs','memoryMs','projectionMs','otherMs'])fogDetail[key]=roundedMs(fogDetail[key]);
   for(const stats of Object.values(fogDetail.terrainVisibilityByType))stats.ms=roundedMs(stats.ms);
   fogDetail.authoredWallDistancePruning=wallDistancePruning;
+  fogDetail.floorDistancePruning=floorDistancePruning;
   fogDetail.preFogDistancePruning={enabled:distancePruneEnabled,ambientZero:noAmbient,checkedFaces:distanceCheckedFaces,excludedFaces:distanceExcludedFaces,lightExceptions:distanceLightExceptions};
   fogDetail.sampledRegions=fogRegionStats.regions.size;
   fogDetail.sampledPoints=fogRegionStats.samples;
