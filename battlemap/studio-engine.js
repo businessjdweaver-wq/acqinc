@@ -7328,15 +7328,27 @@ function cameraTimingSummary(){
   }];
  }));
 }
+function realMoveSightlineSummary(){
+ const completed=standeeInputSamples.filter(sample=>sample.kind==='live sightline redraw'&&
+  Number.isFinite(sample.confirmToRepaintDrawMs));
+ return {count:completed.length,latest:completed.at(-1)??null,
+  confirmToCompleteMs:cameraTimingPercentiles(completed,'confirmToRepaintDrawMs'),
+  repaintMainThreadMs:cameraTimingPercentiles(completed,'repaintMainThreadMs')};
+}
 function updatePerformanceReadout(){
  const output=el('performanceReadout');
  if(!performanceSamples.length){output.textContent='Move the camera or a standee to collect samples.';return}
  const latest=performanceSamples.at(-1);
  const ordered=performanceSamples.map(sample=>sample.drawMs).sort((a,b)=>a-b);
  const typical=ordered[Math.floor(ordered.length/2)],slow=ordered[Math.ceil(ordered.length*.95)-1];
+ const liveMove=realMoveSightlineSummary().latest;
  output.textContent=[
   latest.view+' · '+latest.role+' '+latest.mode+' · '+ordered.length+' redraws',
   'Draw ms: last '+latest.drawMs+' / median '+typical+' / p95 '+slow,
+  liveMove?'Live move · confirm to complete sightlines '+liveMove.confirmToRepaintDrawMs+
+   ' ms · redraw '+liveMove.repaintMainThreadMs+' ms · first frame opportunity '+(liveMove.confirmToRepaintFrameOpportunityMs??'–')+' ms':'',
+  liveMove?'Live move before redraw · move request '+(liveMove.moveRequestMs??'–')+
+   ' ms · room sync '+(liveMove.roomSyncMs??'–')+' ms · redraw scheduling '+(liveMove.afterSyncToRepaintMs??'–')+' ms':'',
   ...rendererComparisons.flatMap(run=>run.results.map(result=>run.lights+' lights · '+result.renderer+' '+result.gesture+' · p95 '+result.frameP95Ms+' ms/frame · '+result.drawP95Ms+' ms/draw · settle '+(result.settleDrawMs??'–')+' ms')),
   latest.session+' · '+latest.action+' · geometry '+latest.geometryMs+' ms · paint '+latest.paintMs+' ms',
   'Geometry ms: visibility setup '+(latest.visibilitySetupMs??0)+' / ground '+(latest.groundGeometryMs??0)+' / face generation and projection '+(latest.faceGeometryMs??0)+' / culling '+(latest.cullingMs??0)+' / fog '+(latest.fogGeometryMs??0),
@@ -7369,7 +7381,7 @@ el('performanceReset').onclick=()=>{performanceSamples.length=0;rendererComparis
 el('performanceCopy').onclick=async()=>{
  const output=el('performanceStatus');
  try{
-  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,cameraTiming:cameraTimingSummary(),rendererComparisons,sightlineReplay:sightlineReplayReport,standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
+  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,cameraTiming:cameraTimingSummary(),rendererComparisons,sightlineReplay:sightlineReplayReport,liveSightlineMoves:realMoveSightlineSummary(),standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
   output.textContent='Copied';
  }catch{output.textContent='Clipboard unavailable'}
 };
@@ -10277,15 +10289,29 @@ function scheduleConfirmedMovementRepaint(action,scene=currentSceneId,preview=nu
   const repaintStart=sample?performance.now():0;
   if(sample){
    sample.confirmToRepaintStartMs=roundedMs(repaintStart-preview.confirmedAt);
+   if(Number.isFinite(sample.confirmToRoomSyncMs))sample.afterSyncToRepaintMs=roundedMs(sample.confirmToRepaintStartMs-sample.confirmToRoomSyncMs);
    sample.sightWorkerTargetsReady=workerJob?.sightResults.points.size??0;
    sample.completeFogTargetsReady=workerJob?.fogResults?.points.size??0;
    if(workerJob)sample.confirmToSightWorkerStartMs=roundedMs(workerJob.started-preview.confirmedAt);
    sample.sightWorkerState=workerJob?(workerJob.pending?'pending':workerJob.workerMs!=null?'ready':'discarded or failed'):'not queued';
   }
+  const previousSample=sample?performanceSamples.at(-1):null;
   refresh(action);
   if(sample){
-   sample.confirmToRepaintDrawMs=roundedMs(performance.now()-preview.confirmedAt);
-   sample.repaintMainThreadMs=roundedMs(performance.now()-repaintStart);
+   const completed=performance.now();
+   sample.confirmToRepaintDrawMs=roundedMs(completed-preview.confirmedAt);
+   sample.repaintMainThreadMs=roundedMs(completed-repaintStart);
+   const drawSample=performanceSamples.at(-1);
+   if(drawSample&&drawSample!==previousSample&&drawSample.action===action){
+    sample.completedRenderer=drawSample.renderer??'Standard';
+    sample.redrawBreakdown={
+     fogGeometryMs:drawSample.fogGeometryMs,lightingMs:drawSample.lightingMs,
+     wallVisibilityMs:drawSample.fogDetail?.terrainVisibilityByType?.['authored wall']?.ms,
+     boundaryRefinementMs:drawSample.fogDetail?.boundaryRefinementMs,
+     workerFogHits:drawSample.workerCompleteFogHits,terrainUploadMs:drawSample.webGLTerrainUploadMs,
+     groundFacesReused:drawSample.cpuGroundFacesReused,wallFacesReused:drawSample.cpuWallFacesReused
+    };
+   }
    requestAnimationFrame(()=>{
     if(currentSceneId===scene)sample.confirmToRepaintFrameOpportunityMs=roundedMs(performance.now()-preview.confirmedAt);
    });
@@ -10319,8 +10345,13 @@ async function commitCarry(confirmedAt=performance.now()){
     const webgl=studioWebGLEnabled&&!!studioWebGLFrame;
     preview={scene:currentSceneId,token:{...piece,x:ghost.x,y:ghost.y,z:ghost.z},confirmedAt,awaitingFrame:true};
     playerStandeePreview=preview;
-    if(paintPlayerStandees()&&!el('performancePanel').hidden){
-     preview.sample={renderer:webgl?'WebGL trial':'Standard',confirmToPreviewDrawMs:roundedMs(performance.now()-confirmedAt)};
+    const measureMove=!el('performancePanel').hidden;
+    const paintPreview=paintPlayerStandees();
+    if(measureMove){
+     preview.sample={kind:'live sightline redraw',renderer:webgl?'WebGL trial':'Standard',
+      confirmToPreviewDrawMs:paintPreview?roundedMs(performance.now()-confirmedAt):null,
+      startRevision:roomRevision,zoom,angle,tilt,viewport:[W,H],lights:activeLights().length,
+      playerSightlineFog:playerFogEnabled()&&!playerFogOverview()};
      standeeInputSamples.push(preview.sample);
      if(standeeInputSamples.length>100)standeeInputSamples.shift();
     }
@@ -10328,11 +10359,17 @@ async function commitCarry(confirmedAt=performance.now()){
     requestAnimationFrame(()=>{
      preview.awaitingFrame=false;
      if(playerStandeePreview!==preview||currentSceneId!==preview.scene)return;
-     if(preview.sample)preview.sample.confirmToPreviewFrameOpportunityMs=roundedMs(performance.now()-confirmedAt);
+     if(preview.sample&&paintPreview)preview.sample.confirmToPreviewFrameOpportunityMs=roundedMs(performance.now()-confirmedAt);
      const job=queueWorkerSightlines(preview.token,piece,webgl);
      if(webgl)preview.workerJob=job;
     });
+    const requestStart=performance.now();
     await moveRoomStandee(piece,ghost);
+    if(preview.sample){
+     const acceptedAt=performance.now();
+     preview.sample.moveRequestMs=roundedMs(acceptedAt-requestStart);
+     preview.sample.confirmToRequestAcceptedMs=roundedMs(acceptedAt-confirmedAt);
+    }
     if(currentSceneId===preview.scene)pendingStandeeInput={scene:preview.scene,standee:piece.roomId,confirmedAt};
    }
    const serverMs=performance.now()-moveStart;
@@ -10340,6 +10377,13 @@ async function commitCarry(confirmedAt=performance.now()){
    const pollStart=performance.now();
    await pollRoom();
    const pollMs=performance.now()-pollStart;
+   if(preview?.sample){
+    preview.sample.roomSyncMs=roundedMs(pollMs);
+    preview.sample.confirmToRoomSyncMs=roundedMs(performance.now()-confirmedAt);
+    preview.sample.endRevision=roomRevision;
+    const authoritative=tokens.find(token=>token.roomId===piece.roomId);
+    preview.sample.confirmedPositionMatched=!!authoritative&&['x','y','z'].every(axis=>authoritative[axis]===preview.token[axis]);
+   }
    route=null;carry=null;ghost=null;
    // v1.545: prioritize browser input before the confirmed sharp-light repaint.
    // Keep the last verified visibility bitmap; never preview undiscovered terrain.
