@@ -7147,7 +7147,7 @@ el('performanceReset').onclick=()=>{performanceSamples.length=0;rendererComparis
 el('performanceCopy').onclick=async()=>{
  const output=el('performanceStatus');
  try{
-  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,cameraTiming:cameraTimingSummary(),rendererComparisons,standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
+  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,cameraTiming:cameraTimingSummary(),rendererComparisons,standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},webGLCoverageWork:{...studioWebGLCoverageStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
   output.textContent='Copied';
  }catch{output.textContent='Clipboard unavailable'}
 };
