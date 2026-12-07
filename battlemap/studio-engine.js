@@ -7589,7 +7589,6 @@ function previewStudioWebGLPan(frame,view){
  return true;
 }
 function draw(action,reusePan=false){
- cancelPostMoveFogDraw();
  movementPreviewSyncSession();
  const rendererRedraw=action==='WebGL recovery'||action==='WebGL fallback';
  const webglUnavailableReason=studioWebGLUnavailableReason();
@@ -7691,9 +7690,7 @@ function draw(action,reusePan=false){
        validFrame&&frame.coverage&&!withinCoverage;
       studioWebGLBoundedCapture=mapFogEnabled()&&(action?.startsWith?.('Confirmed move')?'post move':recenterPan);
       lightingFrame=timeLighting(startLightingFrame);
-      const staged=action==='Confirmed move · medium'&&roomProfile?.gm===false&&
-       playerFogEnabled()&&!playerFogOverview()&&!carry&&!drag;
-      if(drawBattlefield(false,action,false,false,null,staged)==='fog queued')return;
+      drawBattlefield(false,action,false,false);
      }
      paintedCamera={angle,tilt,topDown,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight,preview:false};
      if(handleLayer)handleLayer.style.visibility=panningHandles?'hidden':'';
@@ -8193,7 +8190,7 @@ function paintRaisedPlatformOutline(face){
  face.projected.forEach(([x,y],index)=>index?ctx.lineTo(x,y):ctx.moveTo(x,y));
  ctx.closePath();ctx.stroke();ctx.restore();
 }
-function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=null,stageFog=false){
+function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=null){
  const {width,height}=canvas.getBoundingClientRect();
  if(!width||!height)return;
  const quality=preferences.graphicsQuality;
@@ -8214,10 +8211,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  const insideOverlap=projection=>overlap&&(overlap.full||projection?.length&&projection.every(([x,y])=>
   x>overlap.left+2&&x<overlap.right-2&&y>overlap.top+2&&y<overlap.bottom-2));
  try{
- if(!stageFog){ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,W,H);ctx.lineWidth=1}
- if(stageFog){
-  stageFog={originalFaces:faces,originalMovement:movementSurfaces,originalCutaway:playerCameraCutaway};
- }
+ ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,W,H);ctx.lineWidth=1;
  faces=[];
  const geometryStart=performanceDraw?performance.now():0;
  const geometryLighting=performanceDraw?.lightingMs??0;
@@ -8604,7 +8598,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   !f.pathWall&&!f.fixtureFace&&!f.doorFace&&!f.preview&&!f.standee&&!f.shadow&&
   f.world.every(v=>Math.abs((v[2]??0)-(f.world[0][2]??0))<.001)&&
   (f.world[0][2]??0)>.05);
- const filterFogFace=f=>{
+ faces=faces.flatMap(f=>{
  if(fogDetail)fogDetail.faces++;
   const preview=gmVisionObserver();
   if(f.standee||f.shadow)return (preview?f.p===preview:ownsRoomStandee(f.p))||standeeVisibleToObserver(f.p,blockers)?[f]:[];
@@ -8714,14 +8708,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   }
   }
   return visible;
- };
- if(stageFog){
-  const input=faces,moveSurfaces=movementSurfaces;
-  faces=stageFog.originalFaces;movementSurfaces=stageFog.originalMovement;playerCameraCutaway=stageFog.originalCutaway;
-  queuePostMoveFogDraw({input,filterFogFace,raisedCapCandidates,moveSurfaces,blockers,showLighting,appearance,action,ratio});
-  return 'fog queued';
- }
- faces=faces.flatMap(filterFogFace);
+ });
  // A visible vertical side establishes that the player knows this raised
  // structure exists. Draw its top perimeter as a line, never its top fill,
  // texture, lighting, occupants, or fog-memory contents.
@@ -9942,125 +9929,6 @@ function runProgressiveLightSlice(){
  }
  scheduleProgressiveLightSlice();
 }
-let postMoveFogDraw=null;
-let postMoveFogProfile=null;
-function cancelPostMoveFogDraw(){
- const job=postMoveFogDraw;
- if(!job)return;
- clearTimeout(job.timer);
- job.mask.remove();
- postMoveFogDraw=null;
- if(job.sample)job.sample.fogQueueCanceled=true;
-}
-function queuePostMoveFogDraw({input,filterFogFace,raisedCapCandidates,moveSurfaces,blockers,showLighting,appearance,action,ratio}){
- const key=studioWebGLKey(),view=studioWebGLView(),renderer=studioWebGL;
- let publishedFrame=studioWebGLFrame,viewportPublished=false;
- const preparedLighting=lightingFrame,preparedFog=fogCache,preparedObservers=fogPreparedObservers;
- const preparedTravel=pendingFogTravel,profile=roomProfile;
- const sample=postMoveFogProfile;
- const mask=document.createElement('div');
- mask.setAttribute('aria-hidden','true');
- mask.style.cssText='position:absolute;inset:0;background:#23272a;pointer-events:none;z-index:20';
- canvas.after(mask);
- // Work on visible faces first. Keep output in its original draw order.
- const viewport=[],margin=[];
- input.forEach((face,index)=>{
-  const projected=face.projected;
-  const visible=projected?.length&&!([0,1].some(axis=>{
-   const limit=axis===0?W:H;
-   return projected.every(point=>point[axis]<0)||projected.every(point=>point[axis]>limit);
-  }));
-  (visible?viewport:margin).push(index);
- });
- const order=viewport.concat(margin),filtered=new Array(input.length);
- const job=postMoveFogDraw={mask,sample,timer:null,index:0,slices:0,maxSliceMs:0,totalMs:0};
- if(sample)sample.fogQueueFaces=input.length;
- const current=()=>{
-  if(!studioWebGLEnabled||renderer!==studioWebGL||studioWebGLFrame!==publishedFrame||
-   studioWebGLUnavailableReason()||profile!==roomProfile||preparedFog!==fogCache||
-   preparedTravel!==pendingFogTravel||drag||carry||moveConfirmPending)return false;
-  const nextKey=studioWebGLKey(),nextView=studioWebGLView();
-  return key.every((value,index)=>Object.is(value,nextKey[index]))&&
-   Object.keys(view).every(part=>view[part]===nextView[part]);
- };
- const publish=(complete)=>{
-  const start=performance.now();
-  try{
-   faces=filtered.flat();
-   const visibleSides=new Set(faces.filter(f=>f.p&&f.z===null&&!f.rememberedFog&&
-    !f.fixtureFace&&!f.doorFace&&!f.preview).map(f=>f.p));
-   for(const cap of raisedCapCandidates)if(visibleSides.has(cap.p))faces.push({...cap,perimeterOnly:true});
-   movementSurfaces=moveSurfaces;
-   studioWebGLBoundedCapture=complete?'post move':'viewport';
-   uploadStudioWebGLFrame(blockers,showLighting,appearance,action);
-   publishedFrame=studioWebGLFrame;
-   drawStudioWebGLFrame(studioWebGLFrame,ratio);
-   paintedCamera={...view,topDown,preview:false};
-   el('visionMarkers').style.visibility='';
-   if(complete){
-    postMoveFogDraw=null;
-    if(pendingFogTravel===preparedTravel)pendingFogTravel=null;
-    if(fogMemoryState?.dirty){saveFogMemory();scheduleFogMemorySync(fogMemoryState)}
-   }
-   if(sample){
-    const now=performance.now();
-    if(complete){
-     sample.fogQueuePresentMs=roundedMs(now-start);
-     sample.confirmToRepaintDrawMs=roundedMs(now-sample.fogQueueConfirmAt);
-    }
-    if(!viewportPublished){
-     sample.fogQueueFirstPresentMs=roundedMs(now-start);
-     sample.confirmToFirstFogFrameMs=roundedMs(now-sample.fogQueueConfirmAt);
-    }
-    if(complete)requestAnimationFrame(()=>{
-     if(profile===roomProfile&&key[0]===currentSceneId)sample.confirmToRepaintFrameOpportunityMs=roundedMs(performance.now()-sample.fogQueueConfirmAt);
-    });
-   }
-   viewportPublished=true;
-  }finally{
-   studioWebGLBoundedCapture=false;
-   mask.remove();
-  }
- };
- const run=()=>{
-  if(postMoveFogDraw!==job)return;
-  if(!current()){
-   cancelPostMoveFogDraw();
-   if(profile===roomProfile&&key[0]===currentSceneId)draw('Fog queue invalidated');
-   return;
-  }
-  if(document.hidden){job.timer=setTimeout(run,100);return}
-  const previousLighting=lightingFrame,previousObservers=fogPreparedObservers,previousAudit=planarVisionAudit;
-  lightingFrame=preparedLighting;fogPreparedObservers=preparedObservers;planarVisionAudit=null;
-  try{
-   const start=performance.now();
-   while(job.index<order.length&&performance.now()-start<5){
-    const index=order[job.index++];
-    filtered[index]=filterFogFace(input[index]);
-   }
-   const elapsed=performance.now()-start;
-   job.slices++;job.totalMs+=elapsed;job.maxSliceMs=Math.max(job.maxSliceMs,elapsed);
-   if(sample){
-    sample.fogQueueSlices=job.slices;
-    sample.fogQueueLongestSliceMs=roundedMs(job.maxSliceMs);
-    sample.fogQueueWorkMs=roundedMs(job.totalMs);
-   }
-   if(job.index===order.length)publish(true);
-   else {
-    if(!viewportPublished&&job.index>=viewport.length)publish(false);
-    job.timer=setTimeout(run,0);
-   }
-  }catch(error){
-   cancelPostMoveFogDraw();
-   console.error('Post-move fog preparation failed:',error);
-   lightingFrame=previousLighting;fogPreparedObservers=previousObservers;planarVisionAudit=previousAudit;
-   draw('Fog queue fallback');
-  }finally{
-   lightingFrame=previousLighting;fogPreparedObservers=previousObservers;planarVisionAudit=previousAudit;
-  }
- };
- job.timer=setTimeout(run,0);
-}
 let confirmedMovementRepaint=null;
 function scheduleConfirmedMovementRepaint(action,scene=currentSceneId,preview=null){
  clearTimeout(confirmedMovementRepaint);
@@ -10086,12 +9954,8 @@ function scheduleConfirmedMovementRepaint(action,scene=currentSceneId,preview=nu
    sample.sightWorkerTargetsReady=workerJob?.sightResults.points.size??0;
    sample.sightWorkerState=workerJob?(workerJob.pending?'pending':workerJob.workerMs!=null?'ready':'discarded or failed'):'not queued';
   }
-  postMoveFogProfile=sample??null;
-  if(sample)sample.fogQueueConfirmAt=preview.confirmedAt;
-  try{refresh(action)}finally{postMoveFogProfile=null}
-  if(sample&&postMoveFogDraw?.sample===sample){
-   sample.repaintMainThreadMs=roundedMs(performance.now()-repaintStart);
-  }else if(sample){
+  refresh(action);
+  if(sample){
    sample.confirmToRepaintDrawMs=roundedMs(performance.now()-preview.confirmedAt);
    sample.repaintMainThreadMs=roundedMs(performance.now()-repaintStart);
    requestAnimationFrame(()=>{

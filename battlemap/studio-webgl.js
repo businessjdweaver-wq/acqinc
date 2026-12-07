@@ -455,7 +455,6 @@ function studioWebGLCoverageContains(coverage,view){
 }
 function studioWebGLCaptureMargin(){
  // A bounded frame should cover at least one bitmap pan before it needs to be recentered.
- if(studioWebGLBoundedCapture==='viewport')return 0;
  return studioWebGLBoundedCapture==='post move'?Math.ceil(Math.min(W,H)*.2):Math.ceil(Math.max(W,H)*.25);
 }
 function studioWebGLView(){
