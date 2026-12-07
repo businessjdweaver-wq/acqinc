@@ -216,3 +216,163 @@ async function runPathWallBenchmark(){
   draw('Test: restore');updatePerformanceReadout();
  }
 }
+
+// Replay the same local moves across builds with the captured camera.
+let sightlineReplayReport=null;
+const sightlineReplayButton=document.createElement('button');
+sightlineReplayButton.type='button';
+sightlineReplayButton.textContent='Replay sightlines';
+const sightlineRouteButton=document.createElement('button');
+sightlineRouteButton.type='button';
+sightlineRouteButton.textContent='Set sightline route';
+pathWallBenchmarkButton.before(sightlineReplayButton,sightlineRouteButton);
+const sightlineReplayRoutes=new Map();
+function sightlineReplayStorageKey(){
+ return 'battlemap.sightlineReplay.v1:'+JSON.stringify([currentSceneId,roomProfile?.name]);
+}
+function savedSightlineReplayRoute(){
+ const key=sightlineReplayStorageKey();
+ if(sightlineReplayRoutes.has(key))return sightlineReplayRoutes.get(key);
+ try{return JSON.parse(localStorage.getItem(key))}catch{return null}
+}
+function captureSightlineReplayRoute(){
+ if(roomProfile?.gm!==false||!currentSceneId||!playerFogEnabled()||playerFogOverview())
+  throw Error('Join a 3D player scene with sightline fog to set a route.');
+ const unavailable=studioWebGLUnavailableReason();
+ if(unavailable)throw Error(unavailable);
+ if(!W||!H||carry||drag||roomMoving||moveConfirmPending)
+  throw Error('Finish movement before setting the sightline route.');
+ const eligible=t=>t?.type==='standee'&&t.roomId&&ownsRoomStandee(t)&&!t.flying&&!t.incognito&&
+  !t.conditions?.includes('dead');
+ const token=eligible(selected)?selected:tokens.find(t=>t.torch&&eligible(t))??tokens.find(eligible);
+ if(!token)throw Error('Select a standee you control.');
+ const from=basePoint(token);
+ const to=[[1,0],[0,1],[-1,0],[0,-1]].map(([dx,dy])=>[from[0]+dx,from[1]+dy,from[2]])
+  .find(next=>next[0]>=token.size/2&&next[1]>=token.size/2&&
+   next[0]<=gridLimit(0)-token.size/2&&next[1]<=gridLimit(1)-token.size/2&&
+   !movementSegment(from,next,token).blocked);
+ if(!to)throw Error('Choose a standee with a clear adjacent square.');
+ const setup={tokenId:token.roomId,size:token.size,from,to,camera:{angle,tilt,zoom,panX,panY},
+  viewport:[W,H],dpr:devicePixelRatio,quality:preferences.graphicsQuality,
+  fogPreference:preferences.fogMemory,lights:activeLights().length};
+ const key=sightlineReplayStorageKey();
+ sightlineReplayRoutes.set(key,setup);
+ try{localStorage.setItem(key,JSON.stringify(setup))}catch{}
+ return setup;
+}
+sightlineRouteButton.onclick=()=>{
+ const status=el('performanceStatus');
+ try{
+  captureSightlineReplayRoute();
+  status.textContent='Sightline route and camera saved. Choose Replay sightlines to measure.';
+ }catch(error){status.textContent=error.message}
+};
+sightlineReplayButton.onclick=()=>void runSightlineReplay();
+async function runSightlineReplay(){
+ const status=el('performanceStatus');
+ if(sightlineReplayButton.disabled||railTravelRunning)return;
+ let setup,token;
+ try{
+  if(roomProfile?.gm!==false||!playerFogEnabled()||playerFogOverview()||studioWebGLUnavailableReason()||
+   document.hidden||carry||drag||roomMoving||moveConfirmPending||cameraDetailTimer!==null||panSettleTimer!==null)
+   throw Error('Use a settled, visible 3D player view with sightline fog.');
+  setup=savedSightlineReplayRoute()??captureSightlineReplayRoute();
+  token=tokens.find(t=>t.roomId===setup.tokenId&&ownsRoomStandee(t));
+  if(!token||token.size!==setup.size||token.flying||token.incognito||token.conditions?.includes('dead'))
+   throw Error('Set a new route for the standee you want to measure.');
+  if(setup.viewport[0]!==W||setup.viewport[1]!==H||setup.dpr!==devicePixelRatio||
+   setup.quality!==preferences.graphicsQuality||setup.fogPreference!==preferences.fogMemory||
+   setup.lights!==activeLights().length)
+   throw Error('Restore the saved viewport, graphics and fog settings, and light count, or set a new route.');
+  if(movementSegment(setup.from,setup.to,token).blocked||movementSegment(setup.to,setup.from,token).blocked)
+   throw Error('The saved route is blocked. Set a new route in this scene.');
+ }catch(error){status.textContent=error.message;return}
+
+ const scene=currentSceneId,revision=roomRevision,profile=roomProfile,renderer=studioWebGLEnabled;
+ const liveTokens=tokens;
+ const observer={...token},testTokens=tokens.map(t=>t===token?observer:t);
+ const controls=[...el('performancePanel').querySelectorAll('button'),el('studioWebGLToggle')];
+ const enabled=controls.filter(button=>!button.disabled);
+ enabled.forEach(button=>button.disabled=true);
+ const interrupt=new AbortController();
+ for(const type of ['pointerdown','keydown','wheel','visibilitychange']){
+  document.addEventListener(type,()=>interrupt.abort(),{capture:true,signal:interrupt.signal});
+ }
+ const validate=()=>{
+  if(interrupt.signal.aborted||document.hidden||scene!==currentSceneId||revision!==roomRevision||
+   profile!==roomProfile||liveTokens!==tokens||drag||carry||roomMoving||moveConfirmPending||
+   W!==setup.viewport[0]||H!==setup.viewport[1]||devicePixelRatio!==setup.dpr||
+   preferences.graphicsQuality!==setup.quality||preferences.fogMemory!==setup.fogPreference||
+   activeLights().length!==setup.lights)
+   throw Error('Replay interrupted because the scene or viewport changed.');
+ };
+ const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+ const samples=[];
+ sightlineReplayReport=null;
+ studioWebGLFrame=null;fogCache=null;fogSectorRayCache=null;lightingCache=null;lastSceneRayIndex=null;
+ let testMemory=fogMemoryState?{...fogMemoryState,seen:new Set(fogMemoryState.seen),shading:new Map(),dirty:false,pending:false}:null;
+ const measure=(position,action,warmDestination=null)=>{
+  const live={tokens,selected,angle,tilt,zoom,panX,panY,C,D,fogMemoryState,pendingFogTravel,studioWebGLEnabled,playerStandeePreview};
+  Object.assign(observer,{x:position[0]-token.size/2,y:position[1]-token.size/2,z:position[2]});
+  tokens=testTokens;selected=observer;
+  ({angle,tilt,zoom,panX,panY}=setup.camera);
+  C=Math.cos(angle);D=Math.sin(angle);
+  fogMemoryState=testMemory;pendingFogTravel=null;
+  studioWebGLEnabled=true;playerStandeePreview=null;
+  pathWallBenchmarkDrawing=true;
+  const fields=['candidateLookupMs','candidateLookups','sightIntersectionMs','sightRays',
+   'lightIntersectionMs','lightRays','illuminationMs','illuminationLookups'];
+  const profile=Object.fromEntries(fields.map(name=>[name,0]));
+  const previous=performanceSamples.at(-1);
+  try{
+   sightlineReplayProfile=profile;
+   const start=performance.now();
+   draw(action);
+   const mainThreadMs=roundedMs(performance.now()-start);
+   sightlineReplayProfile=null;
+   const sample=performanceSamples.at(-1);
+   if(sample===previous||sample?.action!==action||sample.renderer!=='WebGL trial'||!studioWebGLEnabled)
+    throw Error('WebGL did not finish the sightline replay draw.');
+   const next=warmDestination?{...observer,x:warmDestination[0]-token.size/2,
+    y:warmDestination[1]-token.size/2,z:warmDestination[2]}:null;
+   const worker=next?queueWorkerSightlines(next,observer):null;
+   for(const name of fields)if(name.endsWith('Ms'))profile[name]=roundedMs(profile[name]);
+   return {sample:{...sample,position,mainThreadMs,...profile},worker};
+  }finally{
+   sightlineReplayProfile=null;
+   testMemory=fogMemoryState;
+   ({tokens,selected,angle,tilt,zoom,panX,panY,C,D,fogMemoryState,pendingFogTravel,studioWebGLEnabled,playerStandeePreview}=live);
+   pathWallBenchmarkDrawing=false;
+  }
+ };
+ try{
+  await nextFrame();validate();
+  let {worker}=measure(setup.from,'Test: Sightline replay setup',setup.to);
+  for(let i=0;i<6;i++){
+   status.textContent='Measuring sightlines · move '+(i+1)+' of 6…';
+   if(worker)await waitForWebGLFogRays(worker);
+   await nextFrame();validate();
+   const position=i%2?setup.from:setup.to;
+   const destination=i%2?setup.to:setup.from;
+   const prior=worker;
+   const result=measure(position,'Confirmed move · sightline replay',i<5?destination:null);
+   worker=result.worker;
+   samples.push({...result.sample,workerPending:prior?.pending??null,
+    workerReadyPoints:prior?.sightResults.points.size??0});
+  }
+  const keys=['mainThreadMs','candidateLookupMs','sightIntersectionMs','lightIntersectionMs','illuminationMs','fogGeometryMs','lightingMs'];
+  const medianMs=Object.fromEntries(keys.map(key=>[key,pathWallBenchmarkStats(samples,key)]));
+  sightlineReplayReport={sceneId:scene,revision,renderer:'WebGL',setup,medianMs,samples,
+   note:'Local synthetic confirmed redraws. Illumination includes any candidate lookup and light intersections inside it. Timings overlap and exclude network and presentation.'};
+  status.textContent='Sightline replay · '+medianMs.mainThreadMs+' ms median · blocker lookup '+medianMs.candidateLookupMs+
+   ' ms · sight intersections '+medianMs.sightIntersectionMs+' ms · illumination '+medianMs.illuminationMs+' ms · Copy log to share.';
+ }catch(error){status.textContent=error.message}
+ finally{
+  interrupt.abort();
+  studioWebGLEnabled=renderer;
+  studioWebGLFrame=null;fogCache=null;fogSectorRayCache=null;lightingCache=null;
+  enabled.forEach(button=>button.disabled=false);
+  draw('Test: Sightline replay restore');
+  updatePerformanceReadout();
+ }
+}

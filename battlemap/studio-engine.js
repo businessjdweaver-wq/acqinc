@@ -1136,7 +1136,16 @@ function sceneRayBlockerIndex(blockers){
  if(complete)lastSceneRayIndex={scene:currentSceneId,coverage,index};
  return index;
 }
+let sightlineReplayProfile=null;
 function rayBlockerCandidates(blockers,start,end){
+ if(!sightlineReplayProfile)return collectRayBlockerCandidates(blockers,start,end);
+ const startTime=performance.now();
+ const result=collectRayBlockerCandidates(blockers,start,end);
+ sightlineReplayProfile.candidateLookupMs+=performance.now()-startTime;
+ sightlineReplayProfile.candidateLookups++;
+ return result;
+}
+function collectRayBlockerCandidates(blockers,start,end){
  if(blockers.length<24)return blockers;
  let index=rayBlockerIndices.get(blockers);
  if(!index){
@@ -3798,9 +3807,18 @@ function wallPassage(solid){
  return {sight:clear,light:clear?1:0};
 }
 function wallRayTransmission(start,end,blockers){
+ const candidates=rayBlockerCandidates(blockers,start,end);
+ if(!sightlineReplayProfile)return intersectLightRay(start,end,candidates);
+ const started=performance.now();
+ const transmission=intersectLightRay(start,end,candidates);
+ sightlineReplayProfile.lightIntersectionMs+=performance.now()-started;
+ sightlineReplayProfile.lightRays++;
+ return transmission;
+}
+function intersectLightRay(start,end,candidates){
  let transmission=1;
  const traversed=new Map();
- for(const bounds of rayBlockerCandidates(blockers,start,end)){
+ for(const bounds of candidates){
   if(bounds.wallPrism){
    const solid=bounds.wallPrism;
    if(!wallSightInterval(bounds,start,end))continue;
@@ -6188,7 +6206,9 @@ function playerFogEnabled(){
  return roomProfile?.gm===false&&(preferences.fogMemory===0||areas.some(a=>a.shape==='appearance'&&a.appearance?.fogOfWar===true));
 }
 function sightlineClear(eye,target,blockers){
- return !rayBlockerCandidates(blockers,eye,target).some(bounds=>{
+ const candidates=rayBlockerCandidates(blockers,eye,target);
+ const started=sightlineReplayProfile?performance.now():0;
+ const clear=!candidates.some(bounds=>{
   if(bounds.wallPrism){
    const solid=bounds.wallPrism,span=!wallPassage(solid).sight&&wallSightInterval(bounds,eye,target);
    return span&&span[0]<.995;
@@ -6197,6 +6217,11 @@ function sightlineClear(eye,target,blockers){
   const interval=movementInterval(...path,bounds);
   return interval&&interval[0]<.995;
  });
+ if(sightlineReplayProfile){
+  sightlineReplayProfile.sightIntersectionMs+=performance.now()-started;
+  sightlineReplayProfile.sightRays++;
+ }
+ return clear;
 }
 // Exact-ray cache, partitioned into 8-unit target sectors. This is not a
 // sector visibility shortcut: only identical eye/target rays can be reused.
@@ -6691,7 +6716,7 @@ function fogPointVisible(target,respectFogMode=true){
  // Static illumination is reusable as observers travel; changes to terrain
  // or light invalidate its separate signature.
  let illumination;
- const illuminated=()=>{
+ const computeIllumination=()=>{
   if(illumination!==undefined)return illumination;
   const moving=lightingFrame?.lights?.some(light=>light.carried)??activeLights().some(light=>light.carried);
   let cache=fogIlluminationCache?.values;
@@ -6719,6 +6744,14 @@ function fogPointVisible(target,respectFogMode=true){
   illumination=!!(ambientAt(target,getBlockers())||lightAt(target,getBlockers()));
   if(cache&&cache.size<FOG_LIGHT_POINT_LIMIT)cache.set(key,illumination);
   return illumination;
+ };
+ const illuminated=()=>{
+  if(!sightlineReplayProfile)return computeIllumination();
+  const started=performance.now();
+  const result=computeIllumination();
+  sightlineReplayProfile.illuminationMs+=performance.now()-started;
+  sightlineReplayProfile.illuminationLookups++;
+  return result;
  };
  // Preserve Arcane Eye semantics, including its independent sight origin.
  const visible=(!prepared.preview&&eyeSees(target,getBlockers()))||prepared.observers.some(observer=>{
@@ -7209,11 +7242,11 @@ el('performanceToggle').onclick=()=>{
   updatePerformanceReadout();performanceTimer=setInterval(updatePerformanceReadout,400);
  }
 };
-el('performanceReset').onclick=()=>{performanceSamples.length=0;rendererComparisons=[];standeeInputSamples.length=0;pendingStandeeInput=null;renderingReport=textureTestReport=pathWallBenchmarkReport=null;lastCameraDraw=cameraReleasedAt=null;el('performanceStatus').textContent='';updatePerformanceReadout()};
+el('performanceReset').onclick=()=>{performanceSamples.length=0;rendererComparisons=[];sightlineReplayReport=null;standeeInputSamples.length=0;pendingStandeeInput=null;renderingReport=textureTestReport=pathWallBenchmarkReport=null;lastCameraDraw=cameraReleasedAt=null;el('performanceStatus').textContent='';updatePerformanceReadout()};
 el('performanceCopy').onclick=async()=>{
  const output=el('performanceStatus');
  try{
-  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,cameraTiming:cameraTimingSummary(),rendererComparisons,standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
+  await navigator.clipboard.writeText(JSON.stringify({build:el('battlemapBuild').textContent.slice(1),samples:performanceSamples,cameraTiming:cameraTimingSummary(),rendererComparisons,sightlineReplay:sightlineReplayReport,standeeInput:standeeInputSamples,fogWorker:{enabled:useFogRayWorker(),...fogWorkerStats},benchmark:renderingReport,pathWallBenchmark:pathWallBenchmarkReport,railTravel:railTravelReport,wallBlockerComparison,textureTest:textureTestReport},null,2));
   output.textContent='Copied';
  }catch{output.textContent='Clipboard unavailable'}
 };
