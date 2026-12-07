@@ -117,14 +117,21 @@ function wallRayTransmission(start,end,blockers){
 }
 
 self.onmessage=({data})=>{
- const {id,eye,points=[],lightStart,lightPoints=[],repaintRays}=data;
+ const {id,eye,points=[],lightStart,lightPoints=[],repaintRays,streamSight}=data;
  try{
   if(data.blockers){
    blockers=data.blockers.map(record=>Object.assign(record.bounds,{wallPrism:record.prism,terrain:record.terrain}));
    completeSceneRayBlockers=blockers;
   }
   const started=performance.now(),visible=new Uint8Array(points.length);
-  for(let i=0;i<points.length;i++)visible[i]=sightlineClear(eye,points[i],blockers);
+  for(let offset=0;offset<points.length;offset+=512){
+   const end=Math.min(offset+512,points.length);
+   for(let i=offset;i<end;i++)visible[i]=sightlineClear(eye,points[i],blockers);
+   if(streamSight){
+    const sight=visible.slice(offset,end);
+    self.postMessage({id,sight,offset},[sight.buffer]);
+   }
+  }
   const transmission=new Float64Array(repaintRays?.length??lightPoints.length);
   if(repaintRays){
    for(let i=0;i<repaintRays.length;i++){

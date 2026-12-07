@@ -6191,7 +6191,8 @@ function finishFogWorkerJob(job,success){
  job.pending=false;
  job.complete(success);
 }
-const fogWorkerStats={queued:0,completed:0,reused:0,failed:0,lastRayCount:0,lastWorkerMs:0,
+const fogWorkerStats={queued:0,completed:0,reused:0,failed:0,lastRayCount:0,lastWorkerMs:0,discarded:0,
+ sightLookups:0,sightMissNotReady:0,sightMissBlockers:0,sightMissEye:0,sightMissTarget:0,
  lightRaysQueued:0,lightRaysCompleted:0,lightRaysReused:0,lastLightBatch:null,
  repaintRayMisses:0,repaintRaysQueued:0,repaintRaysCompleted:0,repaintRaysReused:0,repaintFailed:0};
 const recentSharpLightTargets=new Map();
@@ -6275,11 +6276,11 @@ function sendRepaintRays(){
 function queueWorkerSightlines(destination,standee){
  if(playerFogOverview())return null;
  const cache=fogSectorRayCache;
- if(!useFogRayWorker()||!cache?.blockers||!playerFogEnabled()||!fogRecentSamplePoints.size)return null;
+ if(!useFogRayWorker()||!cache?.blockers||!playerFogEnabled()||!cache.recentSightTargets?.size)return null;
  let job;
  try{
   if(!fogRayWorker){
-   fogRayWorker=new Worker('./studio-fog-worker.js');
+   fogRayWorker=new Worker('./studio-fog-worker.js?v=1803');
    fogRayWorker.onerror=()=>{
     fogWorkerStats.failed++;
     fogRayWorker.terminate();
@@ -6289,12 +6290,24 @@ function queueWorkerSightlines(destination,standee){
    fogRayWorker.onmessage=({data})=>{
     const job=fogWorkerJob;
     if(data.id!==job?.id)return;
+    if(data.sight){
+     if(job.cache!==fogSectorRayCache)return;
+     const {offset,sight}=data;
+     if(!Number.isInteger(offset)||offset<0||offset+sight.length>job.points.length)return;
+     job.cache.workerRays=job.sightResults;
+     for(let i=0;i<sight.length;i++)job.sightResults.points.set(job.points[offset+i].join(','),!!sight[i]);
+     return;
+    }
     fogWorkerJob=null;
-    if(job.cache!==fogSectorRayCache){finishFogWorkerJob(job,false);return}
+    if(job.cache!==fogSectorRayCache){fogWorkerStats.discarded++;finishFogWorkerJob(job,false);return}
     if(data.error||data.visible?.length!==job.points.length){
      fogWorkerStats.failed++;finishFogWorkerJob(job,false);return;
     }
-    job.cache.workerRays={eye:job.eye.join(','),points:new Map(job.points.map((point,i)=>[point.join(','),!!data.visible[i]]))};
+    const {points}=job.sightResults;
+    if(points.size!==job.points.length){
+     for(let i=0;i<job.points.length;i++)points.set(job.points[i].join(','),!!data.visible[i]);
+    }
+    job.cache.workerRays=job.sightResults;
     if(job.lightStart&&data.transmission?.length===job.lightPoints.length){
      job.cache.workerLight=new Map([[job.lightStart.join(','),new Map(job.lightPoints.map((point,i)=>
       [point.join(','),data.transmission[i]]))]]);
@@ -6307,11 +6320,21 @@ function queueWorkerSightlines(destination,standee){
     finishFogWorkerJob(job,true);
    };
   }
-  const eye=standeeVisionBase({...standee,...destination});eye[2]+=.65;
-  const points=[...fogRecentSamplePoints.values()].slice(-4096);
+  const proposed={...standee,...destination};
+  const eye=standeeEyePoint(proposed);
+  const base=standeeVisionBase(proposed);
+  // Warm real sightline targets first, favoring the current viewport near the destination.
+  const buckets=[[],[],[]];
+  for(const target of cache.recentSightTargets.values()){
+   const [x,y]=point(...target);
+   const onScreen=x>=0&&x<=W&&y>=0&&y<=H;
+   const near=(target[0]-base[0])**2+(target[1]-base[1])**2<=36;
+   buckets[onScreen&&near?0:onScreen?1:2].push(target);
+  }
+  const points=buckets.flatMap(bucket=>bucket.reverse()).slice(0,4096);
   const lightStart=standee.torch&&!standee.incognito&&sceneWallPaths().length
    ?lightRayStart({origin:[destination.x+(standee.size-1)/2,
-     destination.y+(standee.size-1)/2,eye[2]-.65],lightElevation:.65}):null;
+     destination.y+(standee.size-1)/2,base[2]],lightElevation:.65}):null;
   const lightPoints=lightStart&&sharpLightTargetScene===currentSceneId?[...recentSharpLightTargets.values()]:[];
   fogWorkerStats.lastLightBatch={carryingTorch:!!standee.torch,incognito:!!standee.incognito,
    pathWalls:sceneWallPaths().length,targets:lightPoints.length};
@@ -6321,9 +6344,10 @@ function queueWorkerSightlines(destination,standee){
   finishFogWorkerJob(fogWorkerJob,false);
   let complete;
   const done=new Promise(resolve=>{complete=resolve});
-  job={id,cache,eye,points,lightStart,lightPoints,done,complete,pending:true,started:performance.now()};
+  job={id,cache,points,lightStart,lightPoints,done,complete,pending:true,started:performance.now(),
+   sightResults:{eye:eye.join(','),points:new Map()}};
   fogWorkerJob=job;
-  fogRayWorker.postMessage({id,blockers,eye,points,lightStart,lightPoints});
+  fogRayWorker.postMessage({id,blockers,eye,points,lightStart,lightPoints,streamSight:true});
   fogWorkerCache=cache;
   fogWorkerStats.queued++;
   return job;
@@ -6344,15 +6368,31 @@ async function waitForWebGLFogRays(job){
 function cachedFogSightline(eye,target,blockers){
  const cache=fogSectorRayCache;
  if(!cache)return sightlineClear(eye,target,blockers);
- const warmed=blockers===cache.blockers&&cache.workerRays;
- if(warmed?.eye===eye.join(',')){
-  const visible=warmed.points.get(target.join(','));
-  if(visible!==undefined){fogWorkerStats.reused++;return visible}
+ const targetKey=target.join(',');
+ const eyeKey=eye.join(',');
+ if(useFogRayWorker()&&roomProfile?.gm===false){
+  fogWorkerStats.sightLookups++;
+  if(blockers!==cache.blockers)fogWorkerStats.sightMissBlockers++;
+  else {
+   const targets=cache.recentSightTargets??=new Map();
+   if(!targets.has(targetKey)){
+    targets.set(targetKey,target);
+    if(targets.size>10000)targets.delete(targets.keys().next().value);
+   }
+   const warmed=cache.workerRays;
+   if(!warmed)fogWorkerStats.sightMissNotReady++;
+   else if(warmed.eye!==eyeKey)fogWorkerStats.sightMissEye++;
+   else {
+    const visible=warmed.points.get(targetKey);
+    if(visible!==undefined){fogWorkerStats.reused++;return visible}
+    fogWorkerStats.sightMissTarget++;
+   }
+  }
  }
  const sector=fogRegionKey(target);
  let bucket=cache.sectors.get(sector);
  if(!bucket){bucket=new Map();cache.sectors.set(sector,bucket)}
- const key=eye.join(',')+'>'+target.join(',');
+ const key=eyeKey+'>'+targetKey;
  if(bucket.has(key)){cache.hits++;return bucket.get(key)}
  cache.misses++;
  const result=sightlineClear(eye,target,blockers);
@@ -7599,7 +7639,8 @@ function draw(action,reusePan=false){
  const fixedStandeeMove=movementPreview&&!cameraPreview&&carry.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye;
  const simplified=movementPreview&&!fixedStandeeMove||!topDown&&(cameraPreview||action==='Test: Orbit'||action==='Test: Zoom');
  const start=el('performancePanel').hidden&&!action?.startsWith?.('Test: ')?null:performance.now();
- const workerCounts=start!==null?[fogWorkerStats.reused,fogWorkerStats.lightRaysReused]:null;
+ const workerKeys=['reused','lightRaysReused','sightLookups','sightMissNotReady','sightMissBlockers','sightMissEye','sightMissTarget'];
+ const workerCounts=start!==null?workerKeys.map(key=>fogWorkerStats[key]):null;
  const dragFrame=cameraMoving&&(drag?.orbit||drag?.pan)&&start!==null;
  if(start!==null)performanceDraw={rays:0,lightCandidates:0,orderMs:0,lightingMs:0,geometryMs:0,paintMs:0,groundMs:0,facePaintMs:0,overlayMs:0,action:typeof action==='string'?action:carry?'Standee preview':drag?.orbit?'Camera rotation':drag?.pan?'Camera pan':drag?.piece||drag?.members?'Build movement':'Other redraw'};
  try{
@@ -7645,7 +7686,7 @@ function draw(action,reusePan=false){
       studioWebGLCapture=true;
       const recenterPan=(action==='Camera pan'||action==='Camera settled'&&reusePan)&&
        validFrame&&frame.coverage&&!withinCoverage;
-      studioWebGLBoundedCapture=mapFogEnabled()&&(action?.startsWith?.('Confirmed move')||recenterPan);
+      studioWebGLBoundedCapture=mapFogEnabled()&&(action?.startsWith?.('Confirmed move')?'post move':recenterPan);
       lightingFrame=timeLighting(startLightingFrame);
       drawBattlefield(false,action,false,false);
      }
@@ -7756,6 +7797,7 @@ function draw(action,reusePan=false){
    }
    performanceDraw.fogWorkerSightHits=fogWorkerStats.reused-workerCounts[0];
    performanceDraw.fogWorkerLightHits=fogWorkerStats.lightRaysReused-workerCounts[1];
+   if(workerCounts)performanceDraw.fogWorkerSightLookup=Object.fromEntries(workerKeys.filter(key=>key.startsWith('sight')).map(key=>[key,fogWorkerStats[key]-workerCounts[workerKeys.indexOf(key)]]));
    performanceSamples.push({...performanceDraw,lightingMs:Number(performanceDraw.lightingMs.toFixed(2)),at:Date.now(),drawMs:Number((performance.now()-start).toFixed(2)),
     detail:webgl?'WebGL trial':lightOrbit?'Light orbit preview':cameraPreview?'Camera preview':simplified?'Reduced':'Full',renderScale:battlefieldPixelRatio(preferences.graphicsQuality,!webgl&&cameraPreview),zoom,view:topDown?'Top down':'3D',role:roomProfile?.gm===false?'Player':roomProfile?.gm?'GM':'Local',
     mode:playing?'Play':'Build',session:roomState.active?(roomState.paused?'Paused session':'Live session'):'No active session',
@@ -9905,9 +9947,20 @@ function scheduleConfirmedMovementRepaint(action,scene=currentSceneId,preview=nu
   }
   playerStandeePreview=null;
   const sample=preview?.sample;
-  if(sample)sample.confirmToRepaintStartMs=roundedMs(performance.now()-preview.confirmedAt);
+  const repaintStart=sample?performance.now():0;
+  if(sample){
+   sample.confirmToRepaintStartMs=roundedMs(repaintStart-preview.confirmedAt);
+   sample.sightWorkerTargetsReady=workerJob?.sightResults.points.size??0;
+   sample.sightWorkerState=workerJob?(workerJob.pending?'pending':workerJob.workerMs!=null?'ready':'discarded or failed'):'not queued';
+  }
   refresh(action);
-  if(sample)sample.confirmToRepaintDrawMs=roundedMs(performance.now()-preview.confirmedAt);
+  if(sample){
+   sample.confirmToRepaintDrawMs=roundedMs(performance.now()-preview.confirmedAt);
+   sample.repaintMainThreadMs=roundedMs(performance.now()-repaintStart);
+   requestAnimationFrame(()=>{
+    if(currentSceneId===scene)sample.confirmToRepaintFrameOpportunityMs=roundedMs(performance.now()-preview.confirmedAt);
+   });
+  }
  },40);
 }
 async function commitCarry(confirmedAt=performance.now()){
