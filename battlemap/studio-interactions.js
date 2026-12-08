@@ -2820,7 +2820,7 @@ el('journalCancel').onclick=()=>journalDialog.close();
 journalDialog.onclose=()=>{journalDraft=null};
 const detachedPanels=new Map();
 const panelKeys=['rolls','initiative','resources'];
-const panelPlacement={rolls:{},initiative:{},resources:{}};
+const panelPlacement={rolls:{detached:false},initiative:{detached:false},resources:{detached:false}};
 function windowBounds(win){
  return {left:win.screenX,top:win.screenY,width:win.outerWidth,height:win.outerHeight};
 }
@@ -5770,3 +5770,7 @@ el('naturalTerrainForm').onsubmit=event=>{
  refresh();
  message('Natural raised terrain updated.');
 };
+
+// Start with the workspace visible and docked. Scene-saved panel views are
+// restored when that scene opens and take precedence over this first-run default.
+showRolls(true);

@@ -14745,6 +14745,14 @@ el('dmLaptopPlay').onchange=e=>{
  try{localStorage.setItem(dmLaptopKey,String(dmLaptopPlay))}catch{}
  queueWorkspacePreferences();
  if(!dmLaptopPlay)closeLaptopPanels();
+ else if(roomProfile?.gm!==false){
+  for(const [key,title,show] of [['initiative','Initiative',showInitiative],['rolls','Chat',showRolls]]){
+   if(panelIsDetached(key))continue;
+   show(true);
+   const win=detachPanel(key,title,true);
+   if(win)laptopPanels.set(key,win);
+  }
+ }
  refresh();
 };
 const laptopPanels=new Map();
@@ -14755,14 +14763,6 @@ function closeLaptopPanels(){
 el('mode').onchange=()=>{
  playing=el('mode').checked;gmVisionArmed=false;gmVisionStandee=null;selected=null;group.clear();exitTool();
  message(playing?'Drag a standee to move it, or choose Measure.':'Build terrain or choose Measure.');
- if(!playing){closeLaptopPanels();return}
- if(!roomProfile?.gm||!dmLaptopPlay)return;
- for(const [key,title,show] of [['initiative','Initiative',showInitiative],['rolls','Chat',showRolls]]){
-  if(panelIsDetached(key))continue;
-  show(true);
-  const win=detachPanel(key,title,true);
-  if(win)laptopPanels.set(key,win);
- }
 };
 el('ruler').onclick=()=>{
  const next=!measuring;exitTool();measuring=next;
