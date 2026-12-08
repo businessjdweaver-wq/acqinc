@@ -433,7 +433,7 @@ function studioWebGLTriangles(points){
  return result;
 }
 
-let studioWebGLEnabled=true,studioWebGL=null,studioWebGLFrame=null,studioWebGLCapture=false;
+let studioWebGLEnabled=true,studioWebGLBuildOptIn=false,studioWebGLBuildPreviousEnabled=true,studioWebGL=null,studioWebGLFrame=null,studioWebGLCapture=false;
 let studioWebGLOverlayTokens=null;
 const studioGraphicsMaxAttempts=3;
 let studioGraphicsLastFailure=null,studioGraphicsFailures=0;
@@ -524,6 +524,7 @@ function studioWebGLView(){
  return {angle,tilt,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight};
 }
 const studioWebGLCameraAction=/^(Camera (pan|rotation|zoom|settled|focus|elevation focus)|Compass rotation|Test: (Orbit|Pan|Zoom)( .*)?)$/;
+function studioWebGLDrawEnabled(){return studioWebGLEnabled&&(playing||studioWebGLBuildOptIn)}
 const studioWebGLColors=new Map();
 let studioWebGLColorContext;
 function prepareStudioWebGL(layer){
@@ -608,7 +609,24 @@ function toggleStudioWebGL(){
  if(studioGraphicsRecovery.state==='waiting'){
   studioGraphicsStopTimer();
   discardStudioWebGL();
+  studioWebGLBuildOptIn=false;
+  studioWebGLEnabled=studioWebGLBuildPreviousEnabled;
   studioGraphicsRecoveryEvent('cancelled',{outcome:'standard-selected',message:'Standard renderer selected.'});
+  draw('WebGL toggle');
+  return;
+ }
+ if(!playing){
+  const reason=studioWebGLUnavailableReason();
+  if(reason){message(reason);return}
+  if(studioWebGLBuildOptIn){
+   studioWebGLBuildOptIn=false;
+   studioWebGLEnabled=studioWebGLBuildPreviousEnabled;
+  }else{
+   studioWebGLBuildPreviousEnabled=studioWebGLEnabled;
+   studioWebGLBuildOptIn=true;
+   studioWebGLEnabled=true;
+  }
+  studioWebGLFrame=null;
   draw('WebGL toggle');
   return;
  }
@@ -631,7 +649,7 @@ function disableStudioWebGL(text){
  studioGraphicsRecoveryEvent('failed',{message:String(text),outcome:'render-failure'});
 }
 function studioWebGLUnavailableReason(){
- if(!playing||topDown)return 'WebGL is available in 3D Play.';
+ if(topDown)return 'WebGL is available in the 3D view.';
  if(floorEdit||floorSceneEditing||windowPreview)return 'Finish the current edit to switch renderers.';
  const appearance=areas.find(area=>area.shape==='appearance')?.appearance;
  if(appearance?.mapComposerPieces?.length)
