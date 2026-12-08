@@ -4820,7 +4820,7 @@ async function togglePlayerPathDoor(wall,opening){
  await requestPlayerDoor('path-wall:'+openingIndex+':'+wall.id,!opening.open);
 }
 function togglePathOpening(wall,opening,key){
- if(!playing||!roomProfile?.gm||!sceneWallPaths().includes(wall))return;
+ if(roomProfile?.gm===false||!sceneWallPaths().includes(wall)||opening.locked&&key==='open')return;
  const next={...wall,openings:wall.openings.map(o=>o===opening?{...o,[key]:!o[key]}:o)};
  remember();areas.find(a=>a.shape==='appearance').wallPaths=sceneWallPaths().map(w=>w===wall?next:w);
  movementRenderCache=null;refresh('Wall opening toggled');
@@ -11372,8 +11372,7 @@ canvas.onpointerdown=e=>{
   message('Press '+pathLabel()+' to continue, or use × or ✓ below the standee.');
   return;
  }
- if(!roomProfile?.gm&&roomProfile&&e.shiftKey)return;
- if(playing&&e.shiftKey&&f?.p?.type==='standee'&&!areaMode&&!measuring&&linkingInitiative===null){
+ if(roomProfile?.gm!==false&&e.shiftKey&&f?.p?.type==='standee'&&!areaMode&&!measuring&&linkingInitiative===null){
   if(carry){
    for(const member of carriedMembers())playStandeeGroup.add(member);route=carry.previousRoute;
    carry=null;ghost=null;
@@ -11383,7 +11382,7 @@ canvas.onpointerdown=e=>{
   message(playStandeeGroup.size?playStandeeGroup.size+' standee(s) selected. Click a selected standee to move the group, or right-click to edit markers.':'Standee selection cleared.');
   refresh();return;
  }
- if(playing&&!e.shiftKey&&!playStandeeGroup.has(f?.p)&&!carry)playStandeeGroup.clear();
+ if(!e.shiftKey&&!playStandeeGroup.has(f?.p)&&!carry)playStandeeGroup.clear();
  if(carry){drag={drop:true};updateCarry(x,y,e.altKey);draw();return}
  if(!journalPlacing&&canEditDifficultTerrain()&&!brush&&!measuring&&!tool&&!tokenTool&&!carry&&linkingInitiative===null){
   const edge=difficultEdge(x,y);
@@ -11411,15 +11410,15 @@ canvas.onpointerdown=e=>{
   }else el('initiativeHint').textContent='Click a standee on the map to link it.';
   return;
  }
- if(playing){
-  if(f?.p?.type==='standee'){
+ if(f?.p?.type==='standee'&&roomProfile?.gm!==false){
    selected=f.p;window.updateCharacterResourceBar?.();
-   recordStandeeInput(e,selected);
+   if(playing)recordStandeeInput(e,selected);
    closeStandeeHud();
    drag={standee:selected,grabPlane:f.shadow?f.shadowLevel:selected.z,x,y,previewVision:gmVisionArmed};
    gmVisionArmed=false;
    drawStandeeNames();return;
-  }
+ }
+ if(playing){
   gmVisionStandee=null;
   if(phoneLayout.matches||e.pointerType==='touch'){selected=f?.p??null;closeStandeeHud();refresh();return}
   if(selected?.type!=='standee')selected=null;closeStandeeHud();cameraViewportPivot=null;drag={x,y,angle,tilt,pivot:cameraOrbitPoint(x,y)};
@@ -12638,6 +12637,35 @@ function copyTerrain(cut=false){
  if(cut){remember();pieces=remaining;group.clear();selected=null;refresh()}
  message(selection.length+' terrain piece(s) '+(cut?'cut':'copied')+'. Point at the map and paste.');
 }
+let standeePositionClipboard=null;
+function copyStandeePositions(cut=false){
+ const selection=selectedStandees();
+ if(selected?.type==='standee'&&tokens.includes(selected)&&!selection.includes(selected))selection.push(selected);
+ if(!selection.length)return false;
+ const min=key=>Math.min(...selection.map(token=>token[key]));
+ const [x,y,z]=['x','y','z'].map(min);
+ standeePositionClipboard={cut,items:selection.map(token=>({token:structuredClone(token),offset:[token.x-x,token.y-y,token.z-z]}))};
+ if(cut){remember();tokens=tokens.filter(token=>!selection.includes(token));selected=null;playStandeeGroup.clear();refresh()}
+ message(selection.length+' standee position(s) '+(cut?'cut':'copied')+'. Point at the map and paste.');
+ return true;
+}
+function pasteStandeePositions(){
+ if(!standeePositionClipboard?.items.length||!pointer){message('Point at the map to paste the standee positions.');return false}
+ const [x,y,z]=measurePoint(...pointer),origin=[Math.floor(x+1e-8),Math.floor(y+1e-8),Math.round(z)];
+ const pending=standeePositionClipboard.items.map(({token,offset})=>{
+  const pasted={...structuredClone(token),x:origin[0]+offset[0],y:origin[1]+offset[1],z:origin[2]+offset[2]};
+  if(!standeePositionClipboard.cut){pasted.trackingId=crypto.randomUUID();pasted.roomId=pasted.trackingId;delete pasted.characterRoomId;delete pasted.controllerNames;delete pasted.targetId;delete pasted.initiativeKey;delete pasted.hpPoolId;}
+  return pasted;
+ });
+ const occupied=[...pieces,...tokens];
+ for(const token of pending){
+  if(!valid(token,occupied,null,areas)){message('The standee group does not fit at that position.');return false}
+  occupied.push(token);
+ }
+ remember();tokens.push(...pending);playStandeeGroup.clear();for(const token of pending)playStandeeGroup.add(token);selected=null;
+ if(standeePositionClipboard.cut)standeePositionClipboard=null;
+ message(pending.length+' standee position(s) pasted.');refresh();return true;
+}
 function pasteTerrain(){
  if(terrainLocked){message('Unlock terrain before pasting.');return}
  if(!copiedTerrain.length)return;
@@ -12657,7 +12685,15 @@ function pasteTerrain(){
 }
 el('up').onclick=()=>{if(selected)change({z:selected.z+1})};
 el('down').onclick=()=>{if(selected)change({z:selected.z-1})};
-el('remove').onclick=()=>{if(playing||terrainLocked&&selected?.type!=='standee')return;if(selected&&!preservesSupport(null)){message('Move the standees off this piece before deleting it.');return}if(selected){remember();pieces=pieces.filter(p=>p!==selected);tokens=tokens.filter(p=>p!==selected);selected=null;group.clear();refresh()}};
+el('remove').onclick=()=>{
+ if(roomProfile?.gm===false)return;
+ const selectedTokens=selectedStandees();
+ if(selected?.type==='standee'&&tokens.includes(selected)&&!selectedTokens.includes(selected))selectedTokens.push(selected);
+ if(selectedTokens.length){remember();tokens=tokens.filter(token=>!selectedTokens.includes(token));playStandeeGroup.clear();selected=null;refresh();message(selectedTokens.length+' standee(s) deleted.');return}
+ if(playing||terrainLocked)return;
+ if(selected&&!preservesSupport(null)){message('Move the standees off this piece before deleting it.');return}
+ if(selected){remember();pieces=pieces.filter(p=>p!==selected);tokens=tokens.filter(p=>p!==selected);selected=null;group.clear();refresh()}
+};
 let tallyStandee=null,tallySignature='';
 function updateStandeeTally(){
  const panel=el('standeeTally'),token=tallyStandee;
@@ -14354,7 +14390,13 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
   if(button.title!==label)button.title=label;
   const activate=()=>{if(!opening||!objectHandlesBlocked())action()};
   button.onclick=activate;
-  button.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();activate()};
+  button.oncontextmenu=event=>{
+   event.preventDefault();event.stopPropagation();
+   if(opening?.kind==='Door'&&roomProfile?.gm!==false){
+    const wall=sceneWallPaths().find(item=>item.id===id.slice(0,id.lastIndexOf(':opening:')));
+    if(wall)togglePathOpening(wall,opening,'locked');
+   }else activate();
+  };
   button.onkeydown=event=>{if(event.shiftKey&&event.key==='F10'){event.preventDefault();activate()}};
  };
  if((playing?true:!carry&&!drag&&wallCanEdit())&&(!wallTool||['edit','view','inspect'].includes(wallTool.mode))){
@@ -14366,7 +14408,8 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
    for(const [index,{opening,start,end}] of path.openings.entries()){
     const anchor=sampleWall(path,(start+end)/2),door=opening.kind==='Door';
     const z=topDown?wall.z:wall.z+opening.sill+opening.height*.55;
-    const label=playing?(door?(opening.open?'Close door':'Open door'):(opening.shaded?'Open window cover':'Close window cover')):'Edit '+opening.kind.toLowerCase();
+    const label=door?(opening.locked?'Locked door · right-click to unlock':opening.open?'Close door':'Open door'):
+     playing?(opening.shaded?'Open window cover':'Close window cover'):'Edit '+opening.kind.toLowerCase();
     // Only expose path-wall door controls to a player when the door borders
     // their occupied topology region and is visible to their camera.
     const nearby=false;
@@ -14401,10 +14444,13 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
      if(!currentOpening)return;
      if(playing&&roomProfile&&!roomProfile.gm){
       void togglePlayerPathDoor(current,currentOpening);
-     }else if(playing)togglePathOpening(current,currentOpening,door?'open':'shaded');
+     }else if(door)togglePathOpening(current,currentOpening,'open');
+     else if(playing)togglePathOpening(current,currentOpening,'shaded');
      else editPathOpening(current,currentOpening);
     },opening,nearby);
-    const handle=[...visionMarkers.children].find(node=>node.dataset.pathHandle===wall.id+':opening:'+index);
+    const pathHandle=[...visionMarkers.children].find(node=>node.dataset.pathHandle===wall.id+':opening:'+index);
+    if(pathHandle)pathHandle.hidden=roomProfile?.gm!==false&&!gmHandlesEnabled;
+    const handle=pathHandle;
     if(handle&&door&&playing&&!roomProfile?.gm){handle.doorRequestId='path-wall:'+wall.openings.indexOf(opening)+':'+wall.id;paintDoorRequest(handle,handle.doorRequestId)}
    }
   }
@@ -14438,6 +14484,7 @@ function updateMapHandleLayer(blockers,standeeReadouts){
  lastMapHandleLayout=key;
 }
 let cameraHandleVisibility=null;
+let gmHandlesEnabled=true;
 function cameraHandleTest(blockers){
  blockers=blockers.filter(bounds=>!bounds.piece||!(
   playerCameraCutaway?.terrain.has(bounds.piece)||!topDown&&focusCutaway?.terrain.has(bounds.piece)));
@@ -14557,6 +14604,8 @@ function drawVisionObjects(blockers,standeeReadouts){
    hidden=standeeReadouts.some(([left,top,right,bottom])=>
     sx+width/2>left&&sx-width/2<right&&sy+height/2>top&&sy-height/2<bottom);
   }
+  hidden ||=roomProfile?.gm!==false&&!gmHandlesEnabled&&
+   (object.shape==='light'||object.shape==='opening'&&['Door','Window'].includes(object.kind));
   if(button.hidden!==hidden)button.hidden=hidden;
  }
  for(const node of visionMarkers.children)if(node.visionObject&&!active.has(node))node.remove();
@@ -14587,6 +14636,7 @@ function editRoomFinish(room){
  dialog.onclose=()=>dialog.remove();dialog.append(form);document.body.append(dialog);dialog.showModal();
 }
 function openVisionActions(object,button,admin){
+ admin=admin||roomProfile?.gm===true||!roomProfile;
  if(object.shape!=='room'&&objectHandlesBlocked())return;
  visionMarkers.querySelector('[data-vision-actions]')?.remove();
  const strip=document.createElement('div');strip.dataset.visionActions='';
@@ -14824,8 +14874,13 @@ function stepStandeeWithArrow(key){
 window.addEventListener('keyup',e=>{if(e.key.toLowerCase()==='e'&&elevationKeyHeld){elevationKeyHeld=false;draw('Elevation labels hidden')}});
 window.addEventListener('blur',()=>{if(elevationKeyHeld){elevationKeyHeld=false;draw('Elevation labels hidden')}});
 window.addEventListener('keydown',e=>{
- if(el('sceneDialog').open||el('standeeLibraryDialog').open||el('formationDialog').open||el('assetCatalogDialog').open||appearancePanel.contains(e.target)||el('importStandeeDialog').open||el('userAccountsDialog').open||el('standeePasteDialog').open||e.target?.matches?.('textarea,input,select')||el('foldedDialog').open||el('standeeCropDialog').open||el('preferencesDialog').open||el('standeeArtDialog').open||el('sceneDialog').open||el('areaEditDialog').open)return;
+ if(el('sceneDialog').open||el('standeeLibraryDialog').open||el('formationDialog').open||el('assetCatalogDialog').open||el('journalDialog').open||appearancePanel.contains(e.target)||el('importStandeeDialog').open||el('userAccountsDialog').open||el('standeePasteDialog').open||e.target?.matches?.('textarea,input,select')||el('foldedDialog').open||el('standeeCropDialog').open||el('preferencesDialog').open||el('standeeArtDialog').open||el('sceneDialog').open||el('areaEditDialog').open)return;
  const editing=e.target?.matches?.('input, select, textarea, [contenteditable]');
+ if(e.key.toLowerCase()==='d'&&!editing&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&
+    roomProfile?.gm!==false&&!drag&&!carry&&!document.querySelector('dialog[open]')){
+  e.preventDefault();gmHandlesEnabled=!gmHandlesEnabled;lastMapHandleLayout=null;
+  draw(gmHandlesEnabled?'Object handles enabled':'Object handles disabled');return;
+ }
  if(e.key.toLowerCase()==='e'&&!editing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target?.closest?.('[contenteditable]')&&!document.querySelector('dialog[open]')){
   e.preventDefault();if(!elevationKeyHeld){elevationKeyHeld=true;draw('Elevation labels shown')}return;
  }
@@ -14883,7 +14938,12 @@ window.addEventListener('keydown',e=>{
  }
  if(e.key==='Enter'&&carry&&!editing&&!drag&&!e.repeat){e.preventDefault();dropCarry();return}
  if((!roomProfile||roomProfile.gm)&&!editing&&!drag&&(e.ctrlKey||e.metaKey)){
-  const key=e.key.toLowerCase(),token=carry?.piece||selected||[...playStandeeGroup].at(-1);
+  const key=e.key.toLowerCase(),selectedTokens=selectedStandees();
+  if(selected?.type==='standee'&&tokens.includes(selected)&&!selectedTokens.includes(selected))selectedTokens.push(selected);
+  if(key==='x'&&selectedTokens.length){e.preventDefault();copyStandeePositions(true);return}
+  if(key==='c'&&selectedTokens.length>1){e.preventDefault();copyStandeePositions(false);return}
+  if(key==='v'&&standeePositionClipboard){e.preventDefault();pasteStandeePositions();return}
+  const token=carry?.piece||selected||[...playStandeeGroup].at(-1);
   if(key==='c'&&token?.type==='standee'){
    e.preventDefault();standeeClipboard={source:token,template:structuredClone(token)};message('Standee copied. Point at a destination and paste.');return;
   }
