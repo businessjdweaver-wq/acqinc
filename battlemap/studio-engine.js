@@ -7950,7 +7950,7 @@ function draw(action,reusePan=false){
  const rendererRedraw=action==='WebGL recovery'||action==='WebGL fallback';
  const webglUnavailableReason=studioWebGLUnavailableReason();
  const webglAvailable=!webglUnavailableReason;
- const webgl=studioWebGLEnabled&&webglAvailable;
+ const webgl=studioWebGLDrawEnabled()&&webglAvailable;
  const toggle=el('studioWebGLToggle');
  toggle.hidden=roomProfile?.gm===false;
  const recovering=studioGraphicsRecovery.state==='waiting';
