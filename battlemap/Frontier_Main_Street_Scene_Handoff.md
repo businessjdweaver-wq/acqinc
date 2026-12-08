@@ -92,7 +92,7 @@ A component example:
 }
 ```
 
-Use integer `x`/`y` plus `.25` for component columns; `z` is an integer elevation. For volume pieces, use quarter-unit coordinates and an `extents` array with dimensions in quarter-unit increments. Keep terrain within the scene grid (default 40 × 40) and ensure pieces do not overlap unless the format explicitly supports the overlap. Use `wallPaths` on the appearance area for traced wall architecture. Each wall path has an `id`, `nodes` with `p: [x, y]`, `closed`, `z`, `height`, `thickness`, `color`, `texture`, `opacity`, `light`, `sight`, `blocks`, and `openings` fields. A wall opening is either a `Door` or `Window`; each opening uses `at`, `width`, `height`, and `sill`, with optional `open` and `shaded` flags.
+Use integer `x`/`y` plus `.25` for component columns; `z` is an integer elevation. For volume pieces, use quarter-unit coordinates and an `extents` array with dimensions in quarter-unit increments. Keep terrain within the scene grid (default 40 × 40) and ensure pieces do not overlap unless the format explicitly supports the overlap. Use `wallPaths` on the appearance area for traced wall architecture. Each wall path has an `id`, `nodes` with `p: [x, y]`, `closed`, `z`, `height`, `thickness`, `color`, `texture`, `opacity`, `light`, `sight`, `blocks`, and `openings` fields. A wall opening can be a `Door`, `Portcullis`, or `Window`; each opening uses `at`, `width`, `height`, and `sill`, with optional `open`, `locked`, and `secret` flags. Portcullises may include `material` and `barSpacing`.
 
 A minimal import envelope is:
 

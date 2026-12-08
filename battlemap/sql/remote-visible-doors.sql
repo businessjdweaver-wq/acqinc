@@ -32,7 +32,7 @@ begin
   cross join lateral jsonb_array_elements(a.area->'wallPaths') with ordinality w(wall,ord)
   where a.area->>'shape'='appearance' and w.wall->>'id'=substr(opening_id,length(split_part(opening_id,':',2))+12);
   opening:=wall->'openings'->door_index;
-  if opening->>'kind' is distinct from 'Door' or opening->>'secret'='true' or desired_open is null then
+  if coalesce(opening->>'kind','') not in ('Door','Portcullis') or opening->>'secret'='true' or desired_open is null then
    return jsonb_build_object('error','Choose a visible wall door.');
   end if;
   if opening->>'locked'='true' then return jsonb_build_object('error','That door is locked.'); end if;

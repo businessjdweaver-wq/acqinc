@@ -3858,6 +3858,7 @@ function wallStopsMovement(solid){
 function wallPassage(solid){
  const {wall,opening}=solid;
  if(!opening)return {sight:wall.sight,light:wall.light};
+ if(opening.kind==='Portcullis'&&!opening.open)return {sight:true,light:.45};
  const clear=opening.kind==='Door'?opening.open:!opening.shaded;
  return {sight:clear,light:clear?1:0};
 }
@@ -4043,15 +4044,23 @@ function renderPathOpening({poly,z,top,wall,opening}){
  const emit=(points,color,reverse)=>{
   face(points,color,owner,null,false);
   mark(false,reverse);
-  if(opening.kind==='Door'&&!opening.open)
+  if(opening.kind!=='Window'&&!opening.open)
    setDoorFaceLighting(faces.at(-1),left,normal,wall.thickness/2+.015);
  };
  // A plan-view marker remains pickable above the lintel.
  if(topDown){
   const depth=Math.max(.08,wall.thickness/2);
-  emit([world(0,-depth,wall.z+wall.height-z+.001),world(width,-depth,wall.z+wall.height-z+.001),
-   world(width,depth,wall.z+wall.height-z+.001),world(0,depth,wall.z+wall.height-z+.001)],
-   opening.kind==='Door'?(opening.open?'#68b592':'#71482e'):(opening.shaded?opening.coverColor??'#8b6546':opening.glassTint??'#89b6c7'));
+  const cap=wall.z+wall.height-z+.001;
+  emit([world(0,-depth,cap),world(width,-depth,cap),world(width,depth,cap),world(0,depth,cap)],
+   opening.kind==='Portcullis'?(opening.open?'#66716d':'#4f5962'):opening.kind==='Door'?(opening.open?'#68b592':'#71482e'):(opening.shaded?opening.coverColor??'#8b6546':opening.glassTint??'#89b6c7'));
+  if(opening.kind==='Portcullis'){
+   const spacing=Math.max(.12,Math.min(1,opening.barSpacing??.5)),count=Math.max(1,Math.ceil(width/spacing));
+   for(let i=1;i<count;i++){
+    const u=width*i/count,half=Math.min(.035,width/count*.18);
+    emit([world(u-half,-depth-.006,cap+.002),world(u+half,-depth-.006,cap+.002),
+     world(u+half,depth+.006,cap+.002),world(u-half,depth+.006,cap+.002)],'#252c33');
+   }
+  }
   return;
  }
  if(opening.kind==='Window'){
@@ -4088,6 +4097,29 @@ function renderPathOpening({poly,z,top,wall,opening}){
     const leafTop=profile(hinge),head=profile(hinge-sign*wing);
     emit([edge,end,[end[0],end[1],z+head],[edge[0],edge[1],z+leafTop]],color);
    }
+  }
+  return;
+ }
+ if(opening.kind==='Portcullis'){
+  const [front,edge]=doorMaterials[opening.material]??doorMaterials.Iron;
+  const thickness=Math.max(.035,Math.min(.09,wall.thickness*.4));
+  const spacing=Math.max(.12,Math.min(1,opening.barSpacing??.5));
+  const bars=Math.max(1,Math.ceil(width/spacing));
+  const gateHeight=opening.open?Math.min(.16,height):height;
+  const base=opening.open?height-gateHeight:0;
+  for(let i=0;i<=bars;i++){
+   const u=width*i/bars,half=Math.min(.04,width/(bars*2));
+   emit([world(Math.max(0,u-half),-thickness/2,base),world(Math.min(width,u+half),-thickness/2,base),
+    world(Math.min(width,u+half),-thickness/2,base+gateHeight),world(Math.max(0,u-half),-thickness/2,base+gateHeight)],front);
+   if(!wall.hideBack)emit([world(Math.max(0,u-half),thickness/2,base),world(Math.min(width,u+half),thickness/2,base),
+    world(Math.min(width,u+half),thickness/2,base+gateHeight),world(Math.max(0,u-half),thickness/2,base+gateHeight)],edge);
+  }
+  for(const h of [0,gateHeight*.5,gateHeight]){
+   const bar=Math.min(.065,gateHeight*.18);
+   emit([world(0,-thickness/2,base+h-bar/2),world(width,-thickness/2,base+h-bar/2),
+    world(width,-thickness/2,base+h+bar/2),world(0,-thickness/2,base+h+bar/2)],edge);
+   if(!wall.hideBack)emit([world(0,thickness/2,base+h-bar/2),world(width,thickness/2,base+h-bar/2),
+    world(width,thickness/2,base+h+bar/2),world(0,thickness/2,base+h+bar/2)],front);
   }
   return;
  }
@@ -4170,7 +4202,12 @@ function wallPathValidationIssue(walls){
   if(!Array.isArray(wall.openings)||wall.openings.length>24)return issue('openings.length',Array.isArray(wall.openings)?wall.openings.length:wall.openings,'an array of 0–24 openings');
   for(let o=0;o<wall.openings.length;o++){
    const opening=wall.openings[o],prefix='openings['+o+'].';
-   if(!opening||!['Door','Window'].includes(opening.kind))return issue(prefix+'kind',opening?.kind,'Door or Window');
+   if(!opening||!['Door','Window','Portcullis'].includes(opening.kind))return issue(prefix+'kind',opening?.kind,'Door, Window, or Portcullis');
+   for(const field of ['open','locked','secret','shaded'])if(opening[field]!==undefined&&typeof opening[field]!=='boolean')return issue(prefix+field,opening[field],'true or false');
+   if(opening.kind==='Portcullis'){
+    if(opening.material!==undefined&&!Object.hasOwn(doorMaterials,opening.material))return issue(prefix+'material',opening.material,Object.keys(doorMaterials).join(', '));
+    if(opening.barSpacing!==undefined&&!number(opening.barSpacing,.2,1))return issue(prefix+'barSpacing',opening.barSpacing,'.2–1 grid units');
+   }
    for(const [field,value,lo,hi] of [['at',opening.at,0,1],['width',opening.width,.15,8],['height',opening.height,.1,12],['sill',opening.sill,0,12]])
     if(!number(value,lo,hi))return issue(prefix+field,value,field==='at'?'0–1 normalized position along the path':lo+'–'+hi+' grid units');
   }
@@ -4205,10 +4242,12 @@ const wallPropertyFields={
 };
 const apertureFields={
  at:{label:'Position along wall (%)',min:0,max:100,step:'any',scale:100},
- width:{label:'Width (ft)',min:.75,max:40,step:'any',scale:5},
+ width:{label:'Width (ft)',min:.75,max:40,step:.25,scale:5},
  height:{label:'Opening height (ft)',min:.5,max:60,step:'any',scale:5},
  sill:{label:'Sill height (ft)',min:0,max:60,step:'any',scale:5},
  open:{label:'Door open',type:'checkbox'},
+ locked:{label:'Locked',type:'checkbox'},
+ secret:{label:'Secret · hidden from players',type:'checkbox'},
  shaded:{label:'Window shutter closed',type:'checkbox'}
 };
 const wallWindowAppearance={
@@ -4226,6 +4265,9 @@ function wallDoorAppearance(){
  return {doorStyle:{label:'Door style',options:['single','double']},material:{label:'Material',options:Object.keys(doorMaterials)},hinge:{label:'Hinge side',options:['near','far']},
   swingReversed:{label:'Reverse swing direction',type:'checkbox'},
   ...Object.fromEntries(Object.entries(doorDetailOptions).map(([key,options])=>[key,{label:labels[key],options}]))};
+}
+function wallPortcullisAppearance(){
+ return {material:{label:'Bar material',options:Object.keys(doorMaterials)},barSpacing:{label:'Bar spacing (ft)',min:1,max:5,step:.25,scale:5}};
 }
 function wallNodeFields(spec,prefix){
  return Object.entries(spec).map(([key,field])=>{
@@ -4280,15 +4322,16 @@ function updateWallList(){
  el('wallOpeningPasteDesign').disabled=!opening||wallSelection.size!==1||wallOpeningClipboard?.kind!==opening.kind||!wallCanEdit();
  if(opening){
   writeWallFields(apertureFields,'wa-',opening);
-  const door=opening.kind==='Door';
-  el('wallDoorAppearance').hidden=!door;el('wallWindowAppearance').hidden=door;
-  el('wa-open').closest('label').firstChild.textContent=door?'Door open ':'Window sash open ';
-  for(const id of ['wa-shaded','wa-sill'])el(id).closest('label').hidden=door;
+  const door=opening.kind==='Door',portcullis=opening.kind==='Portcullis',doorLike=door||portcullis;
+  el('wallDoorAppearance').hidden=!door;el('wallPortcullisAppearance').hidden=!portcullis;el('wallWindowAppearance').hidden=doorLike;
+  el('wa-open').closest('label').firstChild.textContent=doorLike?(portcullis?'Portcullis raised ':'Door open '):'Window sash open ';
+  for(const id of ['wa-shaded','wa-sill'])el(id).closest('label').hidden=doorLike;
   if(door){
    const spec=wallDoorAppearance();
    const defaults=Object.fromEntries(Object.entries(spec).map(([key,field])=>[key,field.options?.[0]??false]));
    writeWallFields(spec,'wd-',{...defaults,...opening,...opening.details});
-  }else writeWallFields(wallWindowAppearance,'ww-',{...wallWindowDefaults,...opening});
+  }else if(portcullis)writeWallFields(wallPortcullisAppearance(),'wpoc-',{material:'Iron',barSpacing:.5,...opening});
+  else writeWallFields(wallWindowAppearance,'ww-',{...wallWindowDefaults,...opening});
  }
  const room=wallRoomPick?.existing??(wall?.closed&&wallSelection.size===1?wall.room:null);
  el('wallRoomFields').hidden=!wallRoomPick&&(!wall?.closed||wallSelection.size!==1);
@@ -4335,11 +4378,12 @@ function setWallTool(mode,pasteOpening=false){
  wallTool={mode,nodes:[],pasteOpening};
  if(mode!=='view'&&mode!=='inspect')topDown=true;
  el('wallPathPanel').hidden=false;
- showWallTab(({trace:'walls',edit:'walls',Door:'openings',Window:'openings',inspect:'openings',room:'rooms',scale:'plan'})[mode]??el('wallPathPanel').dataset.active??'walls');
+ showWallTab(({trace:'walls',edit:'walls',Door:'openings',Portcullis:'openings',Window:'openings',inspect:'openings',room:'rooms',scale:'plan'})[mode]??el('wallPathPanel').dataset.active??'walls');
  wallStatus({
-  trace:'Click to add a corner, drag to shape a curve. Shift-click stops the outgoing curve; C halts the last tangent. Enter finishes.',
+  trace:'Click to add a corner, drag to shape a curve. Shift-click stops the outgoing curve; C halts the last tangent. Esc cancels handles, then the last point. Command/Ctrl+Enter finishes.',
   edit:'Select a finalized wall, then drag square anchors or round Bézier handles. Shift-click toggles corner/smooth. Control+Alt-click deletes a node.',
   Door:'Click a straight portion of a wall to place a door.',
+  Portcullis:'Click a straight portion of a wall to place a portcullis.',
   Window:'Click a straight portion of a wall to place a window.',
   scale:'Click two points on the image whose distance you know.',
   room:'Click inside an enclosed room at the selected elevation.',
@@ -4374,6 +4418,14 @@ function wallTraceUndo(){
  if(wallDrag?.trace){wallDrag=null;wallPreview=null}
  if(wallTool.nodes.length){wallTool.nodes.pop();wallStatus('Last point removed. '+wallTool.nodes.length+' points remain.');draw('Undo last wall point')}
  else wallStatus('No points to undo. Trace mode remains active.');
+}
+function wallTraceCancelCurve(){
+ if(wallDrag?.trace){wallDrag=null;wallPreview=null}
+ const node=wallTool?.nodes.at(-1);
+ if(node&&(node.in||node.out)){
+  delete node.in;delete node.out;wallStatus('Bezier handles canceled; the anchor remains. Esc again removes the point.');draw('Cancel wall curve');return;
+ }
+ wallTraceUndo();
 }
 function wallTraceNearestNode(p){
  const nodes=wallTool?.nodes||[];let index=-1,distance=Math.max(.15,13/S);
@@ -4414,7 +4466,10 @@ function nearestWall(p,ignore=null){
 }
 function defaultWallOpening(kind,at){
  const window=kind==='Window';
- return {kind,at,width:window?.9:1.15,height:window?.8:1.4,sill:window?.65:0,open:false,shaded:false};
+ const widthFeet=Number(el('wallDoorWidth')?.value);
+ return {kind,at,width:window?.9:Number.isFinite(widthFeet)&&widthFeet>=.75?widthFeet/5:.6,
+  height:window?.8:kind==='Portcullis'?1.8:1.4,sill:window?.65:0,open:false,locked:false,secret:false,shaded:false,
+  ...(kind==='Portcullis'?{material:'Iron',barSpacing:.5}:{})};
 }
 function pasteWallOpeningDesign(target,source){
  if(target.kind!==source.kind)return target;
@@ -4423,6 +4478,7 @@ function pasteWallOpeningDesign(target,source){
   return {...target,doorStyle:source.doorStyle??'single',material:source.material??'Wood',
    details:{...defaults,...structuredClone(source.details??{})}};
  }
+ if(target.kind==='Portcullis')return {...target,material:source.material??'Iron',barSpacing:source.barSpacing??.5};
  return {...target,...Object.fromEntries(Object.entries(wallWindowDefaults).map(([key,value])=>[key,source[key]??value]))};
 }
 function wallOpeningForPlacement(kind,at){
@@ -4537,7 +4593,7 @@ function handleWallPointerDown(event){
    return;
   }
   if(mode==='edit'&&event.ctrlKey&&!event.metaKey){deleteFinalWallPart(p,event.altKey?'node':'segment');return}
- if(mode==='Door'||mode==='Window'){addWallOpening(nearestWall(p),mode);return}
+ if(['Door','Portcullis','Window'].includes(mode)){addWallOpening(nearestWall(p),mode);return}
  if(mode==='trace'){
   // Ctrl+Alt starts a separate wall without connecting to the prior path.
   if(event.ctrlKey&&event.altKey){wallTraceStartSeparate();return}
@@ -4582,7 +4638,7 @@ function handleWallPointerDown(event){
 }
 function handleWallPointerMove(event){
  if(!wallDrag){
-  if((wallTool?.mode==='Door'||wallTool?.mode==='Window')&&wallCanEdit()&&topDown){
+  if(['Door','Portcullis','Window'].includes(wallTool?.mode)&&wallCanEdit()&&topDown){
    const hit=nearestWall(wallMapPoint(event));
    wallTool.openingPreview=hit?{hit,opening:wallOpeningForPlacement(wallTool.mode,hit.at)}:null;
    draw('Wall opening preview');
@@ -4815,7 +4871,7 @@ function wallOpeningContext(event,location){
  // An open leaf has no face. Test the projected aperture against the picked depth.
  if(!opening){
   for(const {a,b,wall:w,opening:o} of wallApertures()){
-   if(o.kind!=='Door'||!o.open)continue;
+   if(!['Door','Portcullis'].includes(o.kind)||!o.open)continue;
    const low=w.z+o.sill,high=low+o.height;
    const quad=[point(...a,low),point(...b,low),point(...b,high),point(...a,high)];
    const depth=quad.reduce((sum,p)=>sum+p[2],0)/4;
@@ -4826,7 +4882,7 @@ function wallOpeningContext(event,location){
  }
  if(!wall||!opening)return;
  event.preventDefault();event.stopImmediatePropagation();
- if(playing)togglePathOpening(wall,opening,opening.kind==='Door'?'open':'shaded');
+ if(playing)togglePathOpening(wall,opening,opening.kind==='Window'?'shaded':'open');
  else editPathOpening(wall,opening);
  return true;
 }
@@ -4866,7 +4922,7 @@ async function requestPlayerDoor(id,open){
  }finally{refreshDoorRequestHandles(id)}
 }
 async function togglePlayerPathDoor(wall,opening){
- if(opening.kind!=='Door'||opening.secret)return;
+ if(!['Door','Portcullis'].includes(opening.kind)||opening.secret)return;
  if(playerScenePaused()||opening.locked){
   message(opening.locked?'That door is locked.':'The scene is paused.');
   return;
@@ -4940,13 +4996,14 @@ function initializeWallPaths(){
    '<button id="wallPaintSelected" type="button">Paint selected walls</button>'+
    '<button id="wallPaintAll" type="button">Paint all walls</button></div>'+
    '<label>Walls <select id="wallPathList" multiple size="4"></select></label>'+
-   '<p>Shift-click walls to select several. In Edit points: Control-click deletes a finalized segment; Control+Alt-click deletes a node. Rectangle partition: click opposite corners. Alt bypasses snapping.</p><div id="wallTraceShortcutGuide" style="padding:8px 10px;margin:8px 0;border:1px solid #70e8ff66;border-radius:6px;background:#142c35;color:#e8f8fa;font-size:12px;line-height:1.65"><strong>Wall tracing · Key + click reference</strong><div>Click — add point / drag for curve</div><div>Alt + click — place without snapping</div><div>Command + drag point — move unfinished point</div><div>Control + click point — delete unfinished point</div><div>Shift + click / drag — stop outgoing curve at a sharp corner</div><div>C — halt curve at last point</div><div>Edit points — drag round handles after finalizing; Control + Alt + click deletes a node</div><div>Control + Alt + click — finish current path and begin a separate wall</div><div>Esc / Delete — undo last point (repeat to backtrack)</div><div>Enter — finish current wall</div><div>Finish wall / Done — save or exit deliberately</div></div>'+
+   '<p>Shift-click walls to select several. In Edit points: Control-click deletes a finalized segment; Control+Alt-click deletes a node. Rectangle partition: click opposite corners. Alt bypasses snapping.</p><div id="wallTraceShortcutGuide" style="padding:8px 10px;margin:8px 0;border:1px solid #70e8ff66;border-radius:6px;background:#142c35;color:#e8f8fa;font-size:12px;line-height:1.65"><strong>Wall tracing · Key + click reference</strong><div>Click — add point / drag for curve</div><div>Alt + click — place without snapping</div><div>Command + drag point — move unfinished point</div><div>Control + click point — delete unfinished point</div><div>Shift + click / drag — stop outgoing curve at a sharp corner</div><div>C — halt curve at last point</div><div>Edit points — drag round handles after finalizing; Control + Alt + click deletes a node</div><div>Control + Alt + click — finish current path and begin a separate wall</div><div>Esc — cancel curve handles, then remove the last point</div><div>Backspace / Delete — undo the last point</div><div>Command/Ctrl + Enter — finish current wall, including while a panel button has focus</div><div>Finish wall / Done — save or exit deliberately</div></div>'+
    '<form id="wallProperties"><div class="wall-path-fields">'+wallNodeFields(wallPropertyFields,'wp-')+'</div>'+
    '<button type="submit">Apply changed settings to selected walls</button> <button id="wallDelete" type="button">Delete selected</button></form></div>'+pane('openings')+
-   '<div class="wall-path-actions"><button id="wallDoor" type="button">Paint door</button><button id="wallWindow" type="button">Paint window</button> <button id="wallOpeningPaste" type="button" disabled>Paste opening</button></div>'+
+   '<div class="wall-path-actions"><label>Door type <select id="wallDoorType"><option value="Door">Door</option><option value="Portcullis">Portcullis</option></select></label><label>Width (ft) <input id="wallDoorWidth" type="number" min="0.75" max="40" step="0.25" value="3"></label><button id="wallDoor" type="button">Paint door</button><button id="wallWindow" type="button">Paint window</button> <button id="wallOpeningPaste" type="button" disabled>Paste opening</button></div>'+
    '<label>Openings <select id="wallOpeningList" size="3"></select></label>'+
    '<form id="wallOpeningFields" hidden><div class="wall-path-fields">'+wallNodeFields(apertureFields,'wa-')+'</div>'+
    '<div id="wallDoorAppearance" class="wall-path-fields">'+wallNodeFields(wallDoorAppearance(),'wd-')+'</div>'+
+   '<div id="wallPortcullisAppearance" class="wall-path-fields" hidden>'+wallNodeFields(wallPortcullisAppearance(),'wpoc-')+'</div>'+
    '<div id="wallWindowAppearance" class="wall-path-fields">'+wallNodeFields(wallWindowAppearance,'ww-')+'</div>'+
    '<button type="submit">Apply opening</button> <button id="wallOpeningCopy" type="button">Copy opening</button> <button id="wallOpeningPasteDesign" type="button" disabled>Paste design</button> <button id="wallOpeningDelete" type="button">Delete opening</button></form></div>'+pane('rooms')+
    '<div class="wall-path-actions"><button id="wallDetectRoom" type="button">Detect room</button><label>Room elevation (ft) <input id="wallRoomElevation" type="number" min="0" max="300" step="any" value="0"></label></div>'+
@@ -4981,7 +5038,7 @@ function initializeWallPaths(){
  function activateWallTab(id){
   if(id==='openings'&&wallCanEdit()){
    if(wallTool?.mode==='trace'&&wallTool.nodes.length){
-    wallStatus('Finish the current wall with Enter before selecting openings.');return;
+    wallStatus('Finish the current wall with Command/Ctrl+Enter before selecting openings.');return;
    }
    setWallTool('inspect');
   }else showWallTab(id);
@@ -5013,8 +5070,9 @@ function initializeWallPaths(){
   if(!wallCanEdit()||!area?.appearance?.groundImage)return;
   remember();area.floorImageOpacity=el('wallPlanOpacity').valueAsNumber/100;movementRenderCache=null;refresh();
  };
- for(const [id,mode] of [['wallTrace','trace'],['wallEdit','edit'],['wallRectangle','rectangle'],['wallDoor','Door'],['wallWindow','Window'],['wallView','view'],['wallDetectRoom','room']])
-  el(id).onclick=()=>{setWallTool(mode);if(mode==='view'){topDown=false;tilt=.69;draw()}};
+ for(const [id,mode] of [['wallTrace','trace'],['wallEdit','edit'],['wallRectangle','rectangle'],['wallDoor','door-type'],['wallWindow','Window'],['wallView','view'],['wallDetectRoom','room']])
+  el(id).onclick=()=>{setWallTool(mode==='door-type'?el('wallDoorType').value:mode);if(mode==='view'){topDown=false;tilt=.69;draw()}};
+ el('wallDoorType').onchange=()=>{el('wallDoor').textContent='Paint '+el('wallDoorType').value.toLowerCase();if(['Door','Portcullis'].includes(wallTool?.mode))setWallTool(el('wallDoorType').value)};
  el('wallDone').onclick=closeWallTool;
  el('wallFinish').onclick=()=>{if(wallTool?.mode==='trace')finishWallPath(false)};
  el('wallPathList').onchange=()=>{
@@ -5070,7 +5128,8 @@ function initializeWallPaths(){
   if(opening.kind==='Door'){
    const {doorStyle,material,hinge,swingReversed,...details}=readWallFields(wallDoorAppearance(),'wd-');
    Object.assign(values,{sill:0,doorStyle,material,hinge,swingReversed,details});
-  }else Object.assign(values,readWallFields(wallWindowAppearance,'ww-'));
+  }else if(opening.kind==='Portcullis')Object.assign(values,{sill:0,...readWallFields(wallPortcullisAppearance(),'wpoc-')});
+  else Object.assign(values,readWallFields(wallWindowAppearance,'ww-'));
   const next={...target,openings:target.openings.flatMap(o=>o===opening?(remove?[]:[values]):[o])};
   if(!remove&&compileWallPath(next).invalid.includes(values)){
    wallStatus('The opening does not fit here. Move it along the wall or adjust its size.');return;
@@ -5142,15 +5201,23 @@ function initializeWallPaths(){
  canvas.addEventListener('pointerleave',()=>{if(wallTool?.openingPreview){wallTool.openingPreview=null;draw()}});
  canvas.addEventListener('contextmenu',event=>wallOpeningContext(event),true);
  window.addEventListener('keydown',event=>{
-  if(!wallTool||!wallCanEdit()||event.target.closest('input,select,textarea,dialog,button'))return;
+  if(!wallTool||!wallCanEdit())return;
+  const traceFinish=wallTool.mode==='trace'&&event.key==='Enter'&&(event.metaKey||event.ctrlKey);
+  if(traceFinish&&!event.target.closest('input,textarea,[contenteditable]')){
+   event.preventDefault();event.stopImmediatePropagation();finishWallPath(false);return;
+  }
+  if(event.key==='Escape'&&wallTool.mode==='trace'){
+   event.preventDefault();event.stopImmediatePropagation();wallTraceCancelCurve();return;
+  }
+  if(event.target.closest('input,select,textarea,dialog,button,[contenteditable]'))return;
   if(wallTool.mode==='trace'&&event.key.toLowerCase()==='c'&&!event.ctrlKey&&!event.metaKey){
    event.preventDefault();event.stopImmediatePropagation();
    const node=wallTool.nodes.at(-1);
    if(node){delete node.out;wallStatus('Curve halted at last point; next segment starts sharply.');draw('Wall curve corner')}
    return;
   }
-  if(event.key==='Enter'&&wallTool.mode==='trace'){event.preventDefault();event.stopImmediatePropagation();finishWallPath(false)}
-  if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();if(wallTool.mode==='trace')wallTraceUndo();else closeWallTool()}
+  if(event.key==='Enter'&&wallTool.mode==='trace'&&!event.metaKey&&!event.ctrlKey){event.preventDefault();event.stopImmediatePropagation();finishWallPath(false)}
+  if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeWallTool()}
   if(wallTool.mode==='trace'&&(event.key==='Backspace'||event.key==='Delete')&&!event.ctrlKey&&!event.metaKey){event.preventDefault();event.stopImmediatePropagation();wallTraceUndo()}
  },true);
 }
@@ -14458,7 +14525,7 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
   existing.delete(id);button.dataset.pathHandle=id;
   button.toggleAttribute('data-hover-handle',!!opening&&!nearby);
   button.toggleAttribute('data-reachable-door',nearby);
-  button.pathOpening=opening;button.doorRequestId=null;button.hoverAnchor=opening?.kind==='Door'||opening?.open||topDown||nearby?anchor:null;
+  button.pathOpening=opening;button.doorRequestId=null;button.hoverAnchor=opening&&opening.kind!=='Window'||opening?.open||topDown||nearby?anchor:null;
   const left=x+'px',top=y+'px';
   if(button.style.left!==left)button.style.left=left;
   if(button.style.top!==top)button.style.top=top;
@@ -14469,7 +14536,7 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
   button.onclick=activate;
   button.oncontextmenu=event=>{
    event.preventDefault();event.stopPropagation();
-   if(opening?.kind==='Door'&&roomProfile?.gm!==false){
+   if(opening&&['Door','Portcullis'].includes(opening.kind)&&roomProfile?.gm!==false){
     const wall=sceneWallPaths().find(item=>item.id===id.slice(0,id.lastIndexOf(':opening:')));
     if(wall)togglePathOpening(wall,opening,'locked');
    }else activate();
@@ -14483,9 +14550,10 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
     wallSelection.clear();wallSelection.add(wall.id);wallOpeningIndex=-1;setWallTool('edit');
    });
    for(const [index,{opening,start,end}] of path.openings.entries()){
-    const anchor=sampleWall(path,(start+end)/2),door=opening.kind==='Door';
+    const anchor=sampleWall(path,(start+end)/2),door=opening.kind!=='Window';
     const z=topDown?wall.z:wall.z+opening.sill+opening.height*.55;
-    const label=door?(opening.locked?'Locked door · right-click to unlock':opening.open?'Close door':'Open door'):
+    const doorLabel=opening.kind==='Portcullis'?(opening.open?'Lower portcullis':'Raise portcullis'):(opening.open?'Close door':'Open door');
+    const label=door?(opening.locked?'Locked '+opening.kind.toLowerCase()+' · right-click to unlock':doorLabel):
      playing?(opening.shaded?'Open window cover':'Close window cover'):'Edit '+opening.kind.toLowerCase();
     // Only expose path-wall door controls to a player when the door borders
     // their occupied topology region and is visible to their camera.
