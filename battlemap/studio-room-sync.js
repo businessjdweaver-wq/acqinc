@@ -1188,7 +1188,9 @@ el('roomJoin').onsubmit=async e=>{
   const profile={...result,name,character,characterKey:choice};
   sessionStorage.setItem(roomActivityKey,String(Date.now()));
   sessionStorage.setItem('battlemap.roomProfile',JSON.stringify(profile));
-  el('roomPassword').value='';enterRoom(profile);
+  el('roomPassword').value='';
+  el('roomLobbyStatus').textContent='Loading workspace…';
+  await ensureStudioStarted();enterRoom(profile);
  }catch(err){el('roomLobbyStatus').textContent=err.message}
  finally{el('roomLoad').disabled=false}
 };
@@ -1267,6 +1269,10 @@ async function reconnectSavedGmSession(profile){
   }
  }
 }
+let studioStartup;
+function ensureStudioStarted(){
+ return studioStartup??=Promise.resolve().then(()=>{initializeWallPaths();return startStudio()});
+}
 async function startRoom(){
  let saved;
  try{saved=JSON.parse(sessionStorage.getItem('battlemap.roomProfile'))}catch{}
@@ -1284,7 +1290,10 @@ async function startRoom(){
    saved=null;
   }
  }
- if(saved?.token)enterRoom(saved);else pollRoom();
+ if(saved?.token){
+  el('roomLobbyStatus').textContent='Restoring workspace…';
+  await ensureStudioStarted();enterRoom(saved);
+ }else pollRoom();
  let lastCheck=0;
  setInterval(()=>{
   const now=Date.now(),delay=roomProfile?5000:12000;
@@ -1334,5 +1343,8 @@ async function startStudio(){
 else window.addEventListener('resize',draw);
  refresh();
 }
-initializeWallPaths();
-startStudio().then(startRoom);
+startRoom().catch(error=>{
+ console.error('Battlemap startup failed',error);
+ el('roomLobby').hidden=false;
+ el('roomLobbyStatus').textContent='Startup failed: '+error.message;
+});
