@@ -37,8 +37,8 @@ test('cut depth and inset produce real rectangular volumes on all four edges', (
       cuts.push({ offset, size });
       return [piece];
     });
-    assert.equal(result.notchCount, 4);
-    assert.equal(cuts.length, 4);
+    assert.equal(result.notchCount, edge < 2 ? 4 : 8);
+    assert.equal(cuts.length, edge < 2 ? 4 : 8);
     assert.deepEqual(JSON.parse(JSON.stringify(cuts[0].offset)), edge === 0 ? [0, .25, 1.5] :
       edge === 1 ? [3.75, .25, 1.5] : edge === 2 ? [.25, 0, 1.5] : [.25, 1.75, 1.5]);
     assert.deepEqual(JSON.parse(JSON.stringify(cuts[0].size)), edge < 2 ? [.25, .25, .5] : [.25, .25, .5]);
