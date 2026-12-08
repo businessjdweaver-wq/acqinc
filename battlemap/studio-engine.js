@@ -2403,6 +2403,46 @@ function updateCylinderPlatformSettings(){
 }
 el('cylinderOpening').oninput=updateCylinderPlatformSettings;
 el('cylinderRailings').onchange=updateCylinderPlatformSettings;
+function crenellationNotches(length,merlon,gap,offset=0,limit=32){
+ if(![length,merlon,gap,offset,limit].every(Number.isFinite)||length<=0||merlon<=0||gap<=0||limit<1)return null;
+ const period=merlon+gap,notches=[];
+ const first=Math.floor((-offset-merlon-gap)/period)-1,last=Math.ceil((length-offset)/period)+1;
+ for(let k=first;k<=last;k++){
+  const start=offset+merlon+k*period,end=start+gap;
+  const clippedStart=Math.max(0,start),clippedEnd=Math.min(length,end);
+  if(clippedStart<clippedEnd){
+   notches.push({start:clippedStart,end:clippedEnd});
+   if(notches.length>limit)return null;
+  }
+ }
+ return notches;
+}
+function crenellationCutVolumes(block,edge,settings,subtract,maxNotches=32){
+ if(!block||block.type!=='volume'||block.form||block.cut||block.cuts?.some(Boolean)||
+  block.terrainShape||block.terrainYaw||!Number.isInteger(edge)||edge<0||edge>3||typeof subtract!=='function')return null;
+ const raw=block.extents??[];
+ if(raw.length<3||raw.some(value=>!Number.isFinite(value)||value<=0))return null;
+ const [w,d,h]=block.r%2?[raw[1],raw[0],raw[2]]:raw;
+ const depth=Number(settings.depth),inset=Number(settings.inset);
+ if(!Number.isFinite(depth)||depth<=0||depth>h||!Number.isFinite(inset)||inset<=0||inset>(edge<2?w:d))return null;
+ const length=edge<2?d:w;
+ const notches=crenellationNotches(length,Number(settings.merlon),Number(settings.gap),Number(settings.offset),maxNotches);
+ if(!notches?.length)return null;
+ let pieces=[block];
+ for(const notch of notches){
+  const span=notch.end-notch.start;
+  const offset=edge===0?[0,notch.start,h-depth]:edge===1?[w-inset,notch.start,h-depth]:
+   edge===2?[notch.start,0,h-depth]:[notch.start,d-inset,h-depth];
+  const size=edge<2?[inset,span,depth]:[span,inset,depth];
+  const next=[];
+  for(const piece of pieces){
+   const result=subtract(piece,offset,size);
+   next.push(...(result??[piece]));
+  }
+  pieces=next;
+ }
+ return {pieces,notchCount:notches.length};
+}
 function subtractVolume(block,offset,size){
  const dimensionsWorld=dimensions(block),origin=[block.x,block.y,block.z];
  const lo=offset.map((v,i)=>Math.max(0,v)),hi=offset.map((v,i)=>Math.min(dimensionsWorld[i],v+size[i]));
@@ -2424,6 +2464,22 @@ function subtractVolume(block,offset,size){
 }
 el('volumeSubtract').onclick=()=>startBoxCutter(false);
 el('halfCutter').onclick=()=>startBoxCutter(true);
+function cutCrenellationEdge(p,edge){
+ if(drag.changed)return;
+ const settings={merlon:Number(el('merlonWidth').value),gap:Number(el('gapWidth').value),
+  depth:Number(el('cutDepth').value),inset:Number(el('crenellationInset').value),
+  offset:Number(el('crenellationOffset').value)};
+ const result=crenellationCutVolumes(p,edge,settings,subtractVolume);
+ if(!result){
+  message('Crenellation needs an unshaped box volume, a valid edge, and at most 32 notches.');return;
+ }
+ const terrain=pieces.flatMap(piece=>piece===p?result.pieces:[piece]);
+ if(tokens.some(t=>!supported(t,terrain))||areas.some(a=>a.shape==='difficult'&&!validDifficultTerrain(a,terrain))){
+  message('Move supported standees or difficult terrain off the cut first.');return;
+ }
+ remember();drag.changed=true;pieces=terrain;group.delete(p);if(selected===p)selected=null;
+ refresh();message('Crenellation cut: '+result.notchCount+' notch'+(result.notchCount===1?'':'es')+'.');
+}
 function startBoxCutter(half){
  if(playing||terrainLocked||selected?.type!=='volume'||selected.form)return;
  const target=selected,[w,d,h]=dimensions(target);
@@ -10628,6 +10684,7 @@ function refresh(action){
  el('repeatOptions').hidden=!repeatSource;
  el('repeatApply').disabled=!repeatSource||!repeatPreview.length;
  el('stairsOptions').hidden=brush!=='stairsBrush';
+ el('crenellationOptions').hidden=brush!=='crenellationBrush';
  el('volumeTools').hidden=playing||terrainLocked||selected?.type!=='volume';
  if(cutter&&(playing||terrainLocked||selected!==cutter.target||!pieces.includes(selected)))cutter=null;
  el('cutActions').hidden=!cutter;
@@ -10662,7 +10719,7 @@ function refresh(action){
  el('selection').textContent=selected?(selected.type==='standee'?selected.name:types[selected.type][0])+' · base '+selected.z*5+' ft · top '+(selected.z+dimensions(selected)[2])*5+' ft':'Select terrain to move it.';
  if(group.size>1)el('selection').textContent=group.size+' terrain pieces selected. Ctrl/Cmd+C to copy or Ctrl/Cmd+X to cut.';
  el('edit').querySelectorAll('button').forEach(b=>b.disabled=!selected);
- for(const kind of ['chamfer','fillet','square','stairsBrush','wash','eraseWash','opaquePaint','eraseOpaquePaint','paintTexture','eraseTexture','paintPattern','erasePattern','hideBasePattern','showBasePattern'])el(kind).setAttribute('aria-pressed',String(brush===kind));
+ for(const kind of ['chamfer','fillet','square','stairsBrush','crenellationBrush','wash','eraseWash','opaquePaint','eraseOpaquePaint','paintTexture','eraseTexture','paintPattern','erasePattern','hideBasePattern','showBasePattern'])el(kind).setAttribute('aria-pressed',String(brush===kind));
  updateTargetCursor();
  canvas.style.cursor=facingTarget?'crosshair':areaMode?'url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2236%22%20height%3D%2236%22%20viewBox%3D%220%200%2036%2036%22%3E%3Cpath%20d%3D%22M18%202v11m0%2010v11M2%2018h11m10%200h11%22%20stroke%3D%22%23151515%22%20stroke-width%3D%226%22%2F%3E%3Cpath%20d%3D%22M18%202v11m0%2010v11M2%2018h11m10%200h11%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2218%22%20r%3D%222%22%20fill%3D%22%23fff%22%20stroke%3D%22%23151515%22%2F%3E%3C%2Fsvg%3E") 18 18, crosshair':brush||measuring||carry?'crosshair':'';
  el('mode').checked=playing;
@@ -12550,6 +12607,11 @@ function paintEdge(x,y){
    const distances=[u-p.x,p.x+w-u,v-p.y,p.y+d-v];
    cutStairEdge(p,distances.indexOf(Math.min(...distances)));return;
   }
+ if(brush==='crenellationBrush'){
+  const [w,d,h]=dimensions(p),[u,v]=inverse(x,y,p.z+h);
+  const distances=[u-p.x,p.x+w-u,v-p.y,p.y+d-v];
+  cutCrenellationEdge(p,distances.indexOf(Math.min(...distances)));return;
+ }
  const seen=drag.visited.get(p)||new Set();
  if(seen.has(edge))return;
  seen.add(edge);drag.visited.set(p,seen);
@@ -12605,7 +12667,22 @@ for(const kind of ['chamfer','fillet','square','stairsBrush','wash','eraseWash',
   message(brush?(kind==='hideBasePattern'||kind==='showBasePattern'?'Drag over block faces to hide or restore their original texture.':kind==='paintPattern'||kind==='erasePattern'?'Drag over ground squares or block faces. Each stroke adds or removes one layer.':['wash','eraseWash','opaquePaint','eraseOpaquePaint'].includes(kind)?'Drag across terrain faces to apply or remove color. Ctrl-drag to orbit.':'Drag near a terrain edge to shape it. Ctrl-drag to orbit.'):'Drag terrain to move it. Middle-drag to rotate.');
   refresh();
  };
+ }
+function updateCrenellationSliders(){
+ for(const [id,label] of [['merlonWidth','merlonWidthValue'],['gapWidth','gapWidthValue'],['crenellationInset','crenellationInsetValue'],['crenellationOffset','crenellationOffsetValue']]){
+  const value=Number(el(id).value);
+  el(label).textContent=(value<0?'−':'')+Math.abs(value).toFixed(3).replace(/0+$/,'').replace(/\.$/,'')+' squares · '+Math.abs(value*5).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+' ft';
+ }
 }
+for(const id of ['merlonWidth','gapWidth','crenellationInset','crenellationOffset'])el(id).oninput=updateCrenellationSliders;
+updateCrenellationSliders();
+el('crenellationBrush').onclick=()=>{
+ if(playing)return;
+ measuring=false;route=null;brush=brush==='crenellationBrush'?null:'crenellationBrush';
+ panMode=false;el('pan').classList.toggle('active',false);tool=null;tokenTool=null;ghost=null;
+ message(brush?'Click a supported box face near the edge to cut repeating crenels. Settings control spacing, inset, depth and offset.':'Drag terrain to move it. Middle-drag to rotate.');
+ refresh();
+};
 function rotateTerrain(turn){
  if(playing||!selected||selected.type==='standee')return;
  const edges=turn>0?[3,2,0,1]:[2,3,1,0];
