@@ -631,7 +631,7 @@ function disableStudioWebGL(text){
  studioGraphicsRecoveryEvent('failed',{message:String(text),outcome:'render-failure'});
 }
 function studioWebGLUnavailableReason(){
- if(topDown)return 'WebGL is available in the 3D view.';
+ if(!playing||topDown)return 'WebGL is available in 3D Play.';
  if(floorEdit||floorSceneEditing||windowPreview)return 'Finish the current edit to switch renderers.';
  const appearance=areas.find(area=>area.shape==='appearance')?.appearance;
  if(appearance?.mapComposerPieces?.length)
