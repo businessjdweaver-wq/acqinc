@@ -53,9 +53,9 @@ function actualSightline(){
  const source=fs.readFileSync(path.join(__dirname,'studio-engine.js'),'utf8');
  // Exercise the real production segment/box intersection; only the spatial
  // candidate index is replaced with a direct exhaustive list.
- return new Function('rayBlockerCandidates','turnTerrainPoints','wallPassage','wallSightInterval',
+ return new Function('rayBlockerCandidates','turnTerrainPoints','wallPassage','wallSightInterval','sightlineReplayProfile',
   engineFunction(source,'movementInterval')+'\n'+engineFunction(source,'sightlineClear')+'\nreturn sightlineClear;'
- )((blockers)=>blockers,(points)=>points,()=>({sight:false}),()=>null);
+ )((blockers)=>blockers,(points)=>points,()=>({sight:false}),()=>null,null);
 }
 
 test('a head-high eye can see an adjacent raised surface that legacy .65 eyes cannot',()=>{
