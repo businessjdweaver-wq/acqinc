@@ -610,7 +610,8 @@ function toggleStudioWebGL(){
   studioGraphicsStopTimer();
   discardStudioWebGL();
   studioWebGLBuildOptIn=false;
-  studioWebGLEnabled=studioWebGLBuildPreviousEnabled;
+  studioWebGLEnabled=false;
+  studioWebGLBuildPreviousEnabled=false;
   studioGraphicsRecoveryEvent('cancelled',{outcome:'standard-selected',message:'Standard renderer selected.'});
   draw('WebGL toggle');
   return;
