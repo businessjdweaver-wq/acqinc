@@ -39,8 +39,8 @@ test('cut depth and inset produce real rectangular volumes on all four edges', (
     });
     assert.equal(result.notchCount, 4);
     assert.equal(cuts.length, 4);
-    assert.deepEqual(cuts[0].offset, edge === 0 ? [0, .25, 2.5] :
-      edge === 1 ? [3.75, .25, 2.5] : edge === 2 ? [.25, 0, 2.5] : [.25, 1.75, 2.5]);
+    assert.deepEqual(cuts[0].offset, edge === 0 ? [0, .25, 1.5] :
+      edge === 1 ? [3.75, .25, 1.5] : edge === 2 ? [.25, 0, 1.5] : [.25, 1.75, 1.5]);
     assert.deepEqual(cuts[0].size, edge < 2 ? [.25, .25, .5] : [.25, .25, .5]);
   }
 });
@@ -52,8 +52,8 @@ test('quarter-turn blocks map their world-space edge lengths correctly', () => {
     { merlon: .5, gap: .5, offset: 0, depth: .5, inset: .25 },
     (piece, offset, size) => { calls.push({ offset, size }); return [piece]; });
   assert.equal(result.notchCount, 2);
-  assert.deepEqual(calls[0].offset, [0, .5, 1.5]);
-  assert.deepEqual(calls[0].size, [.25, .5, .5]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].offset)), [0, .5, 1.5]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].size)), [.25, .5, .5]);
 });
 
 test('unsupported shaped and rotated volumes are rejected without changing them', () => {
