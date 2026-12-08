@@ -2,7 +2,7 @@
 const roomApi='https://burtvenqfzextswpjziw.supabase.co/rest/v1/rpc/battlemap_room_';
 const roomKey="sb_publishable_eKBLY77ZQR4GKCKAuuMu_g_NCYupdt1";
 let restoreActiveRoom=false;
-let roomProfile=null,roomRevision=-1,roomState={},roomMoving=false,roomDraftTitle='Battlemap',roomDraftAttached=false;
+let roomRevision=-1,roomState={},roomMoving=false,roomDraftTitle='Battlemap',roomDraftAttached=false;
 const roomBackoff=(failures,base=450)=>Math.round(Math.min(20000,base*2**Math.min(6,Math.max(0,failures-1)))*(.8+Math.random()*.4));
 let roomFailureCount=0,roomRetryAt=0,roomPatchPending=false,roomPatchFailures=0;
 function roomConnection(label,issue=false){

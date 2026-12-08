@@ -52,7 +52,7 @@
   })).then(sources => {
     // A single function scope is essential: these scripts share lexical
     // declarations (including 'top', 'el', and 'chatFilterIds').
-    const combined = "(function () {\n" + sources.join("\n;\n") + "\n})();\n";
+    const combined = "(function () {\nlet roomProfile=null;\n" + sources.join("\n;\n") + "\n})();\n";
     const blob = new Blob([combined], { type: "text/javascript" });
     const url = URL.createObjectURL(blob);
     const script = document.createElement("script");
