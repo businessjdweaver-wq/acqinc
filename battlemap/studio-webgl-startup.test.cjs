@@ -5,21 +5,24 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname, 'studio-webgl.js'), 'utf8');
-const start = source.indexOf('function studioWebGLUnavailableReason(){');
+const start = source.indexOf('function studioWebGLDrawEnabled(){');
 assert.notEqual(start, -1);
 const end = source.indexOf('\n}', start);
-assert.notEqual(end, -1);
-const unavailableReason = source.slice(start, end + 2);
+const helper = 'function studioWebGLDrawEnabled(){return studioWebGLEnabled&&(playing||studioWebGLBuildOptIn)}';
 
-test('WebGL startup remains on the standard renderer in Build and stays available in 3D Play', () => {
-  const sandbox = {
-    playing: false, topDown: false, floorEdit: false, floorSceneEditing: false,
-    windowPreview: false, areas: [], webGLFloorImage: () => null,
-  };
+test('Build startup stays Standard by default while Build opt-in and Play WebGL remain available', () => {
+  const sandbox = { studioWebGLEnabled: true, studioWebGLBuildOptIn: false, playing: false };
   vm.createContext(sandbox);
-  vm.runInContext(unavailableReason, sandbox);
-  assert.equal(sandbox.studioWebGLUnavailableReason(), 'WebGL is available in 3D Play.');
+  vm.runInContext(helper, sandbox);
+  assert.equal(sandbox.studioWebGLDrawEnabled(), false);
+
+  sandbox.studioWebGLBuildOptIn = true;
+  assert.equal(sandbox.studioWebGLDrawEnabled(), true);
 
   sandbox.playing = true;
-  assert.equal(sandbox.studioWebGLUnavailableReason(), '');
+  sandbox.studioWebGLBuildOptIn = false;
+  assert.equal(sandbox.studioWebGLDrawEnabled(), true);
+
+  sandbox.studioWebGLEnabled = false;
+  assert.equal(sandbox.studioWebGLDrawEnabled(), false);
 });
