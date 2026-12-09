@@ -4823,7 +4823,7 @@ async function togglePlayerPathDoor(wall,opening){
  await requestPlayerDoor('path-wall:'+openingIndex+':'+wall.id,!opening.open);
 }
 function updatePathOpening(wall,opening,changes){
- if(playing?roomProfile?.gm!==true:!wallCanEdit())return;
+ if(playing?roomProfile?.gm===false:!wallCanEdit())return;
  if(!sceneWallPaths().includes(wall)||!wall.openings.includes(opening))return;
  const next={...wall,openings:wall.openings.map(o=>o===opening?{...o,...changes}:o)};
  remember();areas.find(a=>a.shape==='appearance').wallPaths=sceneWallPaths().map(w=>w===wall?next:w);
@@ -4834,7 +4834,7 @@ function togglePathOpening(wall,opening,key){
  updatePathOpening(wall,opening,{[key]:!opening[key]});
 }
 function openPathDoorActions(wall,opening,button){
- if(opening?.kind!=='Door'||(playing?roomProfile?.gm!==true:!wallCanEdit()))return;
+ if(opening?.kind!=='Door'||(playing?roomProfile?.gm===false:!wallCanEdit()))return;
  visionMarkers.querySelector('[data-vision-actions]')?.remove();
  const strip=document.createElement('div');strip.dataset.visionActions='';
  strip.style.cssText='position:absolute;pointer-events:auto;display:flex;gap:4px;background:#222c26;padding:5px;border-radius:6px';
@@ -14511,7 +14511,7 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
      }else if(playing)togglePathOpening(current,currentOpening,door?'open':'shaded');
      else if(door)updatePathOpening(current,currentOpening,{open:!currentOpening.open});
      else editPathOpening(current,currentOpening);
-    },opening,nearby,door&&(playing?roomProfile?.gm===true:wallCanEdit())?(handle)=>{
+    },opening,nearby,door&&(playing?roomProfile?.gm!==false:wallCanEdit())?(handle)=>{
      const current=sceneWallPaths().find(pathWall=>pathWall.id===wall.id);
      const currentOpening=current&&compileWallPath(current).openings[index]?.opening;
      if(current&&currentOpening)openPathDoorActions(current,currentOpening,handle);
