@@ -10796,18 +10796,63 @@ function alignFoldedViews(originals,trims){
  });
 }
 let foldedDraft=null,foldedLook=null,foldedUploading=false;
+el('foldedDialog').querySelector('p').textContent='Drag a gold crop edge or enter pixels to trim. The shaded area is removed; the lower gold edge is the shared baseline.';
 const foldedTrimGroups=['Front','Back'].map(side=>['Left','Right','Top','Bottom'].map(edge=>'folded'+side+edge));
 const foldedTrimIds=foldedTrimGroups.flat();
 function previewFoldedStandee(){
  if(!foldedDraft?.halves)return;
- [foldedDraft.front,foldedDraft.back]=alignFoldedViews(foldedDraft.halves,foldedTrimGroups.map(ids=>ids.map(id=>Math.max(0,Math.trunc(Number(el(id).value)||0)))));
- for(const [id,view] of [['foldedFront',foldedDraft.front],['foldedBack',foldedDraft.back]]){
-  const tile=el(id),paint=tile.getContext('2d');
-  const scale=Math.min(tile.width/view.width,tile.height/view.height);
-  const width=view.width*scale,height=view.height*scale;
-  paint.clearRect(0,0,tile.width,tile.height);
-  paint.drawImage(view,(tile.width-width)/2,tile.height-height,width,height);
+ const trims=foldedTrimGroups.map(ids=>ids.map(id=>Math.max(0,Math.trunc(Number(el(id).value)||0))));
+ [foldedDraft.front,foldedDraft.back]=alignFoldedViews(foldedDraft.halves,trims);
+ for(const [id,index] of [['foldedFront',0],['foldedBack',1]])drawFoldedTrimPreview(el(id),foldedDraft.halves[index],trims[index],index);
+}
+function drawFoldedTrimPreview(canvas,half,trims,index){
+ const paint=canvas.getContext('2d'),scale=Math.min(canvas.width/half.tile.width,canvas.height/half.tile.height);
+ const width=half.tile.width*scale,height=half.tile.height*scale,left=(canvas.width-width)/2,top=(canvas.height-height)/2;
+ const trimLeft=Math.min(trims[0],half.width-1),trimTop=Math.min(trims[2],half.height-1);
+ const cropWidth=Math.max(1,half.width-trimLeft-trims[1]),cropHeight=Math.max(1,half.height-trimTop-trims[3]);
+ const cropLeft=left+(half.left+trimLeft)*scale,cropRight=left+(half.left+trimLeft+cropWidth)*scale;
+ const cropTop=top+(half.top+trimTop)*scale,cropBottom=top+(half.top+trimTop+cropHeight)*scale;
+ paint.clearRect(0,0,canvas.width,canvas.height);
+ paint.drawImage(half.tile,left,top,width,height);
+ paint.fillStyle='#160f0bc2';
+ paint.fillRect(left,top,Math.max(0,cropLeft-left),height);
+ paint.fillRect(cropRight,top,Math.max(0,left+width-cropRight),height);
+ paint.fillRect(cropLeft,top,Math.max(0,cropRight-cropLeft),Math.max(0,cropTop-top));
+ paint.fillRect(cropLeft,cropBottom,Math.max(0,cropRight-cropLeft),Math.max(0,top+height-cropBottom));
+ paint.strokeStyle='#f2c36d';paint.lineWidth=2;paint.strokeRect(cropLeft,cropTop,cropRight-cropLeft,cropBottom-cropTop);
+ paint.fillStyle='#f2c36d';
+ for(const [x,y] of [[cropLeft,(cropTop+cropBottom)/2],[cropRight,(cropTop+cropBottom)/2],[(cropLeft+cropRight)/2,cropTop],[(cropLeft+cropRight)/2,cropBottom]]){
+  paint.beginPath();paint.arc(x,y,4,0,Math.PI*2);paint.fill();
  }
+ foldedDraft.trimGeometry??=[];
+ foldedDraft.trimGeometry[index]={left,top,scale,cropLeft,cropRight,cropTop,cropBottom};
+}
+for(const [id,index] of [['foldedFront',0],['foldedBack',1]]){
+ const canvas=el(id);canvas.width=256;canvas.height=384;canvas.style.touchAction='none';canvas.style.cursor='crosshair';
+ canvas.addEventListener('pointerdown',event=>{
+  const half=foldedDraft?.halves?.[index],geometry=foldedDraft?.trimGeometry?.[index];
+  if(!half||foldedDraft.uploading||!geometry)return;
+  const rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height;
+  const g=geometry,within=(v,a,b)=>v>=a-18&&v<=b+18;
+  const choices=[['left',Math.abs(x-g.cropLeft),within(y,g.cropTop,g.cropBottom)],['right',Math.abs(x-g.cropRight),within(y,g.cropTop,g.cropBottom)],['top',Math.abs(y-g.cropTop),within(x,g.cropLeft,g.cropRight)],['bottom',Math.abs(y-g.cropBottom),within(x,g.cropLeft,g.cropRight)]]
+   .filter(([,distance,near])=>near&&distance<=18).sort((a,b)=>a[1]-b[1]);
+  if(!choices.length)return;
+  foldedDraft.trimDrag={index,edge:choices[0][0],pointerId:event.pointerId};canvas.setPointerCapture(event.pointerId);event.preventDefault();
+ });
+ canvas.addEventListener('pointermove',event=>{
+  const drag=foldedDraft?.trimDrag,half=foldedDraft?.halves?.[index],geometry=foldedDraft?.trimGeometry?.[index];
+  if(!drag||drag.index!==index||drag.pointerId!==event.pointerId||!half||!geometry||foldedDraft.uploading)return;
+  const rect=canvas.getBoundingClientRect(),x=(event.clientX-rect.left)*canvas.width/rect.width,y=(event.clientY-rect.top)*canvas.height/rect.height;
+  const dataX=Math.max(0,Math.min(half.tile.width,(x-geometry.left)/geometry.scale)),dataY=Math.max(0,Math.min(half.tile.height,(y-geometry.top)/geometry.scale));
+  const ids=foldedTrimGroups[index],values=ids.map(id=>Math.max(0,Math.trunc(Number(el(id).value)||0)));
+  if(drag.edge==='left')el(ids[0]).value=Math.max(0,Math.min(half.width-values[1]-1,Math.round(dataX-half.left)));
+  if(drag.edge==='right')el(ids[1]).value=Math.max(0,Math.min(half.width-values[0]-1,Math.round(half.left+half.width-dataX)));
+  if(drag.edge==='top')el(ids[2]).value=Math.max(0,Math.min(half.height-values[3]-1,Math.round(dataY-half.top)));
+  if(drag.edge==='bottom')el(ids[3]).value=Math.max(0,Math.min(half.height-values[2]-1,Math.round(half.top+half.height-dataY)));
+  previewFoldedStandee();event.preventDefault();
+ });
+ const endTrimDrag=event=>{if(foldedDraft?.trimDrag?.index===index&&foldedDraft.trimDrag.pointerId===event.pointerId)foldedDraft.trimDrag=null};
+ canvas.addEventListener('pointerup',endTrimDrag);canvas.addEventListener('pointercancel',endTrimDrag);
 }
 el('foldedArt').onclick=()=>{foldedLook=null;el('foldedFile').click()};
 el('uploadFoldedLook').onclick=()=>{
