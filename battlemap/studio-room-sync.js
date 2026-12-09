@@ -788,6 +788,7 @@ async function syncRoomOnce(){
    if(roomProfile)return;
    delete lobby.scene;
    roomState=lobby;
+   if(el('scenePauseIndicator'))el('scenePauseIndicator').hidden=true;
    const profiles=roomState.profiles||[];
    roomOptions(el('roomProfile'),profiles.map(p=>p?.name).filter(n=>typeof n==='string'&&n.trim()&&!['gm1000','gm2000'].includes(n.toLowerCase())));
    updateCharacterChoices();el('roomLobbyStatus').textContent=sessionStorage.getItem('battlemap.signOutNotice')||'';
@@ -925,6 +926,10 @@ async function syncRoomOnce(){
    if(update.paused&&carry){endMovementPreview();carry=null;ghost=null;drag=null;route=null}
 
   }
+  // Shared pause indicator: only the scene actually displayed, not a detached GM draft.
+  const pauseIndicator=el('scenePauseIndicator');
+  if(pauseIndicator)pauseIndicator.hidden=!(ready&&update.sceneId&&update.paused&&
+   (!roomProfile.gm||(roomDraftAttached&&currentSceneId===update.sceneId))&&el('roomLobby').hidden);
   el('roomTurnState').hidden=!roomProfile.gm&&!ready;
   const draftName=roomProfile.gm&&scenes.find(scene=>scene.id===currentSceneId)?.name;
   const editingDraft=draftName&&(!roomDraftAttached||roomState.sceneId!==currentSceneId);
@@ -1140,6 +1145,7 @@ campaignSpellButtons[0].onclick=()=>changeCampaignSpellSharing('share');
 campaignSpellButtons[1].onclick=()=>changeCampaignSpellSharing('unshare');
 
 function enterRoom(profile){
+ if(el('scenePauseIndicator'))el('scenePauseIndicator').hidden=true;
  sessionStorage.removeItem('battlemap.signOutNotice');
  if(roomProfile?.token!==profile.token&&typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
  resetScenePanel();
