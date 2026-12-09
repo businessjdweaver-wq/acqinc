@@ -2,7 +2,7 @@
 const roomApi='https://burtvenqfzextswpjziw.supabase.co/rest/v1/rpc/battlemap_room_';
 const roomKey="sb_publishable_eKBLY77ZQR4GKCKAuuMu_g_NCYupdt1";
 let restoreActiveRoom=false;
-let roomRevision=-1,roomState={},roomMoving=false,roomDraftTitle='Battlemap',roomDraftAttached=false;
+let roomProfile=null,roomRevision=-1,roomState={},roomMoving=false,roomDraftTitle='Battlemap',roomDraftAttached=false;
 const roomBackoff=(failures,base=450)=>Math.round(Math.min(20000,base*2**Math.min(6,Math.max(0,failures-1)))*(.8+Math.random()*.4));
 let roomFailureCount=0,roomRetryAt=0,roomPatchPending=false,roomPatchFailures=0;
 function roomConnection(label,issue=false){
@@ -414,7 +414,7 @@ function mergeRoomPathDoorState(local,prior,remote){
   let changed=false;
   const openings=wall.openings.map((opening,index)=>{
    const previous=before.openings[index],next=after.openings[index];
-   if(!['Door','Portcullis'].includes(opening.kind)||!previous||!next||opening.open!==previous.open||next.open===previous.open)return opening;
+   if(opening.kind!=='Door'||!previous||!next||opening.open!==previous.open||next.open===previous.open)return opening;
    const geometry=o=>[o.kind,o.at,o.width,o.height,o.sill];
    if(canonicalSceneValue(geometry(opening))!==canonicalSceneValue(geometry(previous))||
     canonicalSceneValue(geometry(next))!==canonicalSceneValue(geometry(previous)))return opening;
@@ -1188,9 +1188,7 @@ el('roomJoin').onsubmit=async e=>{
   const profile={...result,name,character,characterKey:choice};
   sessionStorage.setItem(roomActivityKey,String(Date.now()));
   sessionStorage.setItem('battlemap.roomProfile',JSON.stringify(profile));
-  el('roomPassword').value='';
-  el('roomLobbyStatus').textContent='Loading workspace…';
-  await ensureStudioStarted();enterRoom(profile);
+  el('roomPassword').value='';enterRoom(profile);
  }catch(err){el('roomLobbyStatus').textContent=err.message}
  finally{el('roomLoad').disabled=false}
 };
@@ -1269,10 +1267,6 @@ async function reconnectSavedGmSession(profile){
   }
  }
 }
-let studioStartup;
-function ensureStudioStarted(){
- return studioStartup??=Promise.resolve().then(()=>{initializeWallPaths();return startStudio()});
-}
 async function startRoom(){
  let saved;
  try{saved=JSON.parse(sessionStorage.getItem('battlemap.roomProfile'))}catch{}
@@ -1290,10 +1284,7 @@ async function startRoom(){
    saved=null;
   }
  }
- if(saved?.token){
-  el('roomLobbyStatus').textContent='Restoring workspace…';
-  await ensureStudioStarted();enterRoom(saved);
- }else pollRoom();
+ if(saved?.token)enterRoom(saved);else pollRoom();
  let lastCheck=0;
  setInterval(()=>{
   const now=Date.now(),delay=roomProfile?5000:12000;
@@ -1343,8 +1334,5 @@ async function startStudio(){
 else window.addEventListener('resize',draw);
  refresh();
 }
-startRoom().catch(error=>{
- console.error('Battlemap startup failed',error);
- el('roomLobby').hidden=false;
- el('roomLobbyStatus').textContent='Startup failed: '+error.message;
-});
+initializeWallPaths();
+startStudio().then(startRoom);

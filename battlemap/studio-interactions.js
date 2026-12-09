@@ -2744,51 +2744,19 @@ function editJournalPin(pin){
  renderJournalNode();
  journalDialog.showModal();
 }
-const journalNodeFields=document.createElement('div');
-journalNodeFields.id='journalNodeFields';journalNodeFields.className='bar';
-journalNodeFields.setAttribute('aria-label','Session Planner fields');
-el('journalResults').after(journalNodeFields);
-let journalSelectedField=null;
 function renderJournalNode(){
  const node=journalDraft?.node;
- const entries=[];
- if(node&&Object.hasOwn(node,'title'))entries.push(['title','Title',node.title]);
- if(node&&Object.hasOwn(node,'summary'))entries.push(['summary','Summary',node.summary]);
- if(node?.fields&&typeof node.fields==='object')for(const [key,value] of Object.entries(node.fields))entries.push(['field:'+key,key,value]);
- journalNodeFields.replaceChildren();
- if(!entries.some(([key])=>key===journalSelectedField))journalSelectedField=entries[0]?.[0]??null;
- const format=value=>typeof value==='string'?value:value==null?'':JSON.stringify(value,null,2);
- for(const [key,label,value] of entries){
-  const button=catalogButton(label,()=>{journalSelectedField=key;renderJournalNode()});
-  button.setAttribute('aria-pressed',String(key===journalSelectedField));
-  if(key===journalSelectedField)button.style.outline='2px solid #d5a84f';
-  journalNodeFields.append(button);
- }
- const selectedEntry=entries.find(([key])=>key===journalSelectedField);
- const text=selectedEntry?format(selectedEntry[2]):'';
+ const text=node?[node.title,node.summary,...Object.entries(node.fields||{}).filter(([,value])=>typeof value==='string'&&value).map(([key,value])=>key+'  '+value)].filter(Boolean).join('\n\n'):'';
  el('journalContent').textContent=text;
  const rolls=el('journalRolls');
  rolls.replaceChildren();
- const source=[text,el('journalNotes').value].join(' ');
+ const source=[text,el('journalNotes').value,node?JSON.stringify(node.fields||{}):''].join(' ');
  const formulas=new Set((source.match(/\b\d+d\d+(?:\s*[+-]\s*\d+)?\b/gi)||[]).map(value=>value.replace(/\s/g,'')));
  for(const formula of formulas)rolls.append(catalogButton('Roll '+formula,()=>{
   const roll=chatRoll(formula);
   el('journalStatus').textContent=roll?roll.formula+' → '+roll.total:'Unsupported dice formula.';
  }));
 }
-document.addEventListener('keydown',event=>{
- if(!(event.ctrlKey||event.metaKey)||event.altKey||event.shiftKey||event.key.toLowerCase()!=='b'||
-    !journalDialog.open||!journalDraft?.node||!journalSelectedField||
-    event.target?.matches?.('input,textarea,select,[contenteditable]'))return;
- const node=journalDraft.node,field=journalSelectedField;
- const value=field==='title'?node.title:field==='summary'?node.summary:node.fields?.[field.slice(6)];
- if(value==null||value==='')return;
- event.preventDefault();event.stopPropagation();
- const label=field==='title'?'Title':field==='summary'?'Summary':field.slice(6);
- const body=typeof value==='string'?value:JSON.stringify(value,null,2);
- void postChat('Session Planner · '+(node.title||'Journal flag')+' · '+label+'\n'+body,'public');
- el('journalStatus').textContent='Selected field posted to Chat.';
-},true);
 el('journalNotes').oninput=renderJournalNode;
 el('journalFind').onclick=async()=>{
  const draft=journalDraft,query=el('journalSearch').value.trim().toLowerCase();
@@ -2852,7 +2820,7 @@ el('journalCancel').onclick=()=>journalDialog.close();
 journalDialog.onclose=()=>{journalDraft=null};
 const detachedPanels=new Map();
 const panelKeys=['rolls','initiative','resources'];
-const panelPlacement={rolls:{detached:false},initiative:{detached:false},resources:{detached:false}};
+const panelPlacement={rolls:{},initiative:{},resources:{}};
 function windowBounds(win){
  return {left:win.screenX,top:win.screenY,width:win.outerWidth,height:win.outerHeight};
 }
@@ -5802,7 +5770,3 @@ el('naturalTerrainForm').onsubmit=event=>{
  refresh();
  message('Natural raised terrain updated.');
 };
-
-// Start with the workspace visible and docked. Scene-saved panel views are
-// restored when that scene opens and take precedence over this first-run default.
-showRolls(true);
