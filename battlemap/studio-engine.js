@@ -978,13 +978,14 @@ function standeeSizeIndex(p){
  return i>=0?i:Math.max(2,Math.min(standeeSizes.length-1,(Number.isInteger(p.size)?p.size:1)+1));
 }
 function standeeScale(p){return standeeSizes[standeeSizeIndex(p)].scale}
+function standeeArtScale(p){return p.miniature?.enabled?1:Math.max(.25,Math.min(3,Number(activeStandeeLook(p)?.artScale)||1))}
 function standeeGridPixelSize(){
  // The calibration changes the physical size of a 5-foot VTT cell.
  // Sprite artwork must follow that same scale, not the uncalibrated S.
  const c=activeGridCalibration();
  return S*(c?Math.hypot(c.xx,c.xy):1);
 }
-function standeeArtHeight(p){return p.conditions?.includes('dead')?0:standeeGridPixelSize()*p.size*(p.size>1?1.4:1.25)*standeeScale(p)}
+function standeeArtHeight(p){return p.conditions?.includes('dead')?0:standeeGridPixelSize()*p.size*(p.size>1?1.4:1.25)*standeeScale(p)*standeeArtScale(p)}
 const defaultFacingHeading=Math.PI/2+.64;
 function facingForHeading(heading){return (Math.round((defaultFacingHeading-heading)*180/Math.PI)%360+360)%360}
 function faceHeading(token,heading){token.facing=facingForHeading(heading)}
@@ -1581,9 +1582,11 @@ function drawStandee(p,preview){
  }
  const frontness=Math.cos(standeeViewAngle({facing}));
  const look=activeStandeeLook(p);
- const width=baseWidth*standeeProfileWidth(frontness,p,look);
- const projected=[[x-width/2,y-height],[x+width/2,y-height],[x+width/2,y],[x-width/2,y]];
- faces.push({projected,p,z:null,preview,depth:z+.22,standee:true,baseWidth,facing,frontness,dead});
+ const artPerspectiveWidth=baseWidth*standeeProfileWidth(frontness,p,look);
+ const artSources=[look?.front||p.src||defaultStandeeLook(p).front,look?.back||(!p.src&&!look?.front?defaultStandeeLook(p).back:'')];
+ const artWidth=artSources.reduce((max,src)=>{const image=src&&getArt(src);return image?.complete&&image.naturalWidth&&image.naturalHeight?Math.max(max,height*image.naturalWidth/image.naturalHeight*artPerspectiveWidth/baseWidth):max},artPerspectiveWidth);
+ const projected=[[x-artWidth/2,y-height],[x+artWidth/2,y-height],[x+artWidth/2,y],[x-artWidth/2,y]];
+ faces.push({projected,p,z:null,preview,depth:z+.22,standee:true,baseWidth,artPerspectiveWidth,facing,frontness,dead});
 }
 // The shared timestamp carries no HP value and expires visually on each client.
 let damageFlashTimer=null;
@@ -1719,8 +1722,8 @@ function paintStandee(f){
  const art=ready(facingArt)?facingArt:ready(fallbackArt)?fallbackArt:null;
  if(art){
   const h=c[1]-a[1];
-  const fit=Math.min(f.baseWidth/art.naturalWidth,h/art.naturalHeight);
-  const aw=art.naturalWidth*fit*(w/f.baseWidth),ah=art.naturalHeight*fit;
+  const fit=Math.min(f.baseWidth*standeeArtScale(p)/art.naturalWidth,h/art.naturalHeight);
+  const aw=art.naturalWidth*fit*((f.artPerspectiveWidth??w)/f.baseWidth),ah=art.naturalHeight*fit;
   f.artTop=y-ah;
   const sharedRear=f.frontness<0&&!useBackFill&&art===frontArt&&(look?.sameImage||!back||back===front);
   const surface=useBackFill?standeeBackSurface(art,look):sharedRear?standeeSharedRearSurface(art):art;
@@ -15339,7 +15342,7 @@ function defaultStandeeLook(token){
   back:model&&!token.src?new URL('art/'+model+'-back.svg',location.href).href:''};
 }
 function standeeLookControlState(){
- return {name:el('artLookName').value.trim(),front:el('artFront').value.trim(),back:el('artBack').value.trim(),
+ return {artScale:Number(el('miniatureArtScale').value)/100,name:el('artLookName').value.trim(),front:el('artFront').value.trim(),back:el('artBack').value.trim(),
   sameImage:el('sameStandeeImage').checked,backFill:el('standeeBackFill').value,backColor:el('standeeBackColor').value,
   backEnd:el('standeeBackEnd').value,sideThickness:el('standeeSideThickness').value};
 }
@@ -15365,8 +15368,8 @@ function readLook(){
   const backFill=el('standeeBackFill').value,sideThickness=roomProfile?.gm===false?Math.max(25,Math.min(75,Number(el('standeeSideThickness').value)||50)):Number(el('standeeSideThickness').value);
   const controls=standeeLookControlState(),baseline=artDraft.originalLookControls?.get(artDraft.index);
   if(baseline&&JSON.stringify(controls)!==JSON.stringify(baseline)){artDraft.lookControlEdited??=new Set();artDraft.lookControlEdited.add(artDraft.index)}
-  const previous=artDraft.looks[artDraft.index];
- artDraft.looks[artDraft.index]={...(previous.base?{base:previous.base}:{}),name,front,back,sameImage:el('sameStandeeImage').checked,backFill,
+  const previous=artDraft.looks[artDraft.index],artScale=Number(el('miniatureArtScale').value)/100;
+ artDraft.looks[artDraft.index]={...(previous.base?{base:previous.base}:{}),...(artScale!==1?{artScale}:{}),name,front,back,sameImage:el('sameStandeeImage').checked,backFill,
   backColor:el('standeeBackColor').value,backEnd:el('standeeBackEnd').value,
   ...(sideThickness?{sideThickness}:{})};
   el('artError').textContent='';return true;
@@ -15390,7 +15393,8 @@ function showLook(){
   const option=document.createElement('option');option.value=i;option.textContent=look.name;select.append(option);
  });
  select.value=artDraft.index;
- const {name,front,back,sameImage,backFill,backColor,backEnd,sideThickness}=artDraft.looks[artDraft.index];
+ const {name,front,back,sameImage,backFill,backColor,backEnd,sideThickness,artScale}=artDraft.looks[artDraft.index];
+ el('miniatureArtScale').value=String(Math.round((artScale??1)*100));
  el('standeeBackFill').value=backFill||'front';
  el('standeeBackColor').value=backColor||'#252d36';
  el('standeeBackEnd').value=backEnd||'#708496';
