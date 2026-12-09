@@ -2273,6 +2273,12 @@ function heldGridSurface(f){
  if(!localGridOverride||!f.p||f.preview||f.standee||f.shadow||f.doorFace||f.fixtureFace||f.pathWall||f.canopy!==undefined||f.sceneryArt||f.z===null||!f.world?.length)return false;
  return f.volumeTop||f.p.type==='ropeBridge'||f.world.every(v=>Math.abs(v[2]-f.world[0][2])<1e-7);
 }
+function groundPatchGridStroke(){
+ // Visibility-refined floor faces can have arbitrary boundaries. While G is
+ // held, draw their grid from world coordinates instead of stroking those
+ // temporary fog/light patch edges.
+ return localGridOverride?null:gridVisible()&&gridOpacity()>0?gridStrokeColor():null;
+}
 function drawAlignedSurfaceGrid(f){
  if(!f.world?.length)return;
  const vertices=f.world.map(([x,y,z])=>[...worldToGrid(x,y),z]);
@@ -2294,7 +2300,9 @@ function drawAlignedSurfaceGrid(f){
  ctx.save();ctx.strokeStyle=gridStrokeColor();ctx.lineWidth=1.8;ctx.stroke(path);ctx.restore();
 }
 function drawVolumeGrid(f,paths){
- if(localGridOverride){drawAlignedSurfaceGrid(f);return}
+ // Held grids are drawn once, after surface shading, by the face painter.
+ // This helper paints the regular volume grid only when the override is off.
+ if(localGridOverride)return;
  let levels=paths.get(f.p);
  if(!levels){levels=new Map();paths.set(f.p,levels)}
  let path=levels.get(f.z);
@@ -2305,7 +2313,7 @@ function drawVolumeGrid(f,paths){
   for(let i=1;i<d;i++){path.moveTo(...point(x,y+i,z).slice(0,2));path.lineTo(...point(x+w,y+i,z).slice(0,2))}
   levels.set(z,path);
  }
- ctx.save();ctx.strokeStyle=localGridOverride?gridStrokeColor():'#58473585';if(localGridOverride)ctx.lineWidth=1.8;ctx.stroke(path);ctx.restore();
+ ctx.save();ctx.strokeStyle='#58473585';ctx.stroke(path);ctx.restore();
 }
 function volumeHandles(p){
  if(p.form==='corners'){
@@ -7864,9 +7872,10 @@ function draw(action,reusePan=false){
  const toggle=el('studioWebGLToggle');
  toggle.hidden=roomProfile?.gm===false;
  const recovering=studioGraphicsRecovery.state==='waiting';
- toggle.textContent=recovering?'Keep Standard renderer':webgl?'Renderer: WebGL':'Renderer: Standard';
- toggle.title=webglUnavailableReason||'Switch between the standard and WebGL renderers';
- toggle.setAttribute('aria-pressed',String(webgl));
+ const targetOnly=!playing||!!webglUnavailableReason;
+ toggle.textContent=recovering?'Keep Standard renderer':targetOnly?'3D Play renderer: '+(studioWebGLEnabled?'WebGL':'Standard'):webgl?'Renderer: WebGL':'Renderer: Standard';
+ toggle.title=targetOnly?'Choose the renderer for eligible 3D Play views; this view uses Standard. '+(webglUnavailableReason||'WebGL is not used in Build mode.'):'Switch between the standard and WebGL renderers';
+ toggle.setAttribute('aria-pressed',String(targetOnly?studioWebGLEnabled:webgl));
  if(!webgl){
   if(studioWebGL?.layer.style.transform){
    studioWebGL.layer.style.transform='';
@@ -9376,7 +9385,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
     else{
      const groundPainted=!f.p&&paintedOverviewGround;
      polygon(f.projected,groundPainted?'#0000':studioWebGLBaseColor(f,theme)||f.leafColor||f.fill,
-      f.p?(localGridOverride&&f.z!==null?gridStrokeColor():'#52575b77'):gridVisible()&&gridOpacity()>0?gridStrokeColor():null);
+      f.p?'#52575b77':groundPatchGridStroke());
+     if(localGridOverride&&!f.p)drawAlignedSurfaceGrid(f);
      if(f.p?.groundSurface&&f.z!==null)paintFloorImageOnFace(floorImage,f);
     }
    }
@@ -9384,7 +9394,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   }
   if(!f.p){
    ctx.globalAlpha=1;
-   if(!lowGrid)polygon(f.projected,paintedGround?'#0000':f.fill,gridVisible()&&gridOpacity()>0?gridStrokeColor():null);
+   if(!lowGrid)polygon(f.projected,paintedGround?'#0000':f.fill,groundPatchGridStroke());
    if(!fog&&interiorVision&&f.world){
     const [x,y]=f.world[0],target=[x+.5,y+.5,0];
     if(interiorVision.rooms.some(a=>a.origin[2]===0&&target[0]>=a.origin[0]&&target[0]<a.origin[0]+a.size&&target[1]>=a.origin[1]&&target[1]<a.origin[1]+a.depth)&&!interiorVision.visible(target)){
@@ -9515,9 +9525,6 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    }
    measurePaint('volumeGrid',()=>drawVolumeGrid(f,volumeGridPaths));
    if(fog)ctx.restore();
-  }
-  if(heldGridSurface(f)&&(!f.volumeTop||f.p.terrainYaw)){
-   ctx.save();ctx.beginPath();f.projected.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.clip();drawVolumeGrid(f,volumeGridPaths);ctx.restore();
   }
   const pigment=f.p?.wash?.[f.edge??4];
   if(pigment&&!f.preview){

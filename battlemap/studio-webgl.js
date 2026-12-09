@@ -74,13 +74,12 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  uniform highp sampler2DArray terrainTextures;
  uniform float terrainOpacity;
  uniform vec3 gridColor;
- uniform vec2 gridPixelSpan;
  flat in float drawGrid;
  out vec4 pixel;
  void main(){
   // Differentiate the continuous coordinates before wrapping; derivatives of
   // wrapped coordinates would vary at cell boundaries.
-  vec2 cell=abs(tile-round(tile))/max(min(fwidth(tile),gridPixelSpan),vec2(.0001));
+  vec2 cell=abs(tile-round(tile))/max(fwidth(tile),vec2(.0001));
   float line=drawGrid*(1.-smoothstep(.08,.85,min(cell.x,cell.y)));
   vec3 surface=tint;
   if(materialIndex>=0.){
@@ -118,7 +117,6 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  const floorBase=gl.getUniformLocation(program,'floorBase');
  const terrainOpacity=gl.getUniformLocation(program,'terrainOpacity');
  const gridColor=gl.getUniformLocation(program,'gridColor');
- const gridPixelSpan=gl.getUniformLocation(program,'gridPixelSpan');
  const miniaturePass=createStudioMiniaturePass(gl,shader,redrawStudioMiniatureGeometry);
  const floorTexture=gl.createTexture();
  gl.bindTexture(gl.TEXTURE_2D,floorTexture);
@@ -197,7 +195,6 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   }
   gl.uniform1f(terrainOpacity,1);
   gl.uniform3fv(gridColor,lineColor||[.3,.3,.3]);
-  gl.uniform2fv(gridPixelSpan,lastView.gridPixelSpan||[1,1]);
   if(cutawayKey){
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,cutawayBuffer);
    gl.drawElements(gl.TRIANGLES,opaqueCount,gl.UNSIGNED_INT,0);
@@ -623,9 +620,16 @@ function toggleStudioWebGL(){
   draw('WebGL toggle');
   return;
  }
+ const unavailable=studioWebGLUnavailableReason();
+ if(!playing||unavailable){
+  // Build and non-WebGL views can choose which renderer to use when the DM
+  // enters an eligible 3D Play view. Do not start a renderer in these modes.
+  studioWebGLEnabled=!studioWebGLEnabled;
+  studioWebGLFrame=null;
+  draw('WebGL target');
+  return;
+ }
  if(!studioWebGLEnabled){
-  const reason=studioWebGLUnavailableReason();
-  if(reason){message(reason);return}
   studioGraphicsRetry();
   return;
  }
@@ -688,8 +692,7 @@ function studioWebGLDrawTerrain(appearance,{origin,axes},miniatures){
  matrix.push(2*origin[0]/W-1,1-2*origin[1]/H,-origin[2]/512,1);
  const g0=worldToGrid(0,0),gx=worldToGrid(1,0),gy=worldToGrid(0,1);
  const heldGridMapping=new Float32Array([gx[0]-g0[0],gx[1]-g0[1],0,gy[0]-g0[0],gy[1]-g0[1],0,g0[0],g0[1],1]);
- const pixelSpan=localGridOverride&&topDown?Math.max(.0001,2/(S*ratio)):1;
- studioWebGL.draw({gridPixelSpan:[pixelSpan,pixelSpan],heldGrid:localGridOverride,heldGridMapping,matrix:new Float32Array(matrix),width:canvas.width,height:canvas.height,
+ studioWebGL.draw({heldGrid:localGridOverride,heldGridMapping,matrix:new Float32Array(matrix),width:canvas.width,height:canvas.height,
   background:studioWebGLColor(studioWebGLBackgroundColor(appearance)).slice(0,3),
   gridColor:studioWebGLColor(gridColor()).slice(0,3),miniatures});
  canvas.classList.add('studioWebGLActive');
