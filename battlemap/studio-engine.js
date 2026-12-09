@@ -1584,7 +1584,7 @@ function drawStandee(p,preview){
  const look=activeStandeeLook(p);
  const artPerspectiveWidth=baseWidth*standeeProfileWidth(frontness,p,look);
  const artSources=[look?.front||p.src||defaultStandeeLook(p).front,look?.back||(!p.src&&!look?.front?defaultStandeeLook(p).back:'')];
- const artWidth=artSources.reduce((max,src)=>{const image=src&&getArt(src);return image?.complete&&image.naturalWidth&&image.naturalHeight?Math.max(max,height*image.naturalWidth/image.naturalHeight*artPerspectiveWidth/baseWidth):max},artPerspectiveWidth);
+ const artWidth=artSources.reduce((max,src)=>{const image=src&&getArt(src);if(!image?.complete||!image.naturalWidth||!image.naturalHeight)return max;const fit=Math.min(baseWidth*standeeArtScale(p)/image.naturalWidth,height/image.naturalHeight);return Math.max(max,image.naturalWidth*fit*artPerspectiveWidth/baseWidth)},artPerspectiveWidth);
  const projected=[[x-artWidth/2,y-height],[x+artWidth/2,y-height],[x+artWidth/2,y],[x-artWidth/2,y]];
  faces.push({projected,p,z:null,preview,depth:z+.22,standee:true,baseWidth,artPerspectiveWidth,facing,frontness,dead});
 }
