@@ -2403,46 +2403,6 @@ function updateCylinderPlatformSettings(){
 }
 el('cylinderOpening').oninput=updateCylinderPlatformSettings;
 el('cylinderRailings').onchange=updateCylinderPlatformSettings;
-function crenellationNotches(length,merlon,gap,offset=0,limit=32){
- if(![length,merlon,gap,offset,limit].every(Number.isFinite)||length<=0||merlon<=0||gap<=0||limit<1)return null;
- const period=merlon+gap,notches=[];
- const first=Math.floor((-offset-merlon-gap)/period)-1,last=Math.ceil((length-offset)/period)+1;
- for(let k=first;k<=last;k++){
-  const start=offset+merlon+k*period,end=start+gap;
-  const clippedStart=Math.max(0,start),clippedEnd=Math.min(length,end);
-  if(clippedStart<clippedEnd){
-   notches.push({start:clippedStart,end:clippedEnd});
-   if(notches.length>limit)return null;
-  }
- }
- return notches;
-}
-function crenellationCutVolumes(block,edge,settings,subtract,maxNotches=32){
- if(!block||block.type!=='volume'||block.form||block.cut||block.cuts?.some(Boolean)||
-  block.terrainShape||block.terrainYaw||!Number.isInteger(edge)||edge<0||edge>3||typeof subtract!=='function')return null;
- const raw=block.extents??[];
- if(raw.length<3||raw.some(value=>!Number.isFinite(value)||value<=0))return null;
- const [w,d,h]=block.r%2?[raw[1],raw[0],raw[2]]:raw;
- const depth=Number(settings.depth),inset=Number(settings.inset);
- if(!Number.isFinite(depth)||depth<=0||depth>h||!Number.isFinite(inset)||inset<=0||inset>(edge<2?w:d))return null;
- const length=edge<2?d:w;
- const notches=crenellationNotches(length,Number(settings.merlon),Number(settings.gap),Number(settings.offset),maxNotches);
- if(!notches?.length)return null;
- let pieces=[block];
- for(const notch of notches){
-  const span=notch.end-notch.start;
-  const offset=edge===0?[0,notch.start,h-depth]:edge===1?[w-inset,notch.start,h-depth]:
-   edge===2?[notch.start,0,h-depth]:[notch.start,d-inset,h-depth];
-  const size=edge<2?[inset,span,depth]:[span,inset,depth];
-  const next=[];
-  for(const piece of pieces){
-   const result=subtract(piece,offset,size);
-   next.push(...(result??[piece]));
-  }
-  pieces=next;
- }
- return {pieces,notchCount:notches.length};
-}
 function subtractVolume(block,offset,size){
  const dimensionsWorld=dimensions(block),origin=[block.x,block.y,block.z];
  const lo=offset.map((v,i)=>Math.max(0,v)),hi=offset.map((v,i)=>Math.min(dimensionsWorld[i],v+size[i]));
@@ -2464,22 +2424,6 @@ function subtractVolume(block,offset,size){
 }
 el('volumeSubtract').onclick=()=>startBoxCutter(false);
 el('halfCutter').onclick=()=>startBoxCutter(true);
-function cutCrenellationEdge(p,edge){
- if(drag.changed)return;
- const settings={merlon:Number(el('merlonWidth').value),gap:Number(el('gapWidth').value),
-  depth:Number(el('cutDepth').value),inset:Number(el('crenellationInset').value),
-  offset:Number(el('crenellationOffset').value)};
- const result=crenellationCutVolumes(p,edge,settings,subtractVolume);
- if(!result){
-  message('Crenellation needs an unshaped box volume, a valid edge, and at most 32 notches.');return;
- }
- const terrain=pieces.flatMap(piece=>piece===p?result.pieces:[piece]);
- if(tokens.some(t=>!supported(t,terrain))||areas.some(a=>a.shape==='difficult'&&!validDifficultTerrain(a,terrain))){
-  message('Move supported standees or difficult terrain off the cut first.');return;
- }
- remember();drag.changed=true;pieces=terrain;group.delete(p);if(selected===p)selected=null;
- refresh();message('Crenellation cut: '+result.notchCount+' notch'+(result.notchCount===1?'':'es')+'.');
-}
 function startBoxCutter(half){
  if(playing||terrainLocked||selected?.type!=='volume'||selected.form)return;
  const target=selected,[w,d,h]=dimensions(target);
@@ -3858,7 +3802,6 @@ function wallStopsMovement(solid){
 function wallPassage(solid){
  const {wall,opening}=solid;
  if(!opening)return {sight:wall.sight,light:wall.light};
- if(opening.kind==='Portcullis'&&!opening.open)return {sight:true,light:.45};
  const clear=opening.kind==='Door'?opening.open:!opening.shaded;
  return {sight:clear,light:clear?1:0};
 }
@@ -4044,23 +3987,15 @@ function renderPathOpening({poly,z,top,wall,opening}){
  const emit=(points,color,reverse)=>{
   face(points,color,owner,null,false);
   mark(false,reverse);
-  if(opening.kind!=='Window'&&!opening.open)
+  if(opening.kind==='Door'&&!opening.open)
    setDoorFaceLighting(faces.at(-1),left,normal,wall.thickness/2+.015);
  };
  // A plan-view marker remains pickable above the lintel.
  if(topDown){
   const depth=Math.max(.08,wall.thickness/2);
-  const cap=wall.z+wall.height-z+.001;
-  emit([world(0,-depth,cap),world(width,-depth,cap),world(width,depth,cap),world(0,depth,cap)],
-   opening.kind==='Portcullis'?(opening.open?'#66716d':'#4f5962'):opening.kind==='Door'?(opening.open?'#68b592':'#71482e'):(opening.shaded?opening.coverColor??'#8b6546':opening.glassTint??'#89b6c7'));
-  if(opening.kind==='Portcullis'){
-   const spacing=Math.max(.12,Math.min(1,opening.barSpacing??.5)),count=Math.max(1,Math.ceil(width/spacing));
-   for(let i=1;i<count;i++){
-    const u=width*i/count,half=Math.min(.035,width/count*.18);
-    emit([world(u-half,-depth-.006,cap+.002),world(u+half,-depth-.006,cap+.002),
-     world(u+half,depth+.006,cap+.002),world(u-half,depth+.006,cap+.002)],'#252c33');
-   }
-  }
+  emit([world(0,-depth,wall.z+wall.height-z+.001),world(width,-depth,wall.z+wall.height-z+.001),
+   world(width,depth,wall.z+wall.height-z+.001),world(0,depth,wall.z+wall.height-z+.001)],
+   opening.kind==='Door'?(opening.open?'#68b592':'#71482e'):(opening.shaded?opening.coverColor??'#8b6546':opening.glassTint??'#89b6c7'));
   return;
  }
  if(opening.kind==='Window'){
@@ -4097,29 +4032,6 @@ function renderPathOpening({poly,z,top,wall,opening}){
     const leafTop=profile(hinge),head=profile(hinge-sign*wing);
     emit([edge,end,[end[0],end[1],z+head],[edge[0],edge[1],z+leafTop]],color);
    }
-  }
-  return;
- }
- if(opening.kind==='Portcullis'){
-  const [front,edge]=doorMaterials[opening.material]??doorMaterials.Iron;
-  const thickness=Math.max(.035,Math.min(.09,wall.thickness*.4));
-  const spacing=Math.max(.12,Math.min(1,opening.barSpacing??.5));
-  const bars=Math.max(1,Math.ceil(width/spacing));
-  const gateHeight=opening.open?Math.min(.16,height):height;
-  const base=opening.open?height-gateHeight:0;
-  for(let i=0;i<=bars;i++){
-   const u=width*i/bars,half=Math.min(.04,width/(bars*2));
-   emit([world(Math.max(0,u-half),-thickness/2,base),world(Math.min(width,u+half),-thickness/2,base),
-    world(Math.min(width,u+half),-thickness/2,base+gateHeight),world(Math.max(0,u-half),-thickness/2,base+gateHeight)],front);
-   if(!wall.hideBack)emit([world(Math.max(0,u-half),thickness/2,base),world(Math.min(width,u+half),thickness/2,base),
-    world(Math.min(width,u+half),thickness/2,base+gateHeight),world(Math.max(0,u-half),thickness/2,base+gateHeight)],edge);
-  }
-  for(const h of [0,gateHeight*.5,gateHeight]){
-   const bar=Math.min(.065,gateHeight*.18);
-   emit([world(0,-thickness/2,base+h-bar/2),world(width,-thickness/2,base+h-bar/2),
-    world(width,-thickness/2,base+h+bar/2),world(0,-thickness/2,base+h+bar/2)],edge);
-   if(!wall.hideBack)emit([world(0,thickness/2,base+h-bar/2),world(width,thickness/2,base+h-bar/2),
-    world(width,thickness/2,base+h+bar/2),world(0,thickness/2,base+h+bar/2)],front);
   }
   return;
  }
@@ -4202,12 +4114,7 @@ function wallPathValidationIssue(walls){
   if(!Array.isArray(wall.openings)||wall.openings.length>24)return issue('openings.length',Array.isArray(wall.openings)?wall.openings.length:wall.openings,'an array of 0–24 openings');
   for(let o=0;o<wall.openings.length;o++){
    const opening=wall.openings[o],prefix='openings['+o+'].';
-   if(!opening||!['Door','Window','Portcullis'].includes(opening.kind))return issue(prefix+'kind',opening?.kind,'Door, Window, or Portcullis');
-   for(const field of ['open','locked','secret','shaded'])if(opening[field]!==undefined&&typeof opening[field]!=='boolean')return issue(prefix+field,opening[field],'true or false');
-   if(opening.kind==='Portcullis'){
-    if(opening.material!==undefined&&!Object.hasOwn(doorMaterials,opening.material))return issue(prefix+'material',opening.material,Object.keys(doorMaterials).join(', '));
-    if(opening.barSpacing!==undefined&&!number(opening.barSpacing,.2,1))return issue(prefix+'barSpacing',opening.barSpacing,'.2–1 grid units');
-   }
+   if(!opening||!['Door','Window'].includes(opening.kind))return issue(prefix+'kind',opening?.kind,'Door or Window');
    for(const [field,value,lo,hi] of [['at',opening.at,0,1],['width',opening.width,.15,8],['height',opening.height,.1,12],['sill',opening.sill,0,12]])
     if(!number(value,lo,hi))return issue(prefix+field,value,field==='at'?'0–1 normalized position along the path':lo+'–'+hi+' grid units');
   }
@@ -4242,12 +4149,10 @@ const wallPropertyFields={
 };
 const apertureFields={
  at:{label:'Position along wall (%)',min:0,max:100,step:'any',scale:100},
- width:{label:'Width (ft)',min:.75,max:40,step:.25,scale:5},
+ width:{label:'Width (ft)',min:.75,max:40,step:'any',scale:5},
  height:{label:'Opening height (ft)',min:.5,max:60,step:'any',scale:5},
  sill:{label:'Sill height (ft)',min:0,max:60,step:'any',scale:5},
  open:{label:'Door open',type:'checkbox'},
- locked:{label:'Locked',type:'checkbox'},
- secret:{label:'Secret · hidden from players',type:'checkbox'},
  shaded:{label:'Window shutter closed',type:'checkbox'}
 };
 const wallWindowAppearance={
@@ -4265,9 +4170,6 @@ function wallDoorAppearance(){
  return {doorStyle:{label:'Door style',options:['single','double']},material:{label:'Material',options:Object.keys(doorMaterials)},hinge:{label:'Hinge side',options:['near','far']},
   swingReversed:{label:'Reverse swing direction',type:'checkbox'},
   ...Object.fromEntries(Object.entries(doorDetailOptions).map(([key,options])=>[key,{label:labels[key],options}]))};
-}
-function wallPortcullisAppearance(){
- return {material:{label:'Bar material',options:Object.keys(doorMaterials)},barSpacing:{label:'Bar spacing (ft)',min:1,max:5,step:.25,scale:5}};
 }
 function wallNodeFields(spec,prefix){
  return Object.entries(spec).map(([key,field])=>{
@@ -4322,16 +4224,15 @@ function updateWallList(){
  el('wallOpeningPasteDesign').disabled=!opening||wallSelection.size!==1||wallOpeningClipboard?.kind!==opening.kind||!wallCanEdit();
  if(opening){
   writeWallFields(apertureFields,'wa-',opening);
-  const door=opening.kind==='Door',portcullis=opening.kind==='Portcullis',doorLike=door||portcullis;
-  el('wallDoorAppearance').hidden=!door;el('wallPortcullisAppearance').hidden=!portcullis;el('wallWindowAppearance').hidden=doorLike;
-  el('wa-open').closest('label').firstChild.textContent=doorLike?(portcullis?'Portcullis raised ':'Door open '):'Window sash open ';
-  for(const id of ['wa-shaded','wa-sill'])el(id).closest('label').hidden=doorLike;
+  const door=opening.kind==='Door';
+  el('wallDoorAppearance').hidden=!door;el('wallWindowAppearance').hidden=door;
+  el('wa-open').closest('label').firstChild.textContent=door?'Door open ':'Window sash open ';
+  for(const id of ['wa-shaded','wa-sill'])el(id).closest('label').hidden=door;
   if(door){
    const spec=wallDoorAppearance();
    const defaults=Object.fromEntries(Object.entries(spec).map(([key,field])=>[key,field.options?.[0]??false]));
    writeWallFields(spec,'wd-',{...defaults,...opening,...opening.details});
-  }else if(portcullis)writeWallFields(wallPortcullisAppearance(),'wpoc-',{material:'Iron',barSpacing:.5,...opening});
-  else writeWallFields(wallWindowAppearance,'ww-',{...wallWindowDefaults,...opening});
+  }else writeWallFields(wallWindowAppearance,'ww-',{...wallWindowDefaults,...opening});
  }
  const room=wallRoomPick?.existing??(wall?.closed&&wallSelection.size===1?wall.room:null);
  el('wallRoomFields').hidden=!wallRoomPick&&(!wall?.closed||wallSelection.size!==1);
@@ -4378,12 +4279,11 @@ function setWallTool(mode,pasteOpening=false){
  wallTool={mode,nodes:[],pasteOpening};
  if(mode!=='view'&&mode!=='inspect')topDown=true;
  el('wallPathPanel').hidden=false;
- showWallTab(({trace:'walls',edit:'walls',Door:'openings',Portcullis:'openings',Window:'openings',inspect:'openings',room:'rooms',scale:'plan'})[mode]??el('wallPathPanel').dataset.active??'walls');
+ showWallTab(({trace:'walls',edit:'walls',Door:'openings',Window:'openings',inspect:'openings',room:'rooms',scale:'plan'})[mode]??el('wallPathPanel').dataset.active??'walls');
  wallStatus({
-  trace:'Click to add a corner, drag to shape a curve. Shift-click stops the outgoing curve; C halts the last tangent. Esc cancels handles, then the last point. Command/Ctrl+Enter finishes.',
+  trace:'Click to add a corner, drag to shape a curve. Shift-click stops the outgoing curve; C halts the last tangent. Enter finishes.',
   edit:'Select a finalized wall, then drag square anchors or round Bézier handles. Shift-click toggles corner/smooth. Control+Alt-click deletes a node.',
   Door:'Click a straight portion of a wall to place a door.',
-  Portcullis:'Click a straight portion of a wall to place a portcullis.',
   Window:'Click a straight portion of a wall to place a window.',
   scale:'Click two points on the image whose distance you know.',
   room:'Click inside an enclosed room at the selected elevation.',
@@ -4418,14 +4318,6 @@ function wallTraceUndo(){
  if(wallDrag?.trace){wallDrag=null;wallPreview=null}
  if(wallTool.nodes.length){wallTool.nodes.pop();wallStatus('Last point removed. '+wallTool.nodes.length+' points remain.');draw('Undo last wall point')}
  else wallStatus('No points to undo. Trace mode remains active.');
-}
-function wallTraceCancelCurve(){
- if(wallDrag?.trace){wallDrag=null;wallPreview=null}
- const node=wallTool?.nodes.at(-1);
- if(node&&(node.in||node.out)){
-  delete node.in;delete node.out;wallStatus('Bezier handles canceled; the anchor remains. Esc again removes the point.');draw('Cancel wall curve');return;
- }
- wallTraceUndo();
 }
 function wallTraceNearestNode(p){
  const nodes=wallTool?.nodes||[];let index=-1,distance=Math.max(.15,13/S);
@@ -4466,10 +4358,7 @@ function nearestWall(p,ignore=null){
 }
 function defaultWallOpening(kind,at){
  const window=kind==='Window';
- const widthFeet=Number(el('wallDoorWidth')?.value);
- return {kind,at,width:window?.9:Number.isFinite(widthFeet)&&widthFeet>=.75?widthFeet/5:.6,
-  height:window?.8:kind==='Portcullis'?1.8:1.4,sill:window?.65:0,open:false,locked:false,secret:false,shaded:false,
-  ...(kind==='Portcullis'?{material:'Iron',barSpacing:.5}:{})};
+ return {kind,at,width:window?.9:1.15,height:window?.8:1.4,sill:window?.65:0,open:false,shaded:false};
 }
 function pasteWallOpeningDesign(target,source){
  if(target.kind!==source.kind)return target;
@@ -4478,7 +4367,6 @@ function pasteWallOpeningDesign(target,source){
   return {...target,doorStyle:source.doorStyle??'single',material:source.material??'Wood',
    details:{...defaults,...structuredClone(source.details??{})}};
  }
- if(target.kind==='Portcullis')return {...target,material:source.material??'Iron',barSpacing:source.barSpacing??.5};
  return {...target,...Object.fromEntries(Object.entries(wallWindowDefaults).map(([key,value])=>[key,source[key]??value]))};
 }
 function wallOpeningForPlacement(kind,at){
@@ -4593,7 +4481,7 @@ function handleWallPointerDown(event){
    return;
   }
   if(mode==='edit'&&event.ctrlKey&&!event.metaKey){deleteFinalWallPart(p,event.altKey?'node':'segment');return}
- if(['Door','Portcullis','Window'].includes(mode)){addWallOpening(nearestWall(p),mode);return}
+ if(mode==='Door'||mode==='Window'){addWallOpening(nearestWall(p),mode);return}
  if(mode==='trace'){
   // Ctrl+Alt starts a separate wall without connecting to the prior path.
   if(event.ctrlKey&&event.altKey){wallTraceStartSeparate();return}
@@ -4638,7 +4526,7 @@ function handleWallPointerDown(event){
 }
 function handleWallPointerMove(event){
  if(!wallDrag){
-  if(['Door','Portcullis','Window'].includes(wallTool?.mode)&&wallCanEdit()&&topDown){
+  if((wallTool?.mode==='Door'||wallTool?.mode==='Window')&&wallCanEdit()&&topDown){
    const hit=nearestWall(wallMapPoint(event));
    wallTool.openingPreview=hit?{hit,opening:wallOpeningForPlacement(wallTool.mode,hit.at)}:null;
    draw('Wall opening preview');
@@ -4871,7 +4759,7 @@ function wallOpeningContext(event,location){
  // An open leaf has no face. Test the projected aperture against the picked depth.
  if(!opening){
   for(const {a,b,wall:w,opening:o} of wallApertures()){
-   if(!['Door','Portcullis'].includes(o.kind)||!o.open)continue;
+   if(o.kind!=='Door'||!o.open)continue;
    const low=w.z+o.sill,high=low+o.height;
    const quad=[point(...a,low),point(...b,low),point(...b,high),point(...a,high)];
    const depth=quad.reduce((sum,p)=>sum+p[2],0)/4;
@@ -4882,7 +4770,7 @@ function wallOpeningContext(event,location){
  }
  if(!wall||!opening)return;
  event.preventDefault();event.stopImmediatePropagation();
- if(playing)togglePathOpening(wall,opening,opening.kind==='Window'?'shaded':'open');
+ if(playing)togglePathOpening(wall,opening,opening.kind==='Door'?'open':'shaded');
  else editPathOpening(wall,opening);
  return true;
 }
@@ -4922,7 +4810,7 @@ async function requestPlayerDoor(id,open){
  }finally{refreshDoorRequestHandles(id)}
 }
 async function togglePlayerPathDoor(wall,opening){
- if(!['Door','Portcullis'].includes(opening.kind)||opening.secret)return;
+ if(opening.kind!=='Door'||opening.secret)return;
  if(playerScenePaused()||opening.locked){
   message(opening.locked?'That door is locked.':'The scene is paused.');
   return;
@@ -4932,7 +4820,7 @@ async function togglePlayerPathDoor(wall,opening){
  await requestPlayerDoor('path-wall:'+openingIndex+':'+wall.id,!opening.open);
 }
 function togglePathOpening(wall,opening,key){
- if(roomProfile?.gm===false||!sceneWallPaths().includes(wall)||opening.locked&&key==='open')return;
+ if(!playing||!roomProfile?.gm||!sceneWallPaths().includes(wall))return;
  const next={...wall,openings:wall.openings.map(o=>o===opening?{...o,[key]:!o[key]}:o)};
  remember();areas.find(a=>a.shape==='appearance').wallPaths=sceneWallPaths().map(w=>w===wall?next:w);
  movementRenderCache=null;refresh('Wall opening toggled');
@@ -4996,14 +4884,13 @@ function initializeWallPaths(){
    '<button id="wallPaintSelected" type="button">Paint selected walls</button>'+
    '<button id="wallPaintAll" type="button">Paint all walls</button></div>'+
    '<label>Walls <select id="wallPathList" multiple size="4"></select></label>'+
-   '<p>Shift-click walls to select several. In Edit points: Control-click deletes a finalized segment; Control+Alt-click deletes a node. Rectangle partition: click opposite corners. Alt bypasses snapping.</p><div id="wallTraceShortcutGuide" style="padding:8px 10px;margin:8px 0;border:1px solid #70e8ff66;border-radius:6px;background:#142c35;color:#e8f8fa;font-size:12px;line-height:1.65"><strong>Wall tracing · Key + click reference</strong><div>Click — add point / drag for curve</div><div>Alt + click — place without snapping</div><div>Command + drag point — move unfinished point</div><div>Control + click point — delete unfinished point</div><div>Shift + click / drag — stop outgoing curve at a sharp corner</div><div>C — halt curve at last point</div><div>Edit points — drag round handles after finalizing; Control + Alt + click deletes a node</div><div>Control + Alt + click — finish current path and begin a separate wall</div><div>Esc — cancel curve handles, then remove the last point</div><div>Backspace / Delete — undo the last point</div><div>Command/Ctrl + Enter — finish current wall, including while a panel button has focus</div><div>Finish wall / Done — save or exit deliberately</div></div>'+
+   '<p>Shift-click walls to select several. In Edit points: Control-click deletes a finalized segment; Control+Alt-click deletes a node. Rectangle partition: click opposite corners. Alt bypasses snapping.</p><div id="wallTraceShortcutGuide" style="padding:8px 10px;margin:8px 0;border:1px solid #70e8ff66;border-radius:6px;background:#142c35;color:#e8f8fa;font-size:12px;line-height:1.65"><strong>Wall tracing · Key + click reference</strong><div>Click — add point / drag for curve</div><div>Alt + click — place without snapping</div><div>Command + drag point — move unfinished point</div><div>Control + click point — delete unfinished point</div><div>Shift + click / drag — stop outgoing curve at a sharp corner</div><div>C — halt curve at last point</div><div>Edit points — drag round handles after finalizing; Control + Alt + click deletes a node</div><div>Control + Alt + click — finish current path and begin a separate wall</div><div>Esc / Delete — undo last point (repeat to backtrack)</div><div>Enter — finish current wall</div><div>Finish wall / Done — save or exit deliberately</div></div>'+
    '<form id="wallProperties"><div class="wall-path-fields">'+wallNodeFields(wallPropertyFields,'wp-')+'</div>'+
    '<button type="submit">Apply changed settings to selected walls</button> <button id="wallDelete" type="button">Delete selected</button></form></div>'+pane('openings')+
-   '<div class="wall-path-actions"><label>Door type <select id="wallDoorType"><option value="Door">Door</option><option value="Portcullis">Portcullis</option></select></label><label>Width (ft) <input id="wallDoorWidth" type="number" min="0.75" max="40" step="0.25" value="3"></label><button id="wallDoor" type="button">Paint door</button><button id="wallWindow" type="button">Paint window</button> <button id="wallOpeningPaste" type="button" disabled>Paste opening</button></div>'+
+   '<div class="wall-path-actions"><button id="wallDoor" type="button">Paint door</button><button id="wallWindow" type="button">Paint window</button> <button id="wallOpeningPaste" type="button" disabled>Paste opening</button></div>'+
    '<label>Openings <select id="wallOpeningList" size="3"></select></label>'+
    '<form id="wallOpeningFields" hidden><div class="wall-path-fields">'+wallNodeFields(apertureFields,'wa-')+'</div>'+
    '<div id="wallDoorAppearance" class="wall-path-fields">'+wallNodeFields(wallDoorAppearance(),'wd-')+'</div>'+
-   '<div id="wallPortcullisAppearance" class="wall-path-fields" hidden>'+wallNodeFields(wallPortcullisAppearance(),'wpoc-')+'</div>'+
    '<div id="wallWindowAppearance" class="wall-path-fields">'+wallNodeFields(wallWindowAppearance,'ww-')+'</div>'+
    '<button type="submit">Apply opening</button> <button id="wallOpeningCopy" type="button">Copy opening</button> <button id="wallOpeningPasteDesign" type="button" disabled>Paste design</button> <button id="wallOpeningDelete" type="button">Delete opening</button></form></div>'+pane('rooms')+
    '<div class="wall-path-actions"><button id="wallDetectRoom" type="button">Detect room</button><label>Room elevation (ft) <input id="wallRoomElevation" type="number" min="0" max="300" step="any" value="0"></label></div>'+
@@ -5038,7 +4925,7 @@ function initializeWallPaths(){
  function activateWallTab(id){
   if(id==='openings'&&wallCanEdit()){
    if(wallTool?.mode==='trace'&&wallTool.nodes.length){
-    wallStatus('Finish the current wall with Command/Ctrl+Enter before selecting openings.');return;
+    wallStatus('Finish the current wall with Enter before selecting openings.');return;
    }
    setWallTool('inspect');
   }else showWallTab(id);
@@ -5070,9 +4957,8 @@ function initializeWallPaths(){
   if(!wallCanEdit()||!area?.appearance?.groundImage)return;
   remember();area.floorImageOpacity=el('wallPlanOpacity').valueAsNumber/100;movementRenderCache=null;refresh();
  };
- for(const [id,mode] of [['wallTrace','trace'],['wallEdit','edit'],['wallRectangle','rectangle'],['wallDoor','door-type'],['wallWindow','Window'],['wallView','view'],['wallDetectRoom','room']])
-  el(id).onclick=()=>{setWallTool(mode==='door-type'?el('wallDoorType').value:mode);if(mode==='view'){topDown=false;tilt=.69;draw()}};
- el('wallDoorType').onchange=()=>{el('wallDoor').textContent='Paint '+el('wallDoorType').value.toLowerCase();if(['Door','Portcullis'].includes(wallTool?.mode))setWallTool(el('wallDoorType').value)};
+ for(const [id,mode] of [['wallTrace','trace'],['wallEdit','edit'],['wallRectangle','rectangle'],['wallDoor','Door'],['wallWindow','Window'],['wallView','view'],['wallDetectRoom','room']])
+  el(id).onclick=()=>{setWallTool(mode);if(mode==='view'){topDown=false;tilt=.69;draw()}};
  el('wallDone').onclick=closeWallTool;
  el('wallFinish').onclick=()=>{if(wallTool?.mode==='trace')finishWallPath(false)};
  el('wallPathList').onchange=()=>{
@@ -5128,8 +5014,7 @@ function initializeWallPaths(){
   if(opening.kind==='Door'){
    const {doorStyle,material,hinge,swingReversed,...details}=readWallFields(wallDoorAppearance(),'wd-');
    Object.assign(values,{sill:0,doorStyle,material,hinge,swingReversed,details});
-  }else if(opening.kind==='Portcullis')Object.assign(values,{sill:0,...readWallFields(wallPortcullisAppearance(),'wpoc-')});
-  else Object.assign(values,readWallFields(wallWindowAppearance,'ww-'));
+  }else Object.assign(values,readWallFields(wallWindowAppearance,'ww-'));
   const next={...target,openings:target.openings.flatMap(o=>o===opening?(remove?[]:[values]):[o])};
   if(!remove&&compileWallPath(next).invalid.includes(values)){
    wallStatus('The opening does not fit here. Move it along the wall or adjust its size.');return;
@@ -5201,23 +5086,15 @@ function initializeWallPaths(){
  canvas.addEventListener('pointerleave',()=>{if(wallTool?.openingPreview){wallTool.openingPreview=null;draw()}});
  canvas.addEventListener('contextmenu',event=>wallOpeningContext(event),true);
  window.addEventListener('keydown',event=>{
-  if(!wallTool||!wallCanEdit())return;
-  const traceFinish=wallTool.mode==='trace'&&event.key==='Enter'&&(event.metaKey||event.ctrlKey);
-  if(traceFinish&&!event.target.closest('input,textarea,[contenteditable]')){
-   event.preventDefault();event.stopImmediatePropagation();finishWallPath(false);return;
-  }
-  if(event.key==='Escape'&&wallTool.mode==='trace'){
-   event.preventDefault();event.stopImmediatePropagation();wallTraceCancelCurve();return;
-  }
-  if(event.target.closest('input,select,textarea,dialog,button,[contenteditable]'))return;
+  if(!wallTool||!wallCanEdit()||event.target.closest('input,select,textarea,dialog,button'))return;
   if(wallTool.mode==='trace'&&event.key.toLowerCase()==='c'&&!event.ctrlKey&&!event.metaKey){
    event.preventDefault();event.stopImmediatePropagation();
    const node=wallTool.nodes.at(-1);
    if(node){delete node.out;wallStatus('Curve halted at last point; next segment starts sharply.');draw('Wall curve corner')}
    return;
   }
-  if(event.key==='Enter'&&wallTool.mode==='trace'&&!event.metaKey&&!event.ctrlKey){event.preventDefault();event.stopImmediatePropagation();finishWallPath(false)}
-  if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();closeWallTool()}
+  if(event.key==='Enter'&&wallTool.mode==='trace'){event.preventDefault();event.stopImmediatePropagation();finishWallPath(false)}
+  if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();if(wallTool.mode==='trace')wallTraceUndo();else closeWallTool()}
   if(wallTool.mode==='trace'&&(event.key==='Backspace'||event.key==='Delete')&&!event.ctrlKey&&!event.metaKey){event.preventDefault();event.stopImmediatePropagation();wallTraceUndo()}
  },true);
 }
@@ -10751,7 +10628,6 @@ function refresh(action){
  el('repeatOptions').hidden=!repeatSource;
  el('repeatApply').disabled=!repeatSource||!repeatPreview.length;
  el('stairsOptions').hidden=brush!=='stairsBrush';
- el('crenellationOptions').hidden=brush!=='crenellationBrush';
  el('volumeTools').hidden=playing||terrainLocked||selected?.type!=='volume';
  if(cutter&&(playing||terrainLocked||selected!==cutter.target||!pieces.includes(selected)))cutter=null;
  el('cutActions').hidden=!cutter;
@@ -10786,7 +10662,7 @@ function refresh(action){
  el('selection').textContent=selected?(selected.type==='standee'?selected.name:types[selected.type][0])+' · base '+selected.z*5+' ft · top '+(selected.z+dimensions(selected)[2])*5+' ft':'Select terrain to move it.';
  if(group.size>1)el('selection').textContent=group.size+' terrain pieces selected. Ctrl/Cmd+C to copy or Ctrl/Cmd+X to cut.';
  el('edit').querySelectorAll('button').forEach(b=>b.disabled=!selected);
- for(const kind of ['chamfer','fillet','square','stairsBrush','crenellationBrush','wash','eraseWash','opaquePaint','eraseOpaquePaint','paintTexture','eraseTexture','paintPattern','erasePattern','hideBasePattern','showBasePattern'])el(kind).setAttribute('aria-pressed',String(brush===kind));
+ for(const kind of ['chamfer','fillet','square','stairsBrush','wash','eraseWash','opaquePaint','eraseOpaquePaint','paintTexture','eraseTexture','paintPattern','erasePattern','hideBasePattern','showBasePattern'])el(kind).setAttribute('aria-pressed',String(brush===kind));
  updateTargetCursor();
  canvas.style.cursor=facingTarget?'crosshair':areaMode?'url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2236%22%20height%3D%2236%22%20viewBox%3D%220%200%2036%2036%22%3E%3Cpath%20d%3D%22M18%202v11m0%2010v11M2%2018h11m10%200h11%22%20stroke%3D%22%23151515%22%20stroke-width%3D%226%22%2F%3E%3Cpath%20d%3D%22M18%202v11m0%2010v11M2%2018h11m10%200h11%22%20stroke%3D%22%23fff%22%20stroke-width%3D%222%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2218%22%20r%3D%222%22%20fill%3D%22%23fff%22%20stroke%3D%22%23151515%22%2F%3E%3C%2Fsvg%3E") 18 18, crosshair':brush||measuring||carry?'crosshair':'';
  el('mode').checked=playing;
@@ -11496,7 +11372,8 @@ canvas.onpointerdown=e=>{
   message('Press '+pathLabel()+' to continue, or use × or ✓ below the standee.');
   return;
  }
- if(roomProfile?.gm!==false&&e.shiftKey&&f?.p?.type==='standee'&&!areaMode&&!measuring&&linkingInitiative===null){
+ if(!roomProfile?.gm&&roomProfile&&e.shiftKey)return;
+ if(playing&&e.shiftKey&&f?.p?.type==='standee'&&!areaMode&&!measuring&&linkingInitiative===null){
   if(carry){
    for(const member of carriedMembers())playStandeeGroup.add(member);route=carry.previousRoute;
    carry=null;ghost=null;
@@ -11506,7 +11383,7 @@ canvas.onpointerdown=e=>{
   message(playStandeeGroup.size?playStandeeGroup.size+' standee(s) selected. Click a selected standee to move the group, or right-click to edit markers.':'Standee selection cleared.');
   refresh();return;
  }
- if(!e.shiftKey&&!playStandeeGroup.has(f?.p)&&!carry)playStandeeGroup.clear();
+ if(playing&&!e.shiftKey&&!playStandeeGroup.has(f?.p)&&!carry)playStandeeGroup.clear();
  if(carry){drag={drop:true};updateCarry(x,y,e.altKey);draw();return}
  if(!journalPlacing&&canEditDifficultTerrain()&&!brush&&!measuring&&!tool&&!tokenTool&&!carry&&linkingInitiative===null){
   const edge=difficultEdge(x,y);
@@ -11534,15 +11411,15 @@ canvas.onpointerdown=e=>{
   }else el('initiativeHint').textContent='Click a standee on the map to link it.';
   return;
  }
- if(f?.p?.type==='standee'&&roomProfile?.gm!==false){
+ if(playing){
+  if(f?.p?.type==='standee'){
    selected=f.p;window.updateCharacterResourceBar?.();
-   if(playing)recordStandeeInput(e,selected);
+   recordStandeeInput(e,selected);
    closeStandeeHud();
    drag={standee:selected,grabPlane:f.shadow?f.shadowLevel:selected.z,x,y,previewVision:gmVisionArmed};
    gmVisionArmed=false;
    drawStandeeNames();return;
- }
- if(playing){
+  }
   gmVisionStandee=null;
   if(phoneLayout.matches||e.pointerType==='touch'){selected=f?.p??null;closeStandeeHud();refresh();return}
   if(selected?.type!=='standee')selected=null;closeStandeeHud();cameraViewportPivot=null;drag={x,y,angle,tilt,pivot:cameraOrbitPoint(x,y)};
@@ -12674,11 +12551,6 @@ function paintEdge(x,y){
    const distances=[u-p.x,p.x+w-u,v-p.y,p.y+d-v];
    cutStairEdge(p,distances.indexOf(Math.min(...distances)));return;
   }
- if(brush==='crenellationBrush'){
-  const [w,d,h]=dimensions(p),[u,v]=inverse(x,y,p.z+h);
-  const distances=[u-p.x,p.x+w-u,v-p.y,p.y+d-v];
-  cutCrenellationEdge(p,distances.indexOf(Math.min(...distances)));return;
- }
  const seen=drag.visited.get(p)||new Set();
  if(seen.has(edge))return;
  seen.add(edge);drag.visited.set(p,seen);
@@ -12734,22 +12606,7 @@ for(const kind of ['chamfer','fillet','square','stairsBrush','wash','eraseWash',
   message(brush?(kind==='hideBasePattern'||kind==='showBasePattern'?'Drag over block faces to hide or restore their original texture.':kind==='paintPattern'||kind==='erasePattern'?'Drag over ground squares or block faces. Each stroke adds or removes one layer.':['wash','eraseWash','opaquePaint','eraseOpaquePaint'].includes(kind)?'Drag across terrain faces to apply or remove color. Ctrl-drag to orbit.':'Drag near a terrain edge to shape it. Ctrl-drag to orbit.'):'Drag terrain to move it. Middle-drag to rotate.');
   refresh();
  };
- }
-function updateCrenellationSliders(){
- for(const [id,label] of [['merlonWidth','merlonWidthValue'],['gapWidth','gapWidthValue'],['crenellationInset','crenellationInsetValue'],['crenellationOffset','crenellationOffsetValue']]){
-  const value=Number(el(id).value);
-  el(label).textContent=(value<0?'−':'')+Math.abs(value).toFixed(3).replace(/0+$/,'').replace(/\.$/,'')+' squares · '+Math.abs(value*5).toFixed(2).replace(/0+$/,'').replace(/\.$/,'')+' ft';
- }
 }
-for(const id of ['merlonWidth','gapWidth','crenellationInset','crenellationOffset'])el(id).oninput=updateCrenellationSliders;
-updateCrenellationSliders();
-el('crenellationBrush').onclick=()=>{
- if(playing)return;
- measuring=false;route=null;brush=brush==='crenellationBrush'?null:'crenellationBrush';
- panMode=false;el('pan').classList.toggle('active',false);tool=null;tokenTool=null;ghost=null;
- message(brush?'Click a supported box face near the edge to cut repeating crenels. Settings control spacing, inset, depth and offset.':'Drag terrain to move it. Middle-drag to rotate.');
- refresh();
-};
 function rotateTerrain(turn){
  if(playing||!selected||selected.type==='standee')return;
  const edges=turn>0?[3,2,0,1]:[2,3,1,0];
@@ -12781,35 +12638,6 @@ function copyTerrain(cut=false){
  if(cut){remember();pieces=remaining;group.clear();selected=null;refresh()}
  message(selection.length+' terrain piece(s) '+(cut?'cut':'copied')+'. Point at the map and paste.');
 }
-let standeePositionClipboard=null;
-function copyStandeePositions(cut=false){
- const selection=selectedStandees();
- if(selected?.type==='standee'&&tokens.includes(selected)&&!selection.includes(selected))selection.push(selected);
- if(!selection.length)return false;
- const min=key=>Math.min(...selection.map(token=>token[key]));
- const [x,y,z]=['x','y','z'].map(min);
- standeePositionClipboard={cut,items:selection.map(token=>({token:structuredClone(token),offset:[token.x-x,token.y-y,token.z-z]}))};
- if(cut){remember();tokens=tokens.filter(token=>!selection.includes(token));selected=null;playStandeeGroup.clear();refresh()}
- message(selection.length+' standee position(s) '+(cut?'cut':'copied')+'. Point at the map and paste.');
- return true;
-}
-function pasteStandeePositions(){
- if(!standeePositionClipboard?.items.length||!pointer){message('Point at the map to paste the standee positions.');return false}
- const [x,y,z]=measurePoint(...pointer),origin=[Math.floor(x+1e-8),Math.floor(y+1e-8),Math.round(z)];
- const pending=standeePositionClipboard.items.map(({token,offset})=>{
-  const pasted={...structuredClone(token),x:origin[0]+offset[0],y:origin[1]+offset[1],z:origin[2]+offset[2]};
-  if(!standeePositionClipboard.cut){pasted.trackingId=crypto.randomUUID();pasted.roomId=pasted.trackingId;delete pasted.characterRoomId;delete pasted.controllerNames;delete pasted.targetId;delete pasted.initiativeKey;delete pasted.hpPoolId;}
-  return pasted;
- });
- const occupied=[...pieces,...tokens];
- for(const token of pending){
-  if(!valid(token,occupied,null,areas)){message('The standee group does not fit at that position.');return false}
-  occupied.push(token);
- }
- remember();tokens.push(...pending);playStandeeGroup.clear();for(const token of pending)playStandeeGroup.add(token);selected=null;
- if(standeePositionClipboard.cut)standeePositionClipboard=null;
- message(pending.length+' standee position(s) pasted.');refresh();return true;
-}
 function pasteTerrain(){
  if(terrainLocked){message('Unlock terrain before pasting.');return}
  if(!copiedTerrain.length)return;
@@ -12829,15 +12657,7 @@ function pasteTerrain(){
 }
 el('up').onclick=()=>{if(selected)change({z:selected.z+1})};
 el('down').onclick=()=>{if(selected)change({z:selected.z-1})};
-el('remove').onclick=()=>{
- if(roomProfile?.gm===false)return;
- const selectedTokens=selectedStandees();
- if(selected?.type==='standee'&&tokens.includes(selected)&&!selectedTokens.includes(selected))selectedTokens.push(selected);
- if(selectedTokens.length){remember();tokens=tokens.filter(token=>!selectedTokens.includes(token));playStandeeGroup.clear();selected=null;refresh();message(selectedTokens.length+' standee(s) deleted.');return}
- if(playing||terrainLocked)return;
- if(selected&&!preservesSupport(null)){message('Move the standees off this piece before deleting it.');return}
- if(selected){remember();pieces=pieces.filter(p=>p!==selected);tokens=tokens.filter(p=>p!==selected);selected=null;group.clear();refresh()}
-};
+el('remove').onclick=()=>{if(playing||terrainLocked&&selected?.type!=='standee')return;if(selected&&!preservesSupport(null)){message('Move the standees off this piece before deleting it.');return}if(selected){remember();pieces=pieces.filter(p=>p!==selected);tokens=tokens.filter(p=>p!==selected);selected=null;group.clear();refresh()}};
 let tallyStandee=null,tallySignature='';
 function updateStandeeTally(){
  const panel=el('standeeTally'),token=tallyStandee;
@@ -14525,7 +14345,7 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
   existing.delete(id);button.dataset.pathHandle=id;
   button.toggleAttribute('data-hover-handle',!!opening&&!nearby);
   button.toggleAttribute('data-reachable-door',nearby);
-  button.pathOpening=opening;button.doorRequestId=null;button.hoverAnchor=opening&&opening.kind!=='Window'||opening?.open||topDown||nearby?anchor:null;
+  button.pathOpening=opening;button.doorRequestId=null;button.hoverAnchor=opening?.kind==='Door'||opening?.open||topDown||nearby?anchor:null;
   const left=x+'px',top=y+'px';
   if(button.style.left!==left)button.style.left=left;
   if(button.style.top!==top)button.style.top=top;
@@ -14534,13 +14354,7 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
   if(button.title!==label)button.title=label;
   const activate=()=>{if(!opening||!objectHandlesBlocked())action()};
   button.onclick=activate;
-  button.oncontextmenu=event=>{
-   event.preventDefault();event.stopPropagation();
-   if(opening&&['Door','Portcullis'].includes(opening.kind)&&roomProfile?.gm!==false){
-    const wall=sceneWallPaths().find(item=>item.id===id.slice(0,id.lastIndexOf(':opening:')));
-    if(wall)togglePathOpening(wall,opening,'locked');
-   }else activate();
-  };
+  button.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();activate()};
   button.onkeydown=event=>{if(event.shiftKey&&event.key==='F10'){event.preventDefault();activate()}};
  };
  if((playing?true:!carry&&!drag&&wallCanEdit())&&(!wallTool||['edit','view','inspect'].includes(wallTool.mode))){
@@ -14550,11 +14364,9 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
     wallSelection.clear();wallSelection.add(wall.id);wallOpeningIndex=-1;setWallTool('edit');
    });
    for(const [index,{opening,start,end}] of path.openings.entries()){
-    const anchor=sampleWall(path,(start+end)/2),door=opening.kind!=='Window';
+    const anchor=sampleWall(path,(start+end)/2),door=opening.kind==='Door';
     const z=topDown?wall.z:wall.z+opening.sill+opening.height*.55;
-    const doorLabel=opening.kind==='Portcullis'?(opening.open?'Lower portcullis':'Raise portcullis'):(opening.open?'Close door':'Open door');
-    const label=door?(opening.locked?'Locked '+opening.kind.toLowerCase()+' · right-click to unlock':doorLabel):
-     playing?(opening.shaded?'Open window cover':'Close window cover'):'Edit '+opening.kind.toLowerCase();
+    const label=playing?(door?(opening.open?'Close door':'Open door'):(opening.shaded?'Open window cover':'Close window cover')):'Edit '+opening.kind.toLowerCase();
     // Only expose path-wall door controls to a player when the door borders
     // their occupied topology region and is visible to their camera.
     const nearby=false;
@@ -14589,13 +14401,10 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
      if(!currentOpening)return;
      if(playing&&roomProfile&&!roomProfile.gm){
       void togglePlayerPathDoor(current,currentOpening);
-     }else if(door)togglePathOpening(current,currentOpening,'open');
-     else if(playing)togglePathOpening(current,currentOpening,'shaded');
+     }else if(playing)togglePathOpening(current,currentOpening,door?'open':'shaded');
      else editPathOpening(current,currentOpening);
     },opening,nearby);
-    const pathHandle=[...visionMarkers.children].find(node=>node.dataset.pathHandle===wall.id+':opening:'+index);
-    if(pathHandle)pathHandle.hidden=roomProfile?.gm!==false&&!gmHandlesEnabled;
-    const handle=pathHandle;
+    const handle=[...visionMarkers.children].find(node=>node.dataset.pathHandle===wall.id+':opening:'+index);
     if(handle&&door&&playing&&!roomProfile?.gm){handle.doorRequestId='path-wall:'+wall.openings.indexOf(opening)+':'+wall.id;paintDoorRequest(handle,handle.doorRequestId)}
    }
   }
@@ -14629,7 +14438,6 @@ function updateMapHandleLayer(blockers,standeeReadouts){
  lastMapHandleLayout=key;
 }
 let cameraHandleVisibility=null;
-let gmHandlesEnabled=true;
 function cameraHandleTest(blockers){
  blockers=blockers.filter(bounds=>!bounds.piece||!(
   playerCameraCutaway?.terrain.has(bounds.piece)||!topDown&&focusCutaway?.terrain.has(bounds.piece)));
@@ -14749,8 +14557,6 @@ function drawVisionObjects(blockers,standeeReadouts){
    hidden=standeeReadouts.some(([left,top,right,bottom])=>
     sx+width/2>left&&sx-width/2<right&&sy+height/2>top&&sy-height/2<bottom);
   }
-  hidden ||=roomProfile?.gm!==false&&!gmHandlesEnabled&&
-   (object.shape==='light'||object.shape==='opening'&&['Door','Window'].includes(object.kind));
   if(button.hidden!==hidden)button.hidden=hidden;
  }
  for(const node of visionMarkers.children)if(node.visionObject&&!active.has(node))node.remove();
@@ -14781,7 +14587,6 @@ function editRoomFinish(room){
  dialog.onclose=()=>dialog.remove();dialog.append(form);document.body.append(dialog);dialog.showModal();
 }
 function openVisionActions(object,button,admin){
- admin=admin||roomProfile?.gm===true||!roomProfile;
  if(object.shape!=='room'&&objectHandlesBlocked())return;
  visionMarkers.querySelector('[data-vision-actions]')?.remove();
  const strip=document.createElement('div');strip.dataset.visionActions='';
@@ -14940,14 +14745,6 @@ el('dmLaptopPlay').onchange=e=>{
  try{localStorage.setItem(dmLaptopKey,String(dmLaptopPlay))}catch{}
  queueWorkspacePreferences();
  if(!dmLaptopPlay)closeLaptopPanels();
- else if(roomProfile?.gm!==false){
-  for(const [key,title,show] of [['initiative','Initiative',showInitiative],['rolls','Chat',showRolls]]){
-   if(panelIsDetached(key))continue;
-   show(true);
-   const win=detachPanel(key,title,true);
-   if(win)laptopPanels.set(key,win);
-  }
- }
  refresh();
 };
 const laptopPanels=new Map();
@@ -14958,6 +14755,14 @@ function closeLaptopPanels(){
 el('mode').onchange=()=>{
  playing=el('mode').checked;gmVisionArmed=false;gmVisionStandee=null;selected=null;group.clear();exitTool();
  message(playing?'Drag a standee to move it, or choose Measure.':'Build terrain or choose Measure.');
+ if(!playing){closeLaptopPanels();return}
+ if(!roomProfile?.gm||!dmLaptopPlay)return;
+ for(const [key,title,show] of [['initiative','Initiative',showInitiative],['rolls','Chat',showRolls]]){
+  if(panelIsDetached(key))continue;
+  show(true);
+  const win=detachPanel(key,title,true);
+  if(win)laptopPanels.set(key,win);
+ }
 };
 el('ruler').onclick=()=>{
  const next=!measuring;exitTool();measuring=next;
@@ -15019,13 +14824,8 @@ function stepStandeeWithArrow(key){
 window.addEventListener('keyup',e=>{if(e.key.toLowerCase()==='e'&&elevationKeyHeld){elevationKeyHeld=false;draw('Elevation labels hidden')}});
 window.addEventListener('blur',()=>{if(elevationKeyHeld){elevationKeyHeld=false;draw('Elevation labels hidden')}});
 window.addEventListener('keydown',e=>{
- if(el('sceneDialog').open||el('standeeLibraryDialog').open||el('formationDialog').open||el('assetCatalogDialog').open||el('journalDialog').open||appearancePanel.contains(e.target)||el('importStandeeDialog').open||el('userAccountsDialog').open||el('standeePasteDialog').open||e.target?.matches?.('textarea,input,select')||el('foldedDialog').open||el('standeeCropDialog').open||el('preferencesDialog').open||el('standeeArtDialog').open||el('sceneDialog').open||el('areaEditDialog').open)return;
+ if(el('sceneDialog').open||el('standeeLibraryDialog').open||el('formationDialog').open||el('assetCatalogDialog').open||appearancePanel.contains(e.target)||el('importStandeeDialog').open||el('userAccountsDialog').open||el('standeePasteDialog').open||e.target?.matches?.('textarea,input,select')||el('foldedDialog').open||el('standeeCropDialog').open||el('preferencesDialog').open||el('standeeArtDialog').open||el('sceneDialog').open||el('areaEditDialog').open)return;
  const editing=e.target?.matches?.('input, select, textarea, [contenteditable]');
- if(e.key.toLowerCase()==='d'&&!editing&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&
-    roomProfile?.gm!==false&&!drag&&!carry&&!document.querySelector('dialog[open]')){
-  e.preventDefault();gmHandlesEnabled=!gmHandlesEnabled;lastMapHandleLayout=null;
-  draw(gmHandlesEnabled?'Object handles enabled':'Object handles disabled');return;
- }
  if(e.key.toLowerCase()==='e'&&!editing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target?.closest?.('[contenteditable]')&&!document.querySelector('dialog[open]')){
   e.preventDefault();if(!elevationKeyHeld){elevationKeyHeld=true;draw('Elevation labels shown')}return;
  }
@@ -15083,12 +14883,7 @@ window.addEventListener('keydown',e=>{
  }
  if(e.key==='Enter'&&carry&&!editing&&!drag&&!e.repeat){e.preventDefault();dropCarry();return}
  if((!roomProfile||roomProfile.gm)&&!editing&&!drag&&(e.ctrlKey||e.metaKey)){
-  const key=e.key.toLowerCase(),selectedTokens=selectedStandees();
-  if(selected?.type==='standee'&&tokens.includes(selected)&&!selectedTokens.includes(selected))selectedTokens.push(selected);
-  if(key==='x'&&selectedTokens.length){e.preventDefault();copyStandeePositions(true);return}
-  if(key==='c'&&selectedTokens.length>1){e.preventDefault();copyStandeePositions(false);return}
-  if(key==='v'&&standeePositionClipboard){e.preventDefault();pasteStandeePositions();return}
-  const token=carry?.piece||selected||[...playStandeeGroup].at(-1);
+  const key=e.key.toLowerCase(),token=carry?.piece||selected||[...playStandeeGroup].at(-1);
   if(key==='c'&&token?.type==='standee'){
    e.preventDefault();standeeClipboard={source:token,template:structuredClone(token)};message('Standee copied. Point at a destination and paste.');return;
   }
