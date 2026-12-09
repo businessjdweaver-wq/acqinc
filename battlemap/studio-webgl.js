@@ -778,7 +778,8 @@ function studioWebGLBaseColor(face,theme){
  if(face.flatColumn)return theme?.column||face.fill;
  if(face.special){
   const themedColumn=theme&&p.type==='column'&&!face.preview&&!face.biomeShape;
-  return themedColumn&&!face.columnTrim?theme.column:face.fill;
+  // Preserve per-facet shading on column sides so they read as three-dimensional.
+  return themedColumn&&!face.columnTrim&&face.z!==null?theme.column:face.fill;
  }
  const themed=theme&&!face.preview&&!['stream','waterfall','fountain'].includes(p.type);
  const groundTop=face.z!==null&&p.groundSurface&&!face.preview;
@@ -960,7 +961,7 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
  }
  const frame=studioWebGLFrame={key,coverage,pendingTerrain,terrain:terrain.filter(f=>f.world),movement:movementSurfaces.slice(),
   visibleTokens,blockers,appearance,showLighting,texturedFaces:upload.texturedFaces,
-  outlines:faces.filter(face=>face.perimeterOnly&&face.world?.length>=3)};
+  outlines:faces.filter(face=>(face.perimeterOnly||face.columnEdge)&&face.world?.length>=3)};
  if(pendingTerrain)requestAnimationFrame(()=>requestAnimationFrame(()=>{
   if(studioWebGLFrame!==frame||!studioWebGLEnabled)return;
   try{
