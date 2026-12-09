@@ -11272,6 +11272,9 @@ document.addEventListener('pointerdown',e=>{if(e.target!==canvas)dismissStatus()
 document.addEventListener('keydown',e=>{if(e.key==='Escape')dismissStatus()});
 canvas.onpointerdown=e=>{
  if(moveConfirmPending)return;
+ // The bitmap can be zoomed or translated while hit testing still uses the
+ // previous frame's faces. Settle before any tool or camera checks the press.
+ if(zoomTransformActive&&!(panSettleTimer!==null&&(e.button===1||panMode))){clearTimeout(cameraDetailTimer);cameraDetailTimer=null;draw('Camera settled')}
  if(e.button===0&&playerNoteMoveDraft){
   e.preventDefault();e.stopImmediatePropagation();
   const draft=playerNoteMoveDraft;
@@ -11344,7 +11347,6 @@ canvas.onpointerdown=e=>{
   void applyPolymorph(caster,target,form);return;
  }
  if(spellPlacement&&e.button===0){e.preventDefault();placeStandeeSpell(e);return}
- if(zoomTransformActive&&!(panSettleTimer!==null&&(e.button===1||panMode))){clearTimeout(cameraDetailTimer);cameraDetailTimer=null;draw('Camera settled')}
  if(e.button===0&&cameraFocusHeld&&!drag){
   e.preventDefault();cameraFocusUsed=true;
   focusMapAt(...coords(e));
@@ -11492,12 +11494,12 @@ canvas.onpointerdown=e=>{
   }else el('initiativeHint').textContent='Click a standee on the map to link it.';
   return;
  }
- if(f?.p?.type==='standee'&&roomProfile?.gm!==false){
+ if(f?.p?.type==='standee'&&(roomProfile?.gm!==false||playing&&!roomState.paused&&ownsRoomStandee(f.p))){
   selected=f.p;window.updateCharacterResourceBar?.();
   if(playing)recordStandeeInput(e,selected);
-   closeStandeeHud();
-   drag={standee:selected,grabPlane:f.shadow?f.shadowLevel:selected.z,x,y,previewVision:gmVisionArmed};
-   gmVisionArmed=false;
+  closeStandeeHud();
+  drag={standee:selected,grabPlane:f.shadow?f.shadowLevel:selected.z,x,y,previewVision:gmVisionArmed};
+  gmVisionArmed=false;
   drawStandeeNames();return;
  }
  if(playing){
