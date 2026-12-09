@@ -136,6 +136,76 @@
   }catch(error){status.textContent='Could not add maps. '+error.message}
   finally{installing=install.disabled=false}
  };
+
+ // Build runs from saved scenes without cloning or rewriting their maps.
+ const builder=document.createElement('dialog');
+ document.body.append(builder);
+ const create=catalogButton('Create / extend dungeon run',async()=>{
+  if(!roomProfile?.gm||builder.open)return;
+  const ticket=roomProfile.token;
+  try{
+   await workspaceLoad;
+   if(roomProfile?.token!==ticket||!roomProfile?.gm)return;
+   const eligible=scenes.filter(scene=>!scene.archived&&!scene.dungeonRunId&&!Array.isArray(scene.dungeonRoutes));
+   const runs=window.BattlemapDungeonManifest.listDungeonRuns(scenes).filter(run=>run.id.startsWith('run:'));
+   builder.replaceChildren(combatText('h2','Create or extend dungeon run'));
+   const target=document.createElement('select');
+   target.append(new Option('New dungeon run',''));
+   for(const run of runs)target.append(new Option(run.label,run.id));
+   const name=document.createElement('input');name.placeholder='New dungeon name';name.maxLength=100;
+   const group=document.createElement('fieldset');group.append(combatText('legend','Existing scenes (select in desired order)'));
+   const selected=[];
+   const start=document.createElement('select');
+   function refreshStart(){
+    start.replaceChildren(...selected.map(id=>new Option(eligible.find(scene=>scene.id===id).name,id)));
+   }
+   for(const scene of eligible){
+    const label=document.createElement('label'),box=document.createElement('input');
+    box.type='checkbox';box.onchange=()=>{
+     if(box.checked)selected.push(scene.id);else selected.splice(selected.indexOf(scene.id),1);
+     refreshStart();
+    };
+    label.style.display='block';label.append(box,scene.name+(scene.folder?' · '+scene.folder:''));group.append(label);
+   }
+   const startLabel=document.createElement('label');startLabel.append('Starting scene ',start);
+   target.onchange=()=>{name.hidden=startLabel.hidden=!!target.value};
+   const status=combatText('p','Existing dungeon members are excluded to protect their routes.');
+   const close=catalogButton('Cancel',()=>builder.close());
+   const save=catalogButton('Save dungeon run',async()=>{
+    if(save.disabled||!roomProfile?.gm||roomProfile.token!==ticket)return;
+    const ids=[...selected],existing=target.value,first=start.value,base=folderPath(name.value.trim());
+    if(!ids.length||(!existing&&!base)){status.textContent='Choose scenes and enter a dungeon name.';return}
+    save.disabled=close.disabled=true;
+    try{
+     const newId=crypto.randomUUID();
+     await changeScenes(current=>{
+      if(!roomProfile?.gm||roomProfile.token!==ticket)throw Error('The GM session changed.');
+      const chosen=ids.map(id=>current.find(scene=>scene.id===id));
+      if(chosen.some(scene=>!scene||scene.archived||scene.dungeonRunId||Array.isArray(scene.dungeonRoutes)))throw Error('Scene membership changed. Reopen the editor.');
+      const run=existing&&window.BattlemapDungeonManifest.listDungeonRuns(current).find(item=>item.id===existing);
+      if(existing&&!run)throw Error('The selected dungeon no longer exists.');
+      const folder=run?run.maps[0].folder||run.label:window.BattlemapDungeonManifest.nextDungeonFolder(base,[...sceneFolders,...current.map(scene=>scene.folder||'')]);
+      const runId=run?run.maps[0].dungeonRunId:newId;
+      const ordered=existing?chosen:[chosen.find(scene=>scene.id===first),...chosen.filter(scene=>scene.id!==first)];
+      const additions=ordered.map(scene=>({...scene,folder,dungeonRunId:runId,dungeonRoutes:[]}));
+      if(existing)return current.map(scene=>additions.find(item=>item.id===scene.id)||scene);
+      // Catalog order is the existing flowchart's starting layer order.
+      return [...current.filter(scene=>!ids.includes(scene.id)),...additions];
+     },{throwOnError:true});
+     builder.close();
+     el('sceneStatus').textContent='Saved dungeon membership for '+ids.length+' scenes.';
+    }catch(error){status.textContent=error.message}
+    finally{save.disabled=close.disabled=false}
+   });
+   builder.append(target,name,group,startLabel,status,save,close);
+   builder.oncancel=event=>{if(save.disabled)event.preventDefault()};
+   builder.showModal();
+  }catch(error){el('sceneStatus').textContent=error.message}
+ });
+ el('openDungeonManifest').after(create);
+ // Match the existing GM-only manifest control, including local/offline mode.
+ new MutationObserver(()=>{create.hidden=el('openDungeonManifest').hidden}).observe(el('openDungeonManifest'),{attributes:true,attributeFilter:['hidden']});
+ create.hidden=el('openDungeonManifest').hidden;
  el('validateDungeonManifest').onclick=checkManifest;
  el('exportDungeonManifest').onclick=()=>{
   const manifest=checkManifest();
