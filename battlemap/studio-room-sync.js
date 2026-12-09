@@ -786,12 +786,18 @@ async function syncRoomOnce(){
   if(!roomProfile){
    const lobby=await roomRpc('state',{since_revision:Number.MAX_SAFE_INTEGER});
    if(roomProfile)return;
+   if(!Array.isArray(lobby.profiles))throw roomProblem('The session server returned an incomplete profile list.','network',true);
    delete lobby.scene;
    roomState=lobby;
    if(el('scenePauseIndicator'))el('scenePauseIndicator').hidden=true;
-   const profiles=roomState.profiles||[];
+   const profiles=lobby.profiles;
    roomOptions(el('roomProfile'),profiles.map(p=>p?.name).filter(n=>typeof n==='string'&&n.trim()&&!['gm1000','gm2000'].includes(n.toLowerCase())));
-   updateCharacterChoices();el('roomLobbyStatus').textContent=sessionStorage.getItem('battlemap.signOutNotice')||'';
+   updateCharacterChoices();
+   if(el('roomProfile').disabled){
+    el('roomProfile').disabled=false;
+    el('roomLoad').disabled=false;
+   }
+   el('roomLobbyStatus').textContent=sessionStorage.getItem('battlemap.signOutNotice')||'';
    roomFailureCount=0;roomRetryAt=0;roomConnection('Connected');return true;
   }
   const initiativeVersionAtRead=initiativeWriteVersion;
@@ -1176,6 +1182,7 @@ function enterRoom(profile){
 }
 el('roomJoin').onsubmit=async e=>{
  e.preventDefault();
+ if(el('roomLoad').disabled)return;
  const selection=el('roomProfile').value;
  const name=selection;
  const character=el('roomDisplayName').value.trim();
