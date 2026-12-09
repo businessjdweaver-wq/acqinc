@@ -2063,12 +2063,16 @@ function drawCustomColumn(p,preview,fill){
  });
  function section(levels,n){
   const rings=levels.map(([z,radius,rough])=>ring(z,radius,n,rough));
-  const emit=(points,shade)=>{face(points,preview?fill:shade,p,null,preview);faces.at(-1).special=true};
+  const emit=(points,shade,columnEdge=false)=>{
+  face(points,preview?fill:shade,p,null,preview);
+  faces.at(-1).special=true;
+  if(columnEdge)faces.at(-1).columnEdge=true;
+ };
   if(!topDown)for(let l=1;l<rings.length;l++)for(let i=0;i<n;i++){
    const j=(i+1)%n;
-   emit([rings[l-1][i],rings[l-1][j],rings[l][j],rings[l][i]],tint(.77+.22*(1+Math.cos(i*2*Math.PI/n-angle))/2, .45+.45*Math.sin(i*3+l)**2));
+   emit([rings[l-1][i],rings[l-1][j],rings[l][j],rings[l][i]],tint(.77+.22*(1+Math.cos(i*2*Math.PI/n-angle))/2, .45+.45*Math.sin(i*3+l)**2),true);
   }
-  emit(rings.at(-1),tint(1.12,.65));
+  emit(rings.at(-1),tint(1.12,.65),true);
  }
  const sides=shape=>shape==='square'?4:shape==='octagonal'?8:12;
  section([[0,r*(.8+dial('columnBase')*1.7),wear*.18],[h*.12,r*(.8+dial('columnBase')*1.7),wear*.13]],sides(settings.columnBaseShape));
@@ -2098,7 +2102,7 @@ function drawSpecialTerrain(p,preview,fill){
    const a=rim[i],b=rim[(i+1)%rim.length];
    const light=.5+.5*Math.cos(i*2*Math.PI/segments-angle);
    face([[...a,z],[...b,z],[...b,z+h],[...a,z+h]],preview?fill:'hsl(38 26% '+(43+light*24)+'%)',p,null,preview);
-   faces.at(-1).special=true;
+   Object.assign(faces.at(-1),{special:true,columnEdge:true});
   }
   if(civic){
    const ring=(v,scale,height)=>[x+w/2+(v[0]-x-w/2)*scale,y+d/2+(v[1]-y-d/2)*scale,height];
@@ -2106,12 +2110,12 @@ function drawSpecialTerrain(p,preview,fill){
     const a=rim[i],b=rim[(i+1)%segments];
     for(const [low,high,inner,outer] of [[z,z+.14,1.32,1],[z+h-.24,z+h,1,1.34]]){
      face([ring(a,inner,low),ring(b,inner,low),ring(b,outer,high),ring(a,outer,high)],'#d6cbb2',p,null,preview);
-     Object.assign(faces.at(-1),{special:true,columnTrim:true});
+     Object.assign(faces.at(-1),{special:true,columnTrim:true,columnEdge:true});
     }
    }
   }
   face(rim.map(v=>[...v,z+h]),fill,p,z+h,preview);
-  faces.at(-1).special=true;return;
+  Object.assign(faces.at(-1),{special:true,columnEdge:true});return;
  }
  const horizontal=p.type==='ceilingArt',turned=p.r%2;
  const start=turned?[x+w/2,y]:[x,y+d/2],end=turned?[x+w/2,y+d]:[x+w,y+d/2];
@@ -8446,8 +8450,10 @@ function paintMovingStandeeLayer(layer){
  }finally{ctx=main;lightingFrame=activeFrame}
 }
 function paintRaisedPlatformOutline(face){
- ctx.save();ctx.globalAlpha=1;ctx.strokeStyle='#b7a58b';
- ctx.lineWidth=1.65;ctx.setLineDash([5,3]);
+ ctx.save();ctx.globalAlpha=1;
+ ctx.strokeStyle=face.columnEdge?'#37312a':'#b7a58b';
+ ctx.lineWidth=face.columnEdge?1.1:1.65;
+ ctx.setLineDash(face.columnEdge?[]:[5,3]);
  ctx.beginPath();
  face.projected.forEach(([x,y],index)=>index?ctx.lineTo(x,y):ctx.moveTo(x,y));
  ctx.closePath();ctx.stroke();ctx.restore();
@@ -11308,6 +11314,12 @@ canvas.onpointerdown=e=>{
  if(e.pointerType!=='touch'&&!phoneLayout.matches&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&!cameraFocusHeld&&[0,1,2].includes(e.button)){
   const [x,y]=coords(e);
   downFace=hit(x,y,null,false,null,true);
+  // Give an owned player standee the hit before camera picking. Otherwise a
+  // floor or wall face behind its art can make a token drag pan or rotate the view.
+  if(e.button===0&&playing&&roomProfile?.gm===false&&!roomState.paused&&!carry&&
+   !areaMode&&!measuring&&!panMode){
+   downFace=hit(x,y,null,false,face=>(face.standee||face.shadow)&&ownsRoomStandee(face.p))||downFace;
+  }
   if(unoccupiedCameraSpace(x,y,downFace)){startTerrainCamera(e,x,y);return}
  }
  if(playerScenePaused()&&!measuring){
