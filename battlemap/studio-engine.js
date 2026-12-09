@@ -15236,6 +15236,7 @@ function validLooks(t){
  return Array.isArray(t.looks)&&t.looks.length>0&&t.looks.length<=40&&Number.isInteger(t.activeLook)&&t.activeLook>=0&&t.activeLook<t.looks.length&&t.looks.every(look=>{
   if(!look||(look.sameImage!==undefined&&typeof look.sameImage!=='boolean')||typeof look.name!=='string'||!look.name.trim()||look.name.length>80)return false;
   if(look.sideThickness!==undefined&&!standeeThicknessOptions.includes(look.sideThickness))return false;
+  if(look.artScale!==undefined&&(!Number.isFinite(look.artScale)||look.artScale<.25||look.artScale>3))return false;
   if(look.backFill!==undefined&&!['front','solid','gradient'].includes(look.backFill))return false;
   if(['backColor','backEnd'].some(key=>look[key]!==undefined&&!/^#[0-9a-f]{6}$/i.test(look[key])))return false;
   return ['front','back'].every(side=>{
