@@ -30,6 +30,8 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  layout(location=8) in vec3 textureLight;
  layout(location=9) in vec3 previousTextureLight;
  uniform mat3 floorMapping;
+ uniform mat3 heldGridMapping;
+ uniform bool heldGrid;
  uniform mat4 camera;
  uniform float transition;
  out vec3 tint;
@@ -46,7 +48,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   gl_Position=camera*vec4(position,1.);
   tint=mix(previousColor,color,transition);
   textureTint=mix(previousTextureLight,textureLight,transition);
-  tile=gridPosition;
+  tile=heldGrid?(heldGridMapping*vec3(position.xy,1.)).xy:gridPosition;
   drawGrid=grid;
   drawFloor=floorSurface;
   ghostTerrain=overview;
@@ -109,6 +111,8 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  const camera=gl.getUniformLocation(program,'camera');
  const transition=gl.getUniformLocation(program,'transition');
  const floorMapping=gl.getUniformLocation(program,'floorMapping');
+ const heldGridMapping=gl.getUniformLocation(program,'heldGridMapping');
+ const heldGrid=gl.getUniformLocation(program,'heldGrid');
  const floorOpacity=gl.getUniformLocation(program,'floorOpacity');
  const floorBase=gl.getUniformLocation(program,'floorBase');
  const terrainOpacity=gl.getUniformLocation(program,'terrainOpacity');
@@ -181,6 +185,8 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   gl.useProgram(program);
   gl.uniformMatrix4fv(camera,false,matrix);
+  gl.uniform1i(heldGrid,Number(!!lastView.heldGrid));
+  gl.uniformMatrix3fv(heldGridMapping,false,lastView.heldGridMapping||[1,0,0,0,1,0,0,0,1]);
   gl.uniform1f(transition,weight);
   gl.uniform1f(floorOpacity,floor?.opacity??0);
   if(floor){
@@ -677,7 +683,9 @@ function studioWebGLDrawTerrain(appearance,{origin,axes},miniatures){
  const matrix=[];
  for(const [x,y,d] of axes)matrix.push(2*x/W,-2*y/H,-d/512,0);
  matrix.push(2*origin[0]/W-1,1-2*origin[1]/H,-origin[2]/512,1);
- studioWebGL.draw({matrix:new Float32Array(matrix),width:canvas.width,height:canvas.height,
+ const g0=worldToGrid(0,0),gx=worldToGrid(1,0),gy=worldToGrid(0,1);
+ const heldGridMapping=new Float32Array([gx[0]-g0[0],gx[1]-g0[1],0,gy[0]-g0[0],gy[1]-g0[1],0,g0[0],g0[1],1]);
+ studioWebGL.draw({heldGrid:localGridOverride,heldGridMapping,matrix:new Float32Array(matrix),width:canvas.width,height:canvas.height,
   background:studioWebGLColor(studioWebGLBackgroundColor(appearance)).slice(0,3),
   gridColor:studioWebGLColor(gridColor()).slice(0,3),miniatures});
  canvas.classList.add('studioWebGLActive');
