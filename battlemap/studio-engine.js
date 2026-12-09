@@ -2268,7 +2268,11 @@ function drawTerrainVolume(p,preview,fill,side){
   Object.assign(faces.at(-1),{edge,...(natural?{naturalTerrain:natural}:{})});
  }
 }
-function heldGridSurface(f){return localGridOverride&&f.p&&!f.preview&&f.z!==null&&((f.shaped&&f.edge===4&&['cylinder','polygon'].includes(f.p.form))||f.volumeTop||f.p.type==='ropeBridge')}
+function heldGridSurface(f){
+ // Include broad horizontal terrain faces, not just explicitly tagged volume tops.
+ if(!localGridOverride||!f.p||f.preview||f.standee||f.shadow||f.doorFace||f.fixtureFace||f.pathWall||f.canopy!==undefined||f.sceneryArt||f.z===null||!f.world?.length)return false;
+ return f.volumeTop||f.p.type==='ropeBridge'||f.world.every(v=>Math.abs(v[2]-f.world[0][2])<1e-7);
+}
 function drawAlignedSurfaceGrid(f){
  if(!f.world?.length)return;
  const vertices=f.world.map(([x,y,z])=>[...worldToGrid(x,y),z]);
@@ -9393,6 +9397,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    if(stamp||roomFloor)paintFloorImageOnFace(floorImage,f);
    if(tracedFloorRooms.length)paintRoomFloor(f,tracedFloorRooms,showTerrainTextures,flatTerrainTextures);
    shadeTerrain(f);
+   if(localGridOverride&&!lowGrid)drawAlignedSurfaceGrid(f);
    continue;
   }
   ctx.globalAlpha=f.preview?.72:1;
@@ -9523,6 +9528,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   if(opaque&&!f.preview)polygon(f.projected,opaque,outline);
   shadeTerrain(f);
   if(f.volumeTop&&!f.preview)paintNearbyStairCells(f,playerCameraCutaway?.stairCells.get(f.p));
+  if(heldGridSurface(f))drawAlignedSurfaceGrid(f);
  }
  ctx.globalAlpha=1;
  if(performanceDraw){
