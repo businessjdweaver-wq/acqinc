@@ -75,7 +75,9 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  flat in float drawGrid;
  out vec4 pixel;
  void main(){
-  vec2 cell=abs(fract(tile-.5)-.5)/max(fwidth(tile),vec2(.0001));
+  // Differentiate the continuous coordinates before wrapping; derivatives of
+  // wrapped coordinates would vary at cell boundaries.
+  vec2 cell=abs(tile-round(tile))/max(fwidth(tile),vec2(.0001));
   float line=drawGrid*(1.-smoothstep(.08,.85,min(cell.x,cell.y)));
   vec3 surface=tint;
   if(materialIndex>=0.){
