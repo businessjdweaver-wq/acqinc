@@ -15132,7 +15132,7 @@ window.addEventListener('keydown',e=>{
   if(key==='v'&&standeePositionClipboard){e.preventDefault();pasteStandeePositions();return}
   const token=carry?.piece||selected||[...playStandeeGroup].at(-1);
   if(key==='c'&&token?.type==='standee'){
-   e.preventDefault();standeeClipboard={source:token,template:structuredClone(token)};message('Standee copied. Point at a destination and paste.');return;
+   e.preventDefault();standeeClipboard={source:token,template:standeeCopyTemplate(token)};message('Standee copied. Point at a destination and paste.');return;
   }
   if(key==='v'&&standeeClipboard){e.preventDefault();openStandeePaste();return}
  }

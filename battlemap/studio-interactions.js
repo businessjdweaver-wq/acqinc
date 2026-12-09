@@ -3077,6 +3077,21 @@ el('terrainLock').onchange=()=>{
  refresh();
 };
 let standeeClipboard=null,standeePastePoint=null;
+function standeeCopyTemplate(token){
+ const template=structuredClone(token),lookCount=template.looks?.length||1;
+ for(let index=0;index<lookCount;index++){
+  const base=standeeBaseWithSharedOverride(token,null,index);
+  if(!base)continue;
+  // A pasted standee gets a new identity. Carry the effective base in its look
+  // so it can be placed and synchronized with the rest of the standee.
+  if(!template.looks?.length){
+   template.looks=[defaultStandeeLook(token)];
+   template.activeLook=0;
+  }
+  template.looks[index].base=base;
+ }
+ return template;
+}
 function optionalNumber(id){
  const value=el(id).value;
  return value===''?null:Number(value);
@@ -3116,11 +3131,17 @@ el('standeePasteForm').onsubmit=async e=>{
  if(['shared','split','life'].includes(mode)&&!source){error('The original standee must still be on this map.');return}
  if(mode==='split'&&(original.hp==null||original.hpPoolId)){error('Split stats needs current HP and an unlinked original.');return}
  if(mode==='life'&&original.hp==null){error('Set current HP on the original before linking its pool.');return}
- const [x,y,z]=measurePoint(...standeePastePoint);
- const clone={...structuredClone(original),x:Math.floor(x+1e-8),y:Math.floor(y+1e-8),z:original.flying?original.z:Math.round(z),trackingId:crypto.randomUUID()};
+ const template=source?standeeCopyTemplate(source):structuredClone(original);
+ const clone=candidate(...standeePastePoint,template);
+ clone.trackingId=crypto.randomUUID();
  clone.ownerStandeeId=original.roomId||original.characterRoomId||original.ownerStandeeId;
  delete clone.targetId;delete clone.initiativeKey;delete clone.hpPoolId;clone.roomId=clone.trackingId;delete clone.characterRoomId;delete clone.controllerNames;
- if(!valid(clone,[...pieces,...tokens],null)){error('The standee does not fit there. Cancel and point at another square.');return}
+ const occupied=[...pieces,...tokens];
+ if(!valid(clone,occupied,null)){
+  error(!supported(clone,occupied)?'The destination does not support the standee at that elevation. Cancel and point at a floor or landing.':
+   'The footprint overlaps terrain or another standee, or extends outside the map. Cancel and point at another square.');
+  return;
+ }
  const submit=e.submitter;
  if(submit?.disabled)return;
  if(submit)submit.disabled=true;
