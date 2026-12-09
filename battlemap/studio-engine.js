@@ -4822,11 +4822,33 @@ async function togglePlayerPathDoor(wall,opening){
  if(openingIndex<0)return;
  await requestPlayerDoor('path-wall:'+openingIndex+':'+wall.id,!opening.open);
 }
-function togglePathOpening(wall,opening,key){
- if(roomProfile?.gm===false||!sceneWallPaths().includes(wall)||opening.locked&&key==='open')return;
- const next={...wall,openings:wall.openings.map(o=>o===opening?{...o,[key]:!o[key]}:o)};
+function updatePathOpening(wall,opening,changes){
+ if(playing?roomProfile?.gm===false:!wallCanEdit())return;
+ if(!sceneWallPaths().includes(wall)||!wall.openings.includes(opening))return;
+ const next={...wall,openings:wall.openings.map(o=>o===opening?{...o,...changes}:o)};
  remember();areas.find(a=>a.shape==='appearance').wallPaths=sceneWallPaths().map(w=>w===wall?next:w);
- movementRenderCache=null;refresh('Wall opening toggled');
+ movementRenderCache=null;refresh('Wall opening updated');
+}
+function togglePathOpening(wall,opening,key){
+ if(!playing||!roomProfile?.gm)return;
+ updatePathOpening(wall,opening,{[key]:!opening[key]});
+}
+function openPathDoorActions(wall,opening,button){
+ if(opening?.kind!=='Door'||(playing?roomProfile?.gm===false:!wallCanEdit()))return;
+ visionMarkers.querySelector('[data-vision-actions]')?.remove();
+ const strip=document.createElement('div');strip.dataset.visionActions='';
+ strip.style.cssText='position:absolute;pointer-events:auto;display:flex;gap:4px;background:#222c26;padding:5px;border-radius:6px';
+ strip.style.left=button.style.left;strip.style.top='calc('+button.style.top+' + 16px)';
+ const close=()=>{strip.remove();button.focus()};
+ const add=(label,changes)=>strip.append(catalogButton(label,()=>{
+  close();updatePathOpening(wall,opening,changes);
+ }));
+ add(opening.open?'Close door':'Open door',{open:!opening.open});
+ add(opening.locked?'Unlock door':'Lock door',{locked:!opening.locked});
+ if(!playing)strip.append(catalogButton('Edit door',()=>{close();editPathOpening(wall,opening)}));
+ strip.append(catalogButton('Cancel',close));
+ strip.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};
+ visionMarkers.append(strip);strip.querySelector('button')?.focus();
 }
 async function loadWallTest(){
  if(!wallCanEdit())return;
@@ -14422,7 +14444,7 @@ canvas.parentElement.addEventListener('pointerleave',()=>{
 });
 function drawPathObjectHandles(standeeReadouts,cameraVisible){
  const existing=new Map([...visionMarkers.children].filter(node=>node.dataset.pathHandle).map(node=>[node.dataset.pathHandle,node]));
- const place=(id,world,label,caption,action,opening=null,nearby=false)=>{
+ const place=(id,world,label,caption,action,opening=null,nearby=false,contextAction=null)=>{
   const anchor=point(...world),[x,y]=anchor;
   if(x<0||x>W||y<0||y>H||!playing&&standeeReadouts.some(([l,t,r,b])=>x>=l-10&&x<=r+10&&y>=t-10&&y<=b+10))return;
   const button=existing.get(id)??createMapHandle();
@@ -14438,14 +14460,8 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
   if(button.title!==label)button.title=label;
   const activate=()=>{if(!opening||!objectHandlesBlocked())action()};
   button.onclick=activate;
-  button.oncontextmenu=event=>{
-   event.preventDefault();event.stopPropagation();
-   if(opening?.kind==='Door'&&roomProfile?.gm!==false){
-    const wall=sceneWallPaths().find(item=>item.id===id.slice(0,id.lastIndexOf(':opening:')));
-    if(wall)togglePathOpening(wall,opening,'locked');
-   }else activate();
-  };
-  button.onkeydown=event=>{if(event.shiftKey&&event.key==='F10'){event.preventDefault();activate()}};
+  button.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();(contextAction??activate)(button)};
+  button.onkeydown=event=>{if(event.shiftKey&&event.key==='F10'){event.preventDefault();(contextAction??activate)(button)}};
  };
  if((playing?true:!carry&&!drag&&wallCanEdit())&&(!wallTool||['edit','view','inspect'].includes(wallTool.mode))){
   for(const [index,wall] of sceneWallPaths().entries()){
@@ -14456,8 +14472,8 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
    for(const [index,{opening,start,end}] of path.openings.entries()){
     const anchor=sampleWall(path,(start+end)/2),door=opening.kind==='Door';
     const z=topDown?wall.z:wall.z+opening.sill+opening.height*.55;
-    const label=door?(opening.locked?'Locked door · right-click to unlock':opening.open?'Close door':'Open door'):
-     playing?(opening.shaded?'Open window cover':'Close window cover'):'Edit '+opening.kind.toLowerCase();
+    const label=door?(opening.open?'Close door':'Open door'):
+     playing?(opening.shaded?'Open window cover':'Close window cover'):'Edit window';
     // Only expose path-wall door controls to a player when the door borders
     // their occupied topology region and is visible to their camera.
     const nearby=false;
@@ -14492,10 +14508,14 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
      if(!currentOpening)return;
      if(playing&&roomProfile&&!roomProfile.gm){
       void togglePlayerPathDoor(current,currentOpening);
-     }else if(door)togglePathOpening(current,currentOpening,'open');
-     else if(playing)togglePathOpening(current,currentOpening,'shaded');
+     }else if(playing)togglePathOpening(current,currentOpening,door?'open':'shaded');
+     else if(door)updatePathOpening(current,currentOpening,{open:!currentOpening.open});
      else editPathOpening(current,currentOpening);
-    },opening,nearby);
+    },opening,nearby,door&&(playing?roomProfile?.gm!==false:wallCanEdit())?(handle)=>{
+     const current=sceneWallPaths().find(pathWall=>pathWall.id===wall.id);
+     const currentOpening=current&&compileWallPath(current).openings[index]?.opening;
+     if(current&&currentOpening)openPathDoorActions(current,currentOpening,handle);
+    }:null);
     const pathHandle=[...visionMarkers.children].find(node=>node.dataset.pathHandle===wall.id+':opening:'+index);
     if(pathHandle)pathHandle.hidden=roomProfile?.gm!==false&&!gmHandlesEnabled;
     const handle=pathHandle;
