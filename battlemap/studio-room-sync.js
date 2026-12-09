@@ -414,12 +414,15 @@ function mergeRoomPathDoorState(local,prior,remote){
   let changed=false;
   const openings=wall.openings.map((opening,index)=>{
    const previous=before.openings[index],next=after.openings[index];
-   if(opening.kind!=='Door'||!previous||!next||opening.open!==previous.open||next.open===previous.open)return opening;
+   if(opening.kind!=='Door'||!previous||!next)return opening;
    const geometry=o=>[o.kind,o.at,o.width,o.height,o.sill];
    if(canonicalSceneValue(geometry(opening))!==canonicalSceneValue(geometry(previous))||
     canonicalSceneValue(geometry(next))!==canonicalSceneValue(geometry(previous)))return opening;
+   const state={};
+   for(const key of ['open','locked'])if(opening[key]===previous[key]&&next[key]!==previous[key])state[key]=next[key];
+   if(!Object.keys(state).length)return opening;
    changed=true;
-   return {...opening,open:next.open};
+   return {...opening,...state};
   });
   return changed?{...wall,openings}:wall;
  });
