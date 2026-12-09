@@ -13560,7 +13560,7 @@ function snapDoor(origin,angle,ignore=null){
   }).filter(w=>Math.abs((w.low+w.high)/2-origin[across]-.5)<1.5);
   for(const a of spans)for(const b of spans){
    const gap=b.start-a.end,low=Math.max(a.low,b.low),high=Math.min(a.high,b.high),z=Math.max(a.z,b.z);
-   if(gap<.5||gap>3||high<=low||Math.min(a.top,b.top)<z+1)continue;
+   if(gap<.1||gap>3||high<=low||Math.min(a.top,b.top)<z+1)continue;
    const center=(a.end+b.start)/2,line=(low+high)/2;
    if(spans.some(w=>w.start<b.start&&w.end>a.end&&w.low<line&&w.high>line&&w.z<z+1&&w.top>z))continue;
    const snapped=[0,0,z];snapped[axis]=center-.5;snapped[across]=line-.5;
@@ -13674,7 +13674,7 @@ function wallOpeningCut(screen,opening){
  const width=customSize?Math.round(opening.doorWidth*4)/4:Math.min(1,size[along]),first=position[along],last=first+size[along];
  const sill=window?(customSize?Math.round(windowBottom(opening)*4)/4:.5):0;
  const height=customSize?Math.round(opening.windowHeight*4)/4:Math.min(size[2],1.5)-sill;
- if(width<.25||height<.25||width>size[along]||sill+height>size[2]||window&&opening.windowTop==='semicircle'&&height<width/2)return {tooLarge:true};
+ if(width<(window?.25:.1)||height<.25||width>size[along]||sill+height>size[2]||window&&opening.windowTop==='semicircle'&&height<width/2)return {tooLarge:true};
  const jamb=size[along]>=width+.5?.25:0;
  const left=Math.max(first+jamb,Math.min(last-width-jamb,Math.round((aim[along]-width/2)*4)/4));
  const right=left+width,bottom=wall.z+sill,top=bottom+height;
@@ -13688,7 +13688,7 @@ function placeOpeningOnWall(opening,start,screen){
   message('Choose a spot clear of the existing opening.');return false;
  }
  const cut=screen&&['Door','Window'].includes(opening.kind)?wallOpeningCut(screen,opening):null;
- if(cut?.tooLarge){message('This window does not fit the selected wall.');return false;}
+ if(cut?.tooLarge){message('This '+opening.kind.toLowerCase()+' does not fit the selected wall.');return false;}
  const placement=cut?.placement??snapDoor(start,opening.angle,opening);
  if(!cut&&opening.kind==='Window'&&opening.windowHeight!==undefined){
   if(placement.origin!==start&&Math.abs(placement.doorWidth-opening.doorWidth)>1e-8){
@@ -14374,7 +14374,7 @@ function fitDoorToJambs(door){
    if(end<=center&&end>left){left=end;leftJamb=[low,high]}
    if(start>=center&&start<right){right=start;rightJamb=[low,high]}
   }
-  if(!Number.isFinite(left)||!Number.isFinite(right)||right-left<.25)continue;
+  if(!Number.isFinite(left)||!Number.isFinite(right)||right-left<.1)continue;
   if(Math.min(center-left,right-center)>reach)continue;
   const origin=[...door.origin];
   origin[along]=(left+right)/2-.5;
