@@ -102,7 +102,28 @@ function setSceneGrid(sceneAreas,grid){
  appearance.grid=grid;
 }
 function furnitureHeight(v){const h=v.furnHeight??35;return ({tumbleweed:.2+h*.006,hitchingPost:.45+h*.01,feedTrough:.18+h*.005,waterTower:1.2+h*.025,splitRailFence:.35+h*.008,ropeLadder:2+h*.38}[v.componentKind]??(.15+h*.025))}
-function dimensions(p){if(p.type==='ropeBridge'&&Array.isArray(p.start)&&Array.isArray(p.end)){const margin=(p.width??1)/2;return [Math.max(.25,Math.abs(p.end[0]-p.start[0])+2*margin),Math.max(.25,Math.abs(p.end[1]-p.start[1])+2*margin),.08]}if(isFurniture(p)){const v=furnitureValues(p),kind=v.componentKind,[w,d]=furnitureFootprint(v),h=furnitureHeight(v),H=kind==='rug'?.024:kind==='chair'&&v.furnDetail>25?h*1.4:Math.max(h,.15);if(kind==='ropeLadder'&&v.ladderBottom&&v.ladderTop)return [Math.abs(v.ladderTop[0]-v.ladderBottom[0])+w,Math.abs(v.ladderTop[1]-v.ladderBottom[1])+d,Math.max(.15,Math.max(v.ladderTop[2],v.ladderBottom[2])-p.z)];return p.r%2?[d,w,H]:[w,d,H]}if(p.type==='standee')return [p.size,p.size,1];const [,w,d,h]=types[p.type];const [width,depth,height]=p.type==='volume'?(p.extents??[w,d,h]):[w,d,h];return p.r%2?[depth,width,height]:[width,depth,height]}
+function dimensions(p,sceneAreas){
+ if(isSizedBoulder(p)){
+  const [left,near,right,far,base,top]=sizedBoulderBounds(p,sceneAreas);
+  return [right-left,far-near,top-base];
+ }
+ if(p.type==='ropeBridge'&&Array.isArray(p.start)&&Array.isArray(p.end)){const margin=(p.width??1)/2;return [Math.max(.25,Math.abs(p.end[0]-p.start[0])+2*margin),Math.max(.25,Math.abs(p.end[1]-p.start[1])+2*margin),.08]}if(isFurniture(p)){const v=furnitureValues(p),kind=v.componentKind,[w,d]=furnitureFootprint(v),h=furnitureHeight(v),H=kind==='rug'?.024:kind==='chair'&&v.furnDetail>25?h*1.4:Math.max(h,.15);if(kind==='ropeLadder'&&v.ladderBottom&&v.ladderTop)return [Math.abs(v.ladderTop[0]-v.ladderBottom[0])+w,Math.abs(v.ladderTop[1]-v.ladderBottom[1])+d,Math.max(.15,Math.max(v.ladderTop[2],v.ladderBottom[2])-p.z)];return p.r%2?[d,w,H]:[w,d,H]}if(p.type==='standee')return [p.size,p.size,1];const [,w,d,h]=types[p.type];const [width,depth,height]=p.type==='volume'?(p.extents??[w,d,h]):[w,d,h];return p.r%2?[depth,width,height]:[width,depth,height]}
+function terrainBounds(p,sceneAreas){
+ if(isSizedBoulder(p))return sizedBoulderBounds(p,sceneAreas);
+ const [w,d,h]=dimensions(p);
+ return [p.x,p.y,p.x+w,p.y+d,p.z,p.z+h];
+}
+function isSizedBoulder(p){
+ if(p?.type!=='column')return false;
+ const settings=formationDraft?.piece===p?formationDraft.values:p.terrainShape;
+ return settings?.componentKind==='boulder'&&
+  (Number.isFinite(settings.rockDiameterFt)||Number.isFinite(settings.rockHeightFt));
+}
+function sizedBoulderBounds(p,sceneAreas=areas){
+ const appearance=sceneAreas.find(a=>a.shape==='appearance')?.appearance;
+ const settings=formationDraft?.piece===p?formationDraft.values:p.terrainShape;
+ return boulderGeometry(p,{...appearance?.terrainShape,...settings}).bounds;
+}
 function sceneryPiece(p){return ['scatter','backdrop','ceilingArt'].includes(p.type)}
 function formationLanding(p,terrain,sceneAreas=areas){
  const appearance=sceneAreas.find(a=>a.shape==='appearance')?.appearance;
@@ -233,12 +254,12 @@ function canOverlapWall(p,q){
  return wallVolume(p)&&(wallVolume(q)||q.type==='wall');
 }
 function valid(p,others=[...pieces,...tokens],ignore=selected,sceneAreas=areas,allowFurnitureOverlap=false,gmMovementOverride=false,wallOverlap=false){
- const [w,d,h]=dimensions(p),onStair=stairSupportsStandee(p,others);
+ const [w,d,h]=dimensions(p,sceneAreas),onStair=stairSupportsStandee(p,others);
  if(p.type==='standee'&&!gmMovementOverride){
   const center=[p.x+w/2,p.y+d/2,p.z];
   if(pathWallSolids(sceneAreas).some(solid=>wallStopsMovement(solid)&&wallPrismInterval(solid,center,center,0,h)))return false;
  }
- const onMap=(p.terrainYaw?terrainFootprint(p):terrainFootprint(p)).every(([x,y])=>x>=-1e-8&&y>=-1e-8&&x<=sceneGrid(sceneAreas).width+1e-8&&y<=sceneGrid(sceneAreas).depth+1e-8);
+ const onMap=terrainFootprint(p,sceneAreas).every(([x,y])=>x>=-1e-8&&y>=-1e-8&&x<=sceneGrid(sceneAreas).width+1e-8&&y<=sceneGrid(sceneAreas).depth+1e-8);
  const source=ignore?.type==='standee'?ignore:carry?.members?.find(t=>t.roomId===p.roomId)||carry?.piece;
  const centerLanding=onStair||p.type==='standee'&&!p.flying&&source?.type==='standee'&&p.z!==source.z&&Math.abs(p.z-source.z)<=1+1e-7&&flatCenterSupportsStandee(p,others);
  return onMap&&p.z>=0&&p.z+h<=maxHeight&&(gmMovementOverride||(centerLanding||supported(p,others,sceneAreas))&&((allowFurnitureOverlap&&isFurniture(p))||others.every(q=>{
@@ -247,12 +268,14 @@ function valid(p,others=[...pieces,...tokens],ignore=selected,sceneAreas=areas,a
   if(q===ignore||p.type==='ropeBridge'||q.type==='ropeBridge'||(isFurniture(p)&&p.terrainShape.componentKind==='ropeLadder'||isFurniture(q)&&q.terrainShape.componentKind==='ropeLadder')&&['volume','terrace','stone','bridge'].includes(p.type==='column'?q.type:p.type)||sceneryPiece(p)||sceneryPiece(q)||p.type==='standee'&&isFurniture(q)&&!movementTerrainBlock(q))return true;
   if(treeMayPassThroughPlatform(p,q)||treeMayPassThroughPlatform(q,p))return true;
   if(p.type==='standee'&&q.type==='column'&&formationLanding(q,others,sceneAreas)?.z===p.z)return true;
-  const [a,b,c]=dimensions(q);
+  const [a,b,c]=dimensions(q,sceneAreas);
   if(centerLanding&&q.type!=='standee'&&!q.form&&movementTerrainBlock(q)){
    const cx=p.x+w/2,cy=p.y+d/2;
    if(cx<q.x||cx>=q.x+a||cy<q.y||cy>=q.y+b)return true;
   }
-  if(p.terrainYaw||q.terrainYaw||['polygon','cylinder'].includes(p.form)||['polygon','cylinder'].includes(q.form))return p.z+h<=q.z||q.z+c<=p.z||!footprintsOverlap(terrainFootprint(p),terrainFootprint(q));
+  if(isSizedBoulder(p)||isSizedBoulder(q)||p.terrainYaw||q.terrainYaw||['polygon','cylinder'].includes(p.form)||['polygon','cylinder'].includes(q.form)){
+   return p.z+h<=q.z||q.z+c<=p.z||!footprintsOverlap(terrainFootprint(p,sceneAreas),terrainFootprint(q,sceneAreas));
+  }
   if(p.type==='standee'&&(p.flying||p.size>=3||carry?.light&&p.roomId===carry.piece.roomId)&&
    movementTerrainBlock(q)&&!q.stairTread&&c<=1&&q.z+c<=p.z+1)return true;
   if(p.type==='standee'&&!q.form&&!q.stairTread&&
@@ -1072,10 +1095,11 @@ function visionBlockers(){
  if(lightingFrame?.blockers)return lightingFrame.blockers;
  const blockers=[];
  for(const wall of windowApertureTerrain()){
-  if(wall.type==='crate'||isFurniture(wall)||!movementTerrainBlock(wall))continue;
-  const [w,d,h]=dimensions(wall);
-  if(h<1&&!wall.stairTread&&!wall.openingCut)continue;
-  const bounds=[[wall.x,wall.x+w],[wall.y,wall.y+d],[wall.z,wall.z+h]];
+  const boulder=isSizedBoulder(wall);
+  if(wall.type==='crate'||isFurniture(wall)||!boulder&&!movementTerrainBlock(wall))continue;
+  const [left,near,right,far,base,top]=terrainBounds(wall);
+  if(top-base<1&&!wall.stairTread&&!wall.openingCut&&!boulder)continue;
+  const bounds=[[left,right],[near,far],[base,top]];
   bounds.piece=wall;
   if(wall.terrainYaw)bounds.terrain=wall;
   blockers.push(bounds);
@@ -1778,6 +1802,43 @@ function formationSize(value,low,defaultValue,high,defaultPosition){
  const t=value<=defaultPosition?value/defaultPosition:(value-defaultPosition)/(1-defaultPosition);
  return value<=defaultPosition?low+(defaultValue-low)*t:defaultValue+(high-defaultValue)*t*t;
 }
+const boulderSizeFields=[
+ ['rockDiameterFt','Diameter (ft)',1,60,'any'],
+ ['rockHeightFt','Height (ft)',1.25,40,1.25]
+];
+function validBoulderSize(value,min,max,step){
+ return Number.isFinite(value)&&value>=min&&value<=max&&(step==='any'||Number.isInteger(value/step));
+}
+function boulderGeometry(p,settings={}){
+ const dial=id=>Math.max(0,Math.min(100,Number(settings[id]??terrainShapeDefaults[id])))/100;
+ const cx=p.x+types.column[1]/2,cy=p.y+types.column[2]/2;
+ let state=terrainThemeSeed(p);
+ const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};
+ const phase=rand()*Math.PI*2;
+ const height=formationSize(dial('rockHeight'),.18,.68,3.5,.5)*(.8+rand()*.4);
+ const diameter=formationSize(dial('rockDiameter'),.45,1,5,.55)*(1+(rand()-.5)*.32);
+ const top=Number.isFinite(settings.rockHeightFt)?p.z+settings.rockHeightFt/5:
+  Math.max(p.z+.25,Math.round((p.z+height)*4)/4);
+ const rise=top-p.z,bulb=dial('rockBulb'),rough=dial('rockCrannies');
+ const scale=settings.formationScale??1;
+ const levels=[[p.z,.18],[p.z+rise*.38,.20+.12*bulb],[p.z+rise*.77,.13+.14*bulb],[top,.15]];
+ const rings=levels.map(([z,radius])=>Array.from({length:9},(_,i)=>{
+  const angle=phase+i*2*Math.PI/9;
+  const distance=radius*diameter*scale*(1+(rand()-.5)*rough);
+  return [cx+Math.cos(angle)*distance,cy+Math.sin(angle)*distance,z];
+ }));
+ const vertices=rings.flat(),xs=vertices.map(v=>v[0]),ys=vertices.map(v=>v[1]);
+ const left=Math.min(...xs),near=Math.min(...ys),right=Math.max(...xs),far=Math.max(...ys);
+ const span=Math.max(right-left,far-near);
+ const diameterScale=Number.isFinite(settings.rockDiameterFt)&&span>0?settings.rockDiameterFt/5/span:1;
+ if(diameterScale!==1)for(const vertex of vertices){
+  vertex[0]=cx+(vertex[0]-cx)*diameterScale;
+  vertex[1]=cy+(vertex[1]-cy)*diameterScale;
+ }
+ const bounds=[cx+(left-cx)*diameterScale,cy+(near-cy)*diameterScale,
+  cx+(right-cx)*diameterScale,cy+(far-cy)*diameterScale,p.z,top];
+ return {rings,bounds,top,rand};
+}
 function formationDiameter(formation,settings,variationRoll){
  const dial=id=>(settings[id]??terrainShapeDefaults[id])/100;
  if(formation==='tree'){
@@ -1916,40 +1977,35 @@ function drawFurniture(p,preview,fill,kind,settings){
 function drawBiomeColumn(p,preview,fill,formation,settings,landingTerrain){
  if(furnitureKinds.includes(formation)){if(!landingTerrain)drawFurniture(p,preview,fill,formation,settings);return;}
  const dial=id=>Math.max(0,Math.min(100,Number(settings?.[id]??terrainShapeDefaults[id])))/100;
- const [w,d,h]=dimensions(p),cx=p.x+w/2,cy=p.y+d/2;
+ const [,w,d,h]=types.column,cx=p.x+w/2,cy=p.y+d/2;
  let state=terrainThemeSeed(p);
  const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};
  const n=formation==='tree'?6:9,phase=rand()*Math.PI*2;
  const widthScale=settings?.formationScale??1;
  const ceiling=formation==='cave'&&(settings?.caveHanging||p.terrainShape?.componentKind!=='cave')?caveCeiling(p,landingTerrain):Infinity;
- const ring=(height,radius,rough)=>Array.from({length:n},(_,i)=>{
-  const a=phase+i*2*Math.PI/n,r=radius*(formation==='tree'?1:widthScale)*(1+(rand()-.5)*rough);
-  return [cx+Math.cos(a)*r,cy+Math.sin(a)*r,height];
- });
+ const ring=(height,radius,rough)=>Array.from({length:n},(_,i)=>{const a=phase+i*2*Math.PI/n,r=radius*(formation==='tree'?1:widthScale)*(1+(rand()-.5)*rough);return [cx+Math.cos(a)*r,cy+Math.sin(a)*r,height]});
  function landing(points,z,color){
   if(landingTerrain)return {points,z};
   face(points,preview?fill:color,p,z,preview);
   Object.assign(faces.at(-1),{special:true,biomeShape:true,landing:true});
  }
  const snapHeight=value=>Math.max(p.z+.25,Math.round(value*4)/4);
- function mesh(levels,palette,cap=false){
-  const rings=levels.map(([height,radius,rough])=>ring(height,radius,rough));
-  if(landingTerrain)return cap?landing(rings.at(-1),levels.at(-1)[0]):undefined;
+ function mesh(rings,top,palette,cap,shadeRoll){
+  if(landingTerrain)return cap?landing(rings.at(-1),top):undefined;
   for(let l=1;l<rings.length;l++)for(let i=0;i<n;i++){
    const j=(i+1)%n;
-   const shade=rand();
+   const shade=shadeRoll();
    const color=settings?.lichen&&shade<.38
     ?shadeTreeColor(settings.treeLeafColor||'#657747',.76+shade)
     :palette[Math.floor(shade*palette.length)];
    face([rings[l-1][i],rings[l-1][j],rings[l][j],rings[l][i]],preview?fill:color,p,null,preview);
    Object.assign(faces.at(-1),{special:true,biomeShape:true});
   }
-  if(cap)landing(rings.at(-1),levels.at(-1)[0],palette.at(-1));
+  if(cap)landing(rings.at(-1),top,palette.at(-1));
  }
  if(formation==='boulder'){
-  const height=formationSize(dial('rockHeight'),.18,.68,3.5,.5)*(.8+rand()*.4),diameter=formationSize(dial('rockDiameter'),.45,1,5,.55)*(1+(rand()-.5)*.32),bulb=dial('rockBulb'),rough=dial('rockCrannies');
-  const top=snapHeight(p.z+height),rise=top-p.z;
-  return mesh([[p.z,.18*diameter,rough],[p.z+rise*.38,(.20+.12*bulb)*diameter,rough],[p.z+rise*.77,(.13+.14*bulb)*diameter,rough],[top,.15*diameter,rough]],['#55534f','#66635d','#77736a',settings?.rockFinish==='broken'?'#a29b8f':'#8d8578'],true);
+  const geometry=boulderGeometry(p,settings);
+  return mesh(geometry.rings,geometry.top,['#55534f','#66635d','#77736a',settings?.rockFinish==='broken'?'#a29b8f':'#8d8578'],true,geometry.rand);
  }else if(formation==='tree'){
   const scale=(id,max)=>Math.max(.25,Math.min(max,(Number(settings?.[id])||100)/100));
   const variation=dial('sceneTreeVariation');
@@ -2042,7 +2098,7 @@ function drawBiomeColumn(p,preview,fill,formation,settings,landingTerrain){
   const levels=[[base,.25*diameter,rough],[base+rise*.32,(.13+.12*bulb)*diameter,rough]];
   if(!broken)levels.push([base+rise*.73,(.04+.09*bulb)*diameter*(1.5-dial('caveTaper')),rough]);
   levels.push([top,broken?(.13+.07*bulb)*diameter:0,rough]);
-  return mesh(levels,['#454745','#575b52','#67685b',settings?.rockFinish==='broken'?'#929288':'#77786b'],broken);
+  return mesh(levels.map(([z,radius,detail])=>ring(z,radius,detail)),top,['#454745','#575b52','#67685b',settings?.rockFinish==='broken'?'#929288':'#77786b'],broken,rand);
  }
 }
 function drawCustomColumn(p,preview,fill){
@@ -2131,11 +2187,11 @@ function turnTerrainPoints(points,p,degrees=p?.terrainYaw){
  const radians=degrees*Math.PI/180,c=Math.cos(radians),sin=Math.sin(radians);
  return points.map(([x,y,...rest])=>[cx+(x-cx)*c-(y-cy)*sin,cy+(x-cx)*sin+(y-cy)*c,...rest]);
 }
-function terrainFootprint(p){
+function terrainFootprint(p,sceneAreas){
  if(p.type==='ropeBridge'&&p.start&&p.end){const dx=p.end[0]-p.start[0],dy=p.end[1]-p.start[1],len=Math.max(.001,Math.hypot(dx,dy)),nx=-dy/len*(p.width??1)/2,ny=dx/len*(p.width??1)/2;return [[p.start[0]+nx,p.start[1]+ny],[p.end[0]+nx,p.end[1]+ny],[p.end[0]-nx,p.end[1]-ny],[p.start[0]-nx,p.start[1]-ny]]}
  if(['polygon','cylinder'].includes(p.form))return turnTerrainPoints(volumeRoof(p),p);
- const [w,d]=dimensions(p);
- return turnTerrainPoints([[p.x,p.y],[p.x+w,p.y],[p.x+w,p.y+d],[p.x,p.y+d]],p);
+ const [x,y,right,bottom]=terrainBounds(p,sceneAreas);
+ return turnTerrainPoints([[x,y],[right,y],[right,bottom],[x,bottom]],p);
 }
 function drawRopeBridge(p,preview,fill){
  const a=p.start,b=p.end,dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);if(!a||!b||length<.2)return;
@@ -2755,8 +2811,8 @@ function visiblePiece(p){
   const bottom=p.flying?point(p.x+p.size/2,p.y+p.size/2,shadowLevel(p))[1]:y;
   return visibleProjection([[x-half,y-standeeArtHeight(p)-48],[x+half,bottom+half*.45]],30);
  }
- const [w,d,h]=dimensions(p),corners=[];
- for(const x of [p.x,p.x+w])for(const y of [p.y,p.y+d])for(const z of [p.z,p.z+h])corners.push([x,y,z]);
+ const [left,top,right,bottom,base,elevation]=terrainBounds(p),h=elevation-base,corners=[];
+ for(const x of [left,right])for(const y of [top,bottom])for(const z of [base,elevation])corners.push([x,y,z]);
  const projectedCorners=turnTerrainPoints(corners,p).map(v=>point(...v));
  if(p.type==='ropeBridge'){
   projectedCorners.length=0;const dx=p.end[0]-p.start[0],dy=p.end[1]-p.start[1],len=Math.max(.001,Math.hypot(dx,dy)),nx=-dy/len*(p.width??1)/2,ny=dx/len*(p.width??1)/2;
@@ -5356,6 +5412,7 @@ function cleanFormationSettings(values){
   if(['none','straight','tassels'].includes(values.rugFringe))clean.rugFringe=values.rugFringe;
  }
  for(const key of ['treeBarkColor','treeLeafColor','columnColor','furnColor','furnAccent','rugHighlight'])if(/^#[0-9a-f]{6}$/i.test(values[key]||''))clean[key]=values[key];
+ if(values.componentKind==='boulder')for(const [key,,min,max,step] of boulderSizeFields)if(validBoulderSize(values[key],min,max,step))clean[key]=values[key];
  if(values.componentKind==='table'){
   if(['rectangular','round'].includes(values.tableShape))clean.tableShape=values.tableShape;
   if(Number.isFinite(values.tableDiameter)&&values.tableDiameter>=1&&values.tableDiameter<=20)clean.tableDiameter=values.tableDiameter;
@@ -5398,7 +5455,7 @@ function renderFormationSliders(formation){
   }
  }
  for(const [id,name] of formationFields[formation]){
-  if(roundTable&&['furnWidth','furnDepth'].includes(id))continue;
+  if(roundTable&&['furnWidth','furnDepth'].includes(id)||formation==='boulder'&&['rockDiameter','rockHeight'].includes(id))continue;
   const label=document.createElement('label'),input=document.createElement('input'),value=document.createElement('output');
   label.append(name,value,input);
   input.type='range';input.min=0;input.max=100;
@@ -5408,6 +5465,23 @@ function renderFormationSliders(formation){
   value.textContent=readout();
   input.oninput=()=>{formationDraft.values[id]=Number(input.value);value.textContent=readout();draw()};
   panel.append(label);
+ }
+ if(formation==='boulder'){
+  const settings={...formationDraft.scene,...formationDraft.values};
+  const [left,near,right,far,base,top]=boulderGeometry(formationDraft.piece,settings).bounds;
+  const defaults={rockDiameterFt:Number((5*Math.max(right-left,far-near)).toFixed(2)),rockHeightFt:5*(top-base)};
+  for(const [key,title,min,max,step] of boulderSizeFields){
+   const label=document.createElement('label'),input=document.createElement('input');
+   input.type='number';input.min=min;input.max=max;input.step=step;input.required=true;
+   input.value=formationDraft.values[key]??Math.max(min,Math.min(max,defaults[key]));
+   input.oninput=()=>{
+    if(!input.validity.valid)return;
+    formationDraft.values.componentKind='boulder';
+    formationDraft.values[key]=input.valueAsNumber;
+    draw();
+   };
+   label.append(title,input);panel.append(label);
+  }
  }
  if(formation==='rug'){
   for(const [key,label,options] of [
@@ -5502,6 +5576,7 @@ el('formationReset').onclick=()=>{
   delete formationDraft.values.tableShape;
   delete formationDraft.values.tableDiameter;
  }
+ if(formationDraft.formation==='boulder'){delete formationDraft.values.rockDiameterFt;delete formationDraft.values.rockHeightFt;}
  if(formationDraft.formation==='tree')for(const key of ['treeFoliage','treeLog','treeFinish','treeBarkColor','treeLeafColor'])delete formationDraft.values[key];
  renderFormationSliders(formationDraft.formation);draw();
 };
@@ -5515,6 +5590,11 @@ el('formationForm').onsubmit=e=>{
  e.preventDefault();
  if(!formationDraft||playing||terrainLocked||!pieces.includes(formationDraft.piece))return;
  const {piece,values}=formationDraft;
+ if(piece.type==='column'&&[piece.terrainShape,values].some(settings=>settings?.componentKind==='boulder'&&
+  (Number.isFinite(settings.rockDiameterFt)||Number.isFinite(settings.rockHeightFt)))){
+  const next={...piece,terrainShape:values};
+  if(!valid(next,pieces,piece,areas)||!preservesSupport(next,piece)){message('That boulder size is out of bounds or would leave a standee unsupported.');return;}
+ }
  remember();
  if(piece.type==='ropeBridge'){
   Object.assign(piece,ropeBridgeConfigured(piece,values));
@@ -8129,9 +8209,9 @@ function paintNearbyStairCells(face,cells){
  ctx.restore();
 }
 function playerCameraTerrainMode(piece,rays){
- if(isFurniture(piece)||piece.stairTread||(!movementTerrainBlock(piece)&&piece.type!=='ceilingArt'))return null;
- const [w,d,h]=dimensions(piece),{x,y,z}=piece;
- const bounds=[[x,x+w],[y,y+d],[z,z+Math.max(h,.025)]];
+ if(isFurniture(piece)||piece.stairTread||(!movementTerrainBlock(piece)&&!isSizedBoulder(piece)&&piece.type!=='ceilingArt'))return null;
+ const [w,d,h]=dimensions(piece),[left,top,right,bottom,base,elevation]=terrainBounds(piece),z=piece.z;
+ const bounds=[[left,right],[top,bottom],[base,base+Math.max(h,.025)]];
  let fade=false;
  for(const {start,end,floor} of rays){
   if(!movementInterval(start,end,bounds)||z+h<=floor+.025)continue;
@@ -9797,6 +9877,17 @@ function movementSegment(start,end,mover,members=[]){
  const half=mover.size/2, height=dimensions(mover)[2],intervals=[];
  const wall=pathWallSolids().find(solid=>wallStopsMovement(solid)&&wallPrismInterval(solid,start,end,0,height));
  if(wall)return {cost:distance,hazards:[],blocked:true,blocker:wall};
+ for(const piece of pieces){
+  if(!isSizedBoulder(piece))continue;
+  const [left,near,right,far,base,top]=terrainBounds(piece);
+  if(!mover.flying&&Math.abs(start[2]-end[2])<=1&&start[2]!==end[2]){
+   const landing=formationLanding(piece,pieces);
+   if(landing&&[start,end].some(([x,y,z])=>z===landing.z&&pointInPolygon([x,y],landing.points)))continue;
+  }
+  if(movementInterval(start,end,[[left,right],[near,far],[base-height,top]])){
+   return {cost:distance,hazards:[],blocked:true,blocker:piece};
+  }
+ }
  for(const opening of visionObjects()){
   const window=opening.kind==='Window';
   if(opening.shape!=='opening'||(!window&&opening.kind!=='Door'))continue;
@@ -10244,6 +10335,7 @@ function carryBlockerLabel(blocker){
  if(blocker.displayName)return blocker.displayName;
  if(blocker.type==='standee')return standeeObscured(blocker)?'An obscured creature':'Another standee';
  if(blocker.wallId||blocker.pathId||blocker.poly)return 'A wall';
+ if(isSizedBoulder(blocker))return 'A boulder';
  if(movementTerrainBlock(blocker))return 'An obstacle or raised terrain';
  return 'An obstacle';
 }
@@ -10555,7 +10647,7 @@ function candidate(x,y,p,dx=0,dy=0,snap=null,alt=false){
   const surface=alt&&isFurniture(p)?furniturePlacementSurface(x,y,excluded):hit(x,y,excluded,true),z=p.type==='ceilingArt'?p.z:surface?.z??0;
   const [a,b]=inverse(x,y,p.type==='ceilingArt'?0:z),offset=p.type==='column'?.25:0;
   if(alt&&p.type==='column'&&!isFurniture(p)){
-    const [w,d]=dimensions(p);
+    const [w,d]=isSizedBoulder(p)?types.column.slice(1,3):dimensions(p);
     return {...p,x:a-w/2,y:b-d/2,z,freePlacement:true};
    }
    if(alt&&isFurniture(p)){
@@ -15090,6 +15182,12 @@ function parseBattlemapImport(raw,setContext=()=>{}){
  for(const [i,p] of data.pieces.entries()){
   setContext('Terrain #'+(i+1)+' ('+(p?.type??'unknown')+' at '+[p?.x,p?.y,p?.z].join(', ')+')');
   if(p?.type==='column'&&p.terrainShape?.componentKind==='ropeLadder'){const q=p.terrainShape;if(!Array.isArray(q.ladderBottom)||!Array.isArray(q.ladderTop)||q.ladderBottom.length!==3||q.ladderTop.length!==3||![...q.ladderBottom,...q.ladderTop].every(v=>Number.isFinite(v)&&Number.isInteger(v*4))||q.ladderBottom.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||q.ladderTop.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||5*Math.hypot(q.ladderTop[0]-q.ladderBottom[0],q.ladderTop[1]-q.ladderBottom[1],q.ladderTop[2]-q.ladderBottom[2])<1.25||5*Math.hypot(q.ladderTop[0]-q.ladderBottom[0],q.ladderTop[1]-q.ladderBottom[1],q.ladderTop[2]-q.ladderBottom[2])>200||q.rungSpacing!==undefined&&(q.rungSpacing<.25||q.rungSpacing>2)||q.ropeThickness!==undefined&&(q.ropeThickness<.01||q.ropeThickness>.1))throw Error('Invalid rope ladder: ladderBottom and ladderTop are quarter-unit XYZ arrays; height is at most 200 ft, rungSpacing .25–2 squares and ropeThickness .01–.1.');}
+  if(p?.type==='column'&&p.terrainShape?.componentKind==='boulder'){
+   for(const [key,title,min,max,step] of boulderSizeFields){
+    const value=p.terrainShape[key];
+    if(value!==undefined&&!validBoulderSize(value,min,max,step))throw Error('Invalid boulder '+title.toLowerCase()+'.');
+   }
+  }
   if(p?.type==='ropeBridge'&&(!Array.isArray(p.start)||!Array.isArray(p.end)||p.start.length!==3||p.end.length!==3||![...p.start,...p.end].every(v=>Number.isFinite(v)&&Number.isInteger(v*4))||p.start.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||p.end.some((v,i)=>i<2?(v<0||v>(i===0?width:depth)):(v<0||v>maxHeight))||5*Math.hypot(p.end[0]-p.start[0],p.end[1]-p.start[1],p.end[2]-p.start[2])<5||5*Math.hypot(p.end[0]-p.start[0],p.end[1]-p.start[1],p.end[2]-p.start[2])>150||!Number.isFinite(p.width)||p.width<.4||p.width>3||!Number.isFinite(p.sag)||p.sag<0||p.sag>2||p.sag>Math.min(p.start[2],p.end[2])||!Number.isFinite(p.plankSpacing)||p.plankSpacing<.08||p.plankSpacing>.5||!Number.isFinite(p.plankThickness)||p.plankThickness<.02||p.plankThickness>.18||!Number.isFinite(p.ropeThickness)||p.ropeThickness<.01||p.ropeThickness>.1||p.railHeight!==undefined&&(!Number.isFinite(p.railHeight)||p.railHeight<.1||p.railHeight>1)||p.handrails!==undefined&&typeof p.handrails!=='boolean'||['timberColor','ropeColor'].some(k=>p[k]!==undefined&&!/^#[0-9a-f]{6}$/i.test(p[k]))))throw Error('Invalid rope bridge: endpoints use quarter-unit coordinates, length is 5–150 ft, width .4–3 squares, sag 0–2 squares, plank spacing .08–.5, plank thickness .02–.18, rope thickness .01–.1.');
   if(p?.type==='volume'&&p.extents!==undefined&&(!Array.isArray(p.extents)||p.extents.length!==3||p.extents.some(n=>(!p.curvedStair&&!Number.isInteger(n*4))||n<.001||n>100)))throw Error('extents '+JSON.stringify(p.extents)+' must contain three dimensions, each a multiple of 0.25 from 0.25 to 100.');
   if(p?.terrainNatural!==undefined){
@@ -15097,7 +15195,7 @@ function parseBattlemapImport(raw,setContext=()=>{}){
    if(p.type!=='volume'||p.stairTread||!natural||typeof natural!=='object'||!Object.hasOwn(naturalTerrainMaterials,natural.material)||natural.color!==undefined&&natural.color!==null&&!/^#[0-9a-f]{6}$/i.test(natural.color)||natural.textureScale!==undefined&&(!Number.isFinite(natural.textureScale)||natural.textureScale<.5||natural.textureScale>3)||natural.variation!==undefined&&(!Number.isFinite(natural.variation)||natural.variation<0||natural.variation>100))throw Error('Invalid natural terrain material settings.');
   }
   if(!p||!Object.prototype.hasOwnProperty.call(types,p.type))throw Error('Unknown terrain type.');
-  if(!(p.type==='column'?(p.freePlacement===true?[p.x,p.y].every(Number.isFinite):[p.x,p.y].every(v=>Number.isFinite(v)&&Number.isInteger(v-.25)))&&Number.isInteger(p.floorAdjusted===true?p.z*4:p.z):p.type==='ropeBridge'?[p.x*4,p.y*4,p.z*4].every(Number.isInteger):(p.type==='volume'?[p.x*4,p.y*4,p.z*4]:[p.x,p.y,p.floorAdjusted===true?p.z*4:p.z]).every(p.curvedStair?Number.isFinite:Number.isInteger))||![p.x,p.y,p.z].every(Number.isFinite))throw Error('Invalid coordinates: volumes use quarter units, columns use integer + 0.25 for x/y and integer z, other terrain uses integers.');
+  if(!(p.type==='column'?(p.freePlacement===true?[p.x,p.y].every(Number.isFinite):[p.x,p.y].every(v=>Number.isFinite(v)&&Number.isInteger(v-.25)))&&Number.isInteger(p.floorAdjusted===true||isSizedBoulder(p)?p.z*4:p.z):p.type==='ropeBridge'?[p.x*4,p.y*4,p.z*4].every(Number.isInteger):(p.type==='volume'?[p.x*4,p.y*4,p.z*4]:[p.x,p.y,p.floorAdjusted===true?p.z*4:p.z]).every(p.curvedStair?Number.isFinite:Number.isInteger))||![p.x,p.y,p.z].every(Number.isFinite))throw Error('Invalid coordinates: volumes use quarter units, columns use integer + 0.25 for x/y and integer z, other terrain uses integers.');
   if(![0,1,2,3].includes(p.r))throw Error('Rotation r must be 0, 1, 2 or 3.');
   if(!valid(p,incoming,null,incomingAreas,false,floorAdjusted,true))throw Error('Placement is out of bounds, unsupported or overlaps earlier terrain.');
   if(p.form==='polygon'&&!validPolygon(p.vertices))throw Error('Invalid polygon vertices.');
