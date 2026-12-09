@@ -562,6 +562,7 @@ function updateMiniatureEditor(){
  if(!draft)return;
  const enabled=el('miniatureMode').value==='3d';
  el('miniatureOptions').hidden=!enabled;
+ el('miniatureArtScaleRow').hidden=enabled;
  const base=miniatureBaseFromControls();
  el('miniatureBaseControls').hidden=base.shape==='off';
  el('miniatureBaseRingWidth').closest('label').hidden=!base.ringCount;
@@ -600,6 +601,7 @@ async function openMiniatureEditor(token){
  el('miniatureStlResolution').value='60000';
  el('miniatureMode').value='2d';
  el('miniatureScale').value='100';
+ el('miniatureArtScale').value=String(Math.round((artDraft?.token===token?artDraft.looks[artDraft.index]?.artScale:token.looks?.[token.activeLook]?.artScale)||1)*100);
  el('miniatureScaleMode').value='height';
  el('miniatureFacing').value='0';
  for(const a of ['X','Y','Z'])el('miniatureRotation'+a).value='0';
@@ -814,6 +816,7 @@ for(const id of Object.values(miniatureFinishSliders)){
 for(const id of Object.values(miniatureFinishChoices))el(id).addEventListener('input',updateMiniatureEditor);
 el('miniatureFinishPreview').addEventListener('change',updateMiniatureEditor);
 el('miniatureScale').addEventListener('input',updateMiniatureEditor);
+el('miniatureArtScale').addEventListener('input',()=>{const look=artDraft?.token===miniatureEditor?.token?artDraft.looks[artDraft.index]:null;if(look)look.artScale=Number(el('miniatureArtScale').value)/100;draw()});
 el('miniatureScaleMode').addEventListener('change',updateMiniatureEditor);
 el('miniatureBaseRingWidth').addEventListener('input',updateMiniatureEditor);
 el('miniatureFile').addEventListener('change',event=>void pickStudioMiniature(event.target.files[0]));
