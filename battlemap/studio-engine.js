@@ -10033,7 +10033,7 @@ function walkingTerrainAt(x,y,z){
 }
 function preserveWalkingElevation(next,x,y,snap){
  const mover=carry.piece;
- if(mover.type!=='standee'||mover.flying||carry.light||carry.arcaneEye||carry.gmMovementOverride)return next;
+ if(mover.type!=='standee'||mover.flying||carry.light||carry.arcaneEye)return next;
  const last=route?.points?.at(-1)||basePoint(mover),z=last[2];
  if(next.z>=z-1e-7)return next;
  // Reproject the pointer at the current route elevation, rather than
@@ -10067,7 +10067,7 @@ function validCarryDestination(){
   const onElevatedSurface=p.type==='standee'&&!p.flying&&p.z>0&&flatCenterSupportsStandee(p,pieces);
   const floorOK=floorAcceptsDestination(p.x,p.y,w,d,image);
   const [cx,cy]=basePoint(p);
-  const embedded=p.type==='standee'&&!p.flying&&!carry.light&&!carry.gmMovementOverride&&walkingTerrainAt(cx,cy,p.z);
+  const embedded=p.type==='standee'&&!p.flying&&!carry.light&&walkingTerrainAt(cx,cy,p.z);
   const ok=!embedded&&Number.isFinite(p.z)&&p.z>=-1e-7&&(onBridge||onElevatedSurface||floorOK);
   if(!ok)carry.destinationDiagnostic={mode:roomProfile?.gm?'GM':'player',testing:roomState.testing,origin:[member.x,member.y,member.z],destination:[p.x,p.y,p.z],ghost:[ghost.x,ghost.y,ghost.z],size:p.size,grid:sceneGrid(),image,bridge:onBridge,elevated:onElevatedSurface,floor:floorOK,layer:el(playing?'playLayer':'layer')?.value,focus:cameraFocusElevation,surfaces:movementSurfaces.length};
   return ok;
@@ -10292,7 +10292,7 @@ function updateCarry(x,y,altKey=false){
   ghost.y=Math.round(ghost.y*8)/8;
  }
  delete ghost.stairLanding;
- if(!carry.light&&!carry.arcaneEye&&!carry.gmMovementOverride)ghost=resolveGroundedSlab(ghost);
+ if(!carry.light&&!carry.arcaneEye)ghost=resolveGroundedSlab(ghost);
  route.end=basePoint(ghost);
 }
 function positionMoveActions(){
