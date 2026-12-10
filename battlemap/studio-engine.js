@@ -10024,6 +10024,29 @@ function floorAcceptsDestination(x,y,width,depth,image=importedFloorFootprint())
  return [[x,y],[x+width,y],[x+width,y+depth],[x,y+depth]]
   .every(point=>carryPointInsideFloor(point,floor));
 }
+// Physical support must not depend on fog or projected face ordering.
+function walkingTerrainAt(x,y,z){
+ return pieces.some(p=>!p.openingCut&&!p.stairTread&&
+  ['volume','terrace','stone','bridge'].includes(p.type)&&
+  p.z<=z+1e-7&&p.z+dimensions(p)[2]>z+1e-7&&
+  floorContainsStandeeCenter(p,x,y));
+}
+function preserveWalkingElevation(next,x,y,snap){
+ const mover=carry.piece;
+ if(mover.type!=='standee'||mover.flying||carry.light||carry.arcaneEye||carry.gmMovementOverride)return next;
+ const last=route?.points?.at(-1)||basePoint(mover),z=last[2];
+ if(next.z>=z-1e-7)return next;
+ // Reproject the pointer at the current route elevation, rather than
+ // retaining XY coordinates calculated on an incorrectly selected lower plane.
+ const [a,b]=inverse(x,y,z);
+ const same={...next,...(snap===false?{x:a-carry.dx-.5,y:b-carry.dy-.5}:snapStandeeToGrid(mover,a,b,carry.dx,carry.dy)),z};
+ const [cx,cy]=basePoint(same);
+ const support=pieces.some(p=>!p.openingCut&&!p.stairTread&&
+  ['volume','terrace','stone','bridge'].includes(p.type)&&
+  Math.abs(p.z+dimensions(p)[2]-z)<1e-7&&floorContainsStandeeCenter(p,cx,cy));
+ if(support&&!walkingTerrainAt(cx,cy,z))return same;
+ return next;
+}
 function validCarryDestination(){
  if(!ghost||!carry)return false;
  const image=importedFloorFootprint();
@@ -10043,7 +10066,9 @@ function validCarryDestination(){
   // Elevated walking surfaces are independent of the ground artwork bounds.
   const onElevatedSurface=p.type==='standee'&&!p.flying&&p.z>0&&flatCenterSupportsStandee(p,pieces);
   const floorOK=floorAcceptsDestination(p.x,p.y,w,d,image);
-  const ok=Number.isFinite(p.z)&&p.z>=-1e-7&&(onBridge||onElevatedSurface||floorOK);
+  const [cx,cy]=basePoint(p);
+  const embedded=p.type==='standee'&&!p.flying&&!carry.light&&!carry.gmMovementOverride&&walkingTerrainAt(cx,cy,p.z);
+  const ok=!embedded&&Number.isFinite(p.z)&&p.z>=-1e-7&&(onBridge||onElevatedSurface||floorOK);
   if(!ok)carry.destinationDiagnostic={mode:roomProfile?.gm?'GM':'player',testing:roomState.testing,origin:[member.x,member.y,member.z],destination:[p.x,p.y,p.z],ghost:[ghost.x,ghost.y,ghost.z],size:p.size,grid:sceneGrid(),image,bridge:onBridge,elevated:onElevatedSurface,floor:floorOK,layer:el(playing?'playLayer':'layer')?.value,focus:cameraFocusElevation,surfaces:movementSurfaces.length};
   return ok;
  });
@@ -10255,6 +10280,7 @@ function updateCarry(x,y,altKey=false){
  const snap=gridSpell?true:carry.piece?.type==='standee'&&!carry.light?!altKey:null;
  carry.gmMovementOverride=Boolean(altKey&&roomProfile?.gm&&!carry.arcaneEye&&!carry.light&&carry.piece.type==='standee');
  ghost=candidate(x,y,carry.piece,carry.dx,carry.dy,snap,altKey);
+ ghost=preserveWalkingElevation(ghost,x,y,snap);
  if(carry.arcaneEye){const z=hit(x,y,null,true)?.z??carry.piece.z;const [u,v]=inverse(x,y,z+.65);ghost={...carry.piece,x:Math.floor(u),y:Math.floor(v),z}}
  if(carry.piece?.familiarCaster&&!ghost.stairLanding){
   const offset=(1-carry.piece.size)/2;
