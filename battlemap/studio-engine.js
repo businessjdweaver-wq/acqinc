@@ -9884,9 +9884,10 @@ function movementSegment(start,end,mover,members=[]){
    const landing=formationLanding(piece,pieces);
    if(landing&&[start,end].some(([x,y,z])=>z===landing.z&&pointInPolygon([x,y],landing.points)))continue;
   }
-  if(movementInterval(start,end,[[left,right],[near,far],[base-height,top]])){
-   return {cost:distance,hazards:[],blocked:true,blocker:piece};
-  }
+  // Boulder bounds are conservative approximations of irregular geometry.
+  // Treat passage through their clearance envelope as squeezing, not a wall.
+  const squeeze=movementInterval(start,end,[[left-half,right+half],[near-half,far+half],[base-height,top]]);
+  if(squeeze)intervals.push(squeeze);
  }
  for(const opening of visionObjects()){
   const window=opening.kind==='Window';
@@ -9940,7 +9941,7 @@ function movementSegment(start,end,mover,members=[]){
    walkableStairs.add(p);stairHeight=top;lastStairSpan=span;
   }
   for(const p of [...windowApertureTerrain(),...areas.filter(a=>a.kind==='Window'&&a.windowTop&&a.windowTop!=='flat').flatMap(windowWallSections)]){
-   if(!movementTerrainBlock(p))continue;
+   if(!movementTerrainBlock(p)||isSizedBoulder(p))continue;
    const [w,d,h]=dimensions(p),top=p.z+h;
    if((mover.size>=3||carry?.light)&&h<=1&&!p.stairTread)continue;
    if(h<=0||p.z>=Math.max(start[2],end[2])+height)continue;
