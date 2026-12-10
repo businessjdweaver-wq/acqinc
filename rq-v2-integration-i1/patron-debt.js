@@ -20,7 +20,7 @@ function settle(tile){if(!tile?.patronDebt)return false;if(tile.patronDebt.hitsR
 function defer(tile){if(!tile?.patronDebt)return false;tile.patronDebt.remaining+=2;return true;}
 function advance(tiles,damageOwner){
  const expired=[];
- for(const tile of tiles){if(!tile?.patronDebt)continue;
+ for(const tile of tiles){if(!tile?.patronDebt||tile.locked)continue;
   if(--tile.patronDebt.remaining<=0){expired.push({...tile.patronDebt});if(tile.patronDebt.fortified)tile.effectFortified=false;delete tile.patronDebt;}
  }
  for(const debt of expired)damageOwner(debt.owner,debt.damage);
