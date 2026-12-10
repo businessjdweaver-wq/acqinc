@@ -10278,7 +10278,8 @@ function drawRoute(){
 function updateCarry(x,y,altKey=false){
  const gridSpell=carry.arcaneEye||carry.light?.spell==='dancing'||carry.piece?.familiarCaster;
  const snap=gridSpell?true:carry.piece?.type==='standee'&&!carry.light?!altKey:null;
- carry.gmMovementOverride=Boolean(altKey&&roomProfile?.gm&&!carry.arcaneEye&&!carry.light&&carry.piece.type==='standee');
+ // Alt deliberately bypasses walking collision for players and the DM; ownership still applies at commit.
+ carry.gmMovementOverride=Boolean(altKey&&!carry.arcaneEye&&!carry.light&&carry.piece.type==='standee');
  ghost=candidate(x,y,carry.piece,carry.dx,carry.dy,snap,altKey);
  ghost=preserveWalkingElevation(ghost,x,y,snap);
  if(carry.arcaneEye){const z=hit(x,y,null,true)?.z??carry.piece.z;const [u,v]=inverse(x,y,z+.65);ghost={...carry.piece,x:Math.floor(u),y:Math.floor(v),z}}
