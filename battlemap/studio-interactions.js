@@ -3394,6 +3394,15 @@ function castDimensionDoorAtSquare(caster,target){
  void placeStandeeSpell(null,target);
 }
 let eyeRangeLine;
+function beginGmStandeeRecovery(roomId){
+ if(roomProfile?.gm!==true)return;
+ const token=tokens.find(t=>t.type==='standee'&&t.roomId===roomId);
+ if(!token){message('That standee is no longer in the scene.');return}
+ if(roomMoving||roomPatchBusy){message('Wait for the current scene update to finish.');return}
+ exitTool();clearSpellPlacement();
+ spellPlacement={token,spell:'gm_relocate',sceneId:roomState.sceneId};
+ message('Relocating '+libraryName(token)+': click a destination. Tab cycles elevations; Esc cancels.');
+}
 function clearSpellPlacement(){
  spellPlacement=null;
  eyeRangeLine?.remove();
@@ -3426,6 +3435,10 @@ function spellDestinationSurface(x,y,token){
  candidates.sort((a,b)=>b[2]-a[2]);
  const placement=spellPlacement;
  if(placement){
+  if(placement.spell==='gm_relocate'&&!candidates.length){
+   const [u,v]=inverse(x,y,0);
+   if(floorAcceptsDestination(u,v,0,0))candidates.push([u,v,0]);
+  }
   placement.elevationOptions=candidates.map(p=>p[2]);
   const desired=placement.selectedElevation;
   if(Number.isFinite(desired))return candidates.find(p=>Math.abs(p[2]-desired)<.01)??null;
@@ -3442,6 +3455,11 @@ function spellRangeTargetAt(x,y,token,spell,square=false){
  return spellRangeTargetInGrid(u,v,z,token,spell,square);
 }
 function spellRangeTargetInGrid(rawU,rawV,z,token,spell,square=false){
+ if(spell==='gm_relocate'){
+  const u=rawU,v=rawV,width=token.size,px=u-width/2,py=v-width/2;
+  const landing={...token,x:px,y:py,z};
+  return {u,v,px,py,z,start:basePoint(token),inRange:floorAcceptsDestination(px,py,width,width)&&valid(landing,[...pieces,...tokens],token,areas,false,true)};
+ }
  const teleport=spell==='dimension_door';
  const u=teleport&&!square?rawU:Math.floor(rawU+1e-8)+.5,v=teleport&&!square?rawV:Math.floor(rawV+1e-8)+.5;
  const width=teleport?token.size:1;
@@ -3462,7 +3480,7 @@ el('map').parentElement.addEventListener('pointermove',e=>{
  const {u,v,z,start,inRange}=spellRangeTarget(e,token,placement.spell);
  if(!spellElevationLabel){spellElevationLabel=document.createElement('div');spellElevationLabel.style.cssText='position:fixed;pointer-events:none;z-index:1001;background:#242d29;color:white;padding:6px 10px;border:1px solid #aaa;border-radius:6px;font-size:13px';document.body.append(spellElevationLabel);}
  const levels=placement.elevationOptions||[];
- spellElevationLabel.textContent=(inRange?'Destination: ':'Invalid destination: ')+(Number.isFinite(placement.selectedElevation)?placement.selectedElevation:z)*5+' ft · '+(levels.length>1?'Tab: cycle '+levels.length+' levels':'Tab: cycle levels')+' · Esc: cancel';
+ spellElevationLabel.textContent=(placement.spell==='gm_relocate'?'GM relocation · ':'')+(inRange?'Destination: ':'Invalid destination: ')+(Number.isFinite(placement.selectedElevation)?placement.selectedElevation:z)*5+' ft · '+(levels.length>1?'Tab: cycle '+levels.length+' levels':'Tab: cycle levels')+' · Esc: cancel';
  Object.assign(spellElevationLabel.style,{left:Math.max(4,Math.min(innerWidth-300,e.clientX+16))+'px',top:Math.max(4,e.clientY-42)+'px'});
  const [x,y]=point(...start,token.z),rect=el('map').getBoundingClientRect();
  const left=rect.left+x,top=rect.top+y;
@@ -3538,7 +3556,21 @@ async function placeStandeeSpell(e,target=null){
  const {spell,sizeCategory,allyId,templateId}=placement;
  const token=tokens.find(t=>t.roomId===placement.token.roomId)??placement.token;
  const {u,v,z,px,py,inRange}=target??spellRangeTarget(e,token,spell);
- if(!inRange){message('Choose an unobstructed destination within '+placementSpellRanges[spell]*5+' ft of the caster’s footprint. Esc cancels.');return}
+ if(!inRange){message(spell==='gm_relocate'?'Choose a destination within the map. Tab cycles elevations; Esc cancels.':'Choose an unobstructed destination within '+placementSpellRanges[spell]*5+' ft of the caster’s footprint. Esc cancels.');return}
+ if(spell==='gm_relocate'){
+  if(roomProfile?.gm!==true||!tokens.includes(token)||!token.roomId||placement.sceneId!==roomState.sceneId){clearSpellPlacement();message('The standee or scene changed.');return}
+  if(roomMoving||roomPatchBusy){message('Wait for the current scene update to finish.');return}
+  placement.pending=true;
+  try{
+   const position={x:px,y:py,z};
+   if(!valid({...token,...position},[...pieces,...tokens],token,areas,false,true))throw Error('Choose a destination within the map.');
+   remember();Object.assign(token,position);clearSpellPlacement();
+   selected=token;refresh('GM standee relocation');
+   scheduleRoomPatch(0);
+   message(libraryName(token)+' relocated to '+Math.round(z*5*10)/10+' ft.');
+  }catch(error){placement.pending=false;message(error.message)}
+  return;
+ }
  if(spell==='create_light'){
   placement.pending=true;
   try{await customizeRoomObject(token,'spell_light_create',{spell:'light',tint:placement.tint,x:px,y:py,z});if(spellPlacement===placement)clearSpellPlacement();await pollRoom();refresh();message('Spell light created.');}catch(error){message(error.message);await pollRoom();}finally{placement.pending=false;}
