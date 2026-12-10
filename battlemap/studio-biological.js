@@ -1,4 +1,44 @@
 /* WebGL living-dungeon assets. All coordinates are local to the component footprint. */
+const treasureComponents=Object.freeze({
+ goldPile:['Gold pile',5,5,2,'#d6aa39','#f6dc82'], scatteredCoins:['Scattered coins',5,5,.1,'#d6aa39','#f6dc82'], coinStacks:['Coin stacks',1,1,.5,'#d6aa39','#f6dc82'],
+ closedChest:['Closed treasure chest',3,2,2,'#754526','#c7a44d'], openChest:['Open treasure chest',3,2,3,'#754526','#c7a44d'], ornateChest:['Ornate treasure chest',3,2,2,'#572d39','#e2bd57'],
+ gemPile:['Gem pile',2,2,.75,'#498cb5','#b65c93'], ingots:['Ingots',2,2,1,'#c8a349','#f1d47c'], treasureSack:['Treasure sack',2,2,2,'#a18b60','#695134'], spilledSack:['Spilled treasure sack',3,2,1,'#a18b60','#d6aa39'],
+ jewelryPile:['Jewelry pile',2,2,.5,'#d6aa39','#a83e65'], crown:['Crown',1,1,.75,'#d6aa39','#a83e65'], chalice:['Chalice',.5,.5,1,'#d6aa39','#a83e65'], treasureUrn:['Treasure urn',2,2,3,'#9d704b','#d6aa39'], treasureHoard:['Treasure hoard',15,15,4,'#d6aa39','#a83e65']
+});
+function treasureMesh(kind,seed=1,detail=1){
+ const rand=biologicalRandom(seed),faces=[],tau=Math.PI*2,n=detail===0?6:10;
+ const emit=(points,tone=1,material='base')=>faces.push({points,tone,material});
+ function rings(list,mat='base',cx=0,cy=0){
+  const rs=list.map(([z,r,ry=r])=>Array.from({length:n},(_,i)=>[cx+r*Math.cos(i*tau/n),cy+ry*Math.sin(i*tau/n),z]));
+  for(let k=1;k<rs.length;k++)for(let i=0;i<n;i++)emit([rs[k-1][i],rs[k-1][(i+1)%n],rs[k][(i+1)%n],rs[k][i]],.7+.3*i/n,mat);
+  emit(rs.at(-1),1,mat);emit([...rs[0]].reverse(),.7,mat);
+ }
+ function box(x,y,z,w,d,h,mat='base'){
+  const a=[[x,y,z],[x+w,y,z],[x+w,y+d,z],[x,y+d,z]],b=a.map(p=>[p[0],p[1],p[2]+h]);
+  for(let i=0;i<4;i++)emit([a[i],a[(i+1)%4],b[(i+1)%4],b[i]],.7+i*.08,mat);emit(b,1,mat);emit([...a].reverse(),.7,mat);
+ }
+ function coins(count,mound,mat='base'){
+  if(mound)rings([[0,.46],[.22,.43],[.58,.27],[.76,.09]],mat);
+  for(let i=0;i<count;i++){const a=rand()*tau,r=Math.sqrt(rand())*.39,x=r*Math.cos(a),y=r*Math.sin(a),z=mound?Math.max(.04,.76*(1-r/.46)):0,rr=.035+rand()*.035;rings([[z,rr],[z+.04+rand()*.06,rr]],i%5===0?'accent':mat,x,y)}
+ }
+ if(['goldPile','scatteredCoins','treasureHoard','jewelryPile'].includes(kind)){coins(detail===0?20:45,kind==='goldPile'||kind==='treasureHoard');}
+ else if(kind==='coinStacks'){for(let i=0;i<5;i++){const a=i*tau/5,x=.25*Math.cos(a),y=.25*Math.sin(a);for(let j=0;j<3+i;j++)rings([[j*.12,.12],[j*.12+.1,.12]],'base',x,y)}}
+ else if(kind.endsWith('Chest')){
+  const open=kind==='openChest',h=open?.48:.72;
+  box(-.48,-.46,0,.96,.92,.08);box(-.48,-.46,.08,.96,.08,h-.08);box(-.48,.38,.08,.96,.08,h-.08);box(-.48,-.38,.08,.08,.76,h-.08);box(.4,-.38,.08,.08,.76,h-.08);
+  if(open){box(-.48,.35,h,.96,.1,.48);for(let i=0;i<12;i++){const x=(rand()-.5)*.65,y=(rand()-.5)*.6;rings([[.12,.07],[.19,.07]],'accent',x,y)}}
+  else box(-.49,-.47,h,.98,.94,.24);
+  for(const x of [-.34,.27]){box(x,-.475,.04,.07,.025,h-.04,'accent');if(!open)box(x,-.47,h+.24,.07,.94,.015,'accent');else box(x,.34,h,.07,.025,.48,'accent')}
+  box(-.06,-.49,h-.14,.12,.04,.13,'accent');
+ }else if(kind==='gemPile'){for(let i=0;i<12;i++){const x=(rand()-.5)*.65,y=(rand()-.5)*.65,h=.3+rand()*.6;rings([[0,.09],[h*.35,.14],[h*.7,.12],[h,.025]],i%3?'base':'accent',x,y)}}
+ else if(kind==='ingots'){for(let i=0;i<3;i++)for(let j=0;j<2;j++)box(-.45+i*.3,-.4+j*.4,0,.27,.36,.42);box(-.3,-.2,.42,.6,.4,.45,'accent')}
+ else if(kind==='treasureSack'||kind==='spilledSack'){rings([[0,.23],[.15,.38],[.5,.39],[.75,.22],[.84,.13],[.9,.22]],'base',kind==='spilledSack'?-.1:0);rings([[.76,.16],[.8,.16]],'accent',kind==='spilledSack'?-.1:0);if(kind==='spilledSack')for(let i=0;i<12;i++)rings([[0,.055],[.05,.055]],'accent',.1+rand()*.32,(rand()-.5)*.65)}
+ else if(kind==='crown'){rings([[0,.35],[.3,.43]],'base');for(let i=0;i<n;i++){const a=i*tau/n,b=(i+1)*tau/n;emit([[.43*Math.cos(a),.43*Math.sin(a),.3],[.43*Math.cos(b),.43*Math.sin(b),.3],[.42*Math.cos((a+b)/2),.42*Math.sin((a+b)/2),.94]],1,'base')}}
+ else if(kind==='chalice')rings([[0,.35],[.08,.35],[.14,.12],[.55,.09],[.6,.23],[.94,.43],[.98,.43]],'base');
+ else if(kind==='treasureUrn')rings([[0,.24],[.12,.31],[.42,.46],[.65,.36],[.82,.2],[.94,.28],[1,.28]],'base');
+ return faces;
+}
+
 const biologicalComponents=Object.freeze({
  tissueWall:['Fleshy wall','flesh','#943c52'], tissueColumn:['Tissue column','muscle','#962b43'],
  incubationSac:['Incubation sacs','flesh','#ae6cbb'], organCluster:['Brain and organs','flesh','#ac596c'],
