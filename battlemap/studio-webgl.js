@@ -659,7 +659,7 @@ function studioWebGLUnavailableReason(){
 function studioWebGLKey(){
  // A camera-only draw can reuse only the last authoritative scene inputs.
  return [currentSceneId,roomProfile,roomRevision,pieces,areas,tokens,gmVisionObserver(),
-  gmIgnoreLighting,playerFogOverview(),preferences.fogMemory,showThroughTerrain,playerShowAllies,focusCutaway,cutawayHeight,preferences.graphicsQuality,enhancedMiniatureFinishesEnabled(),localGridOverride];
+  gmIgnoreLighting,playerFogOverview(),preferences.fogMemory,showThroughTerrain,playerShowAllies,focusCutaway,cutawayHeight,preferences.graphicsQuality,enhancedMiniatureFinishesEnabled(),localGridOverride,portcullisViewKey()];
 }
 function studioWebGLColor(value){
  if(studioWebGLColors.has(value))return studioWebGLColors.get(value);

@@ -427,7 +427,7 @@ function nearbyObserverRooms(topology,prepared){
   for(const portal of topology.portals||[]){
    const [a,b]=portal.regions||[];
    if(a!==own&&b!==own)continue;
-   if(!(portal.kind==='Window'?!portal.shaded:portal.open))continue;
+   if(!portal.passesSight)continue;
    if(!portalWithinVisibilityRange(observer,portal))continue;
    if(a!==null&&a!==undefined)eligible.add(a);
    if(b!==null&&b!==undefined)eligible.add(b);
@@ -1091,6 +1091,14 @@ function standeeHidden(p){
  return roomProfile?.gm===false&&(p.incognito===true||
   !ownsRoomStandee(p)&&!standeeVisibleToObserver(p));
 }
+function openingConcealedForViewer(opening){
+ return opening.secret===true&&(roomProfile?.gm===false||playing&&!roomProfile?.gm);
+}
+function openingPassesSight(opening){
+ if(opening.kind==='Window')return !opening.shaded;
+ if(opening.doorStyle==='portcullis')return !opening.secret&&(opening.open||opening.gateBlocksSight!==true);
+ return opening.open;
+}
 function visionBlockers(){
  if(lightingFrame?.blockers)return lightingFrame.blockers;
  const blockers=[];
@@ -1112,7 +1120,7 @@ function visionBlockers(){
   }
  }
  for(const door of areas){
-  if(door.shape!=='opening'||!['Door','Window'].includes(door.kind)||(door.kind==='Window'?!door.shaded:door.open))continue;
+  if(door.shape!=='opening'||!['Door','Window'].includes(door.kind)||openingPassesSight(door))continue;
   const [x,y,z]=door.origin,offset=(1-(door.doorWidth??1))/2;
   const height=door.kind==='Door'?doorLeafHeight(door):windowTop(door);
   const bottom=door.kind==='Window'?z+windowBottom(door):z;
@@ -1375,9 +1383,11 @@ function ambientAt(target,blockers){
  if(!setting?.enabled&&!dark)return {level:5};
  if(!dark)return {...setting,level};
  for(const opening of areas){
-  if(opening.shape!=='opening'||!['Window','Door'].includes(opening.kind)||(opening.kind==='Window'?opening.shaded:!opening.open)||opening.secret)continue;
+  if(opening.shape!=='opening'||!['Window','Door'].includes(opening.kind)||!openingPassesSight(opening)||opening.secret)continue;
   const [x,y,z]=opening.origin,axis=opening.angle===0?1:0;
-  const aperture=[x+.5,y+.5,z+(opening.kind==='Window'?(windowBottom(opening)+windowTop(opening))/2:0)];
+  const apertureHeight=opening.kind==='Window'?(windowBottom(opening)+windowTop(opening))/2:
+   opening.doorStyle==='portcullis'?doorLeafHeight(opening)/2:0;
+  const aperture=[x+.5,y+.5,z+apertureHeight];
   if(Math.hypot(...target.map((v,i)=>v-aperture[i]))>interpolateLight(ambientRanges,level))continue;
   const outside=[...aperture];
   outside[axis]+=target[axis]>aperture[axis]?-1:1;
@@ -3523,7 +3533,7 @@ function compileWallPath(wall){
   if(opening){
    add(poly,0,opening.sill,null,ends,capPattern);
    add(poly,opening.sill+opening.height,wall.height,null,ends,capPattern);
-   add(poly,opening.sill,opening.sill+opening.height,opening,[true,true]);
+   add(poly,opening.sill,opening.sill+opening.height,opening,[true,true],capPattern);
    if(opening.kind==='Window'&&['semicircle','pointed'].includes(opening.windowTop)){
     const profile=windowProfile(opening,opening.width,opening.height);
     for(let j=0;j<16;j++){
@@ -3571,7 +3581,7 @@ function wallVisibilityTopology(){
    if(wallDistance(a.p,b.p)>1e-7)segments.push([a.p,b.p,wall]);
   }
   for(const fit of path.openings){
-   portals.push({wallId:wall.id,kind:fit.opening.kind,open:!!fit.opening.open,
+   portals.push({wallId:wall.id,kind:fit.opening.kind,open:!!fit.opening.open,passesSight:!!openingPassesSight(fit.opening),
     shaded:!!fit.opening.shaded,at:fit.opening.at,width:fit.opening.width,
     sill:fit.opening.sill,height:fit.opening.height,center:sampleWall(path,(fit.start+fit.end)/2)});
   }
@@ -3829,10 +3839,8 @@ function wallVisibilityCandidates(topology,prepared){
  const connections=new Map();
  for(const portal of topology.portals){
   const [a,b]=portal.regions;
-  // Open doors and unobscured windows are possible visibility portals.
-  // Actual sight through the aperture still requires the 3D renderer.
-  const permeable=portal.kind==='Window'?!portal.shaded:portal.open;
-  if(!permeable||a===null||b===null||a===b)continue;
+  // Actual sight through a permeable aperture still requires the 3D renderer.
+  if(!portal.passesSight||a===null||b===null||a===b)continue;
   if(!connections.has(a))connections.set(a,new Set());
   if(!connections.has(b))connections.set(b,new Set());
   connections.get(a).add(b);connections.get(b).add(a);
@@ -3877,7 +3885,7 @@ function wallStopsMovement(solid){
 function wallPassage(solid){
  const {wall,opening}=solid;
  if(!opening)return {sight:wall.sight,light:wall.light};
- const clear=opening.kind==='Door'?opening.open:!opening.shaded;
+ const clear=openingPassesSight(opening);
  return {sight:clear,light:clear?1:0};
 }
 function wallRayTransmission(start,end,blockers){
@@ -3985,7 +3993,7 @@ function appendStudioCpuGround(){
 }
 function renderPathWall(solid){
  const {poly,z,top,wall,opening}=solid;
- if(opening){renderPathOpening(solid);return}
+ if(opening&&!openingConcealedForViewer(opening)){renderPathOpening(solid);return}
  if(earlyRoomDisconnected(poly)){earlyRoomCullCount++;return}
  if(earlyForegroundWallInvisible(poly))return;
  if(Math.abs(z)<=.15&&earlySectorInvisible(poly))return;
@@ -4070,7 +4078,7 @@ function renderPathOpening({poly,z,top,wall,opening}){
   const depth=Math.max(.08,wall.thickness/2);
   emit([world(0,-depth,wall.z+wall.height-z+.001),world(width,-depth,wall.z+wall.height-z+.001),
    world(width,depth,wall.z+wall.height-z+.001),world(0,depth,wall.z+wall.height-z+.001)],
-   opening.kind==='Door'?(opening.open?'#68b592':'#71482e'):(opening.shaded?opening.coverColor??'#8b6546':opening.glassTint??'#89b6c7'));
+   opening.kind==='Door'?(opening.doorStyle==='portcullis'&&!opening.open?gateSettings(opening).gateColor:opening.open?'#68b592':'#71482e'):(opening.shaded?opening.coverColor??'#8b6546':opening.glassTint??'#89b6c7'));
   return;
  }
  if(opening.kind==='Window'){
@@ -4116,7 +4124,16 @@ function renderPathOpening({poly,z,top,wall,opening}){
  const thickness=Math.max(materialThickness,Math.min(wall.thickness*.6,wall.thickness*.16));
  const halfWall=wall.thickness/2;
  const reverse=opening.hinge==='far',swing=opening.swingReversed?-1:1;
- if(opening.material==='Tissue'&&studioWebGLEnabled&&playing){
+ if(opening.doorStyle==='portcullis'){
+  // A raised gate retracts into the overhead housing, clearing the aperture.
+  if(!opening.open){
+   const settings=gateSettings(opening);
+   const mount=portcullisNearMount([-halfWall,halfWall],portcullisBarThickness(width,height,settings)/2,
+    portcullisCameraSide(...normal));
+   emitPortcullisGeometry({width,height,world:(u,v,h)=>world(u,v+mount,h),settings,
+    emit:(points,color)=>{emit(points,color);faces.at(-1).portcullisBar=true}});
+  }
+ }else if(opening.material==='Tissue'&&studioWebGLEnabled&&playing){
   const radius=opening.open ? .79 : 0;
   for(let i=0;i<12;i++){
    const angle=i*Math.PI/6,half=.32;
@@ -4155,6 +4172,19 @@ function renderPathOpening({poly,z,top,wall,opening}){
    world(width,halfWall,height),world(0,halfWall,height)],jamb);
  }
 }
+function portcullisSettingsIssue(opening){
+ if(opening.doorStyle!=='portcullis')return null;
+ if(opening.gateColor!==undefined&&(typeof opening.gateColor!=='string'||!/^#[a-f\d]{6}$/i.test(opening.gateColor)))
+  return 'Portcullis color must be a six-digit hex color.';
+ for(const [key,min,max,label] of [['gateSpacing',.05,1.5,'Bar spacing'],['gateThickness',.02,.5,'Bar thickness']]){
+  const value=opening[key];
+  if(value!==undefined&&(!Number.isFinite(value)||value<min||value>max))
+   return label+' must be between '+min*5+' and '+max*5+' ft.';
+ }
+ if(['gateCrossbeams','gateBlocksSight'].some(key=>opening[key]!==undefined&&typeof opening[key]!=='boolean'))
+  return 'Portcullis crossbeams and sight settings must be true or false.';
+ return null;
+}
 function wallPathValidationIssue(walls){
  const number=(n,lo,hi)=>Number.isFinite(n)&&n>=lo&&n<=hi;
  const xy=p=>Array.isArray(p)&&p.length===2&&p.every(n=>number(n,-20,120));
@@ -4190,6 +4220,8 @@ function wallPathValidationIssue(walls){
   for(let o=0;o<wall.openings.length;o++){
    const opening=wall.openings[o],prefix='openings['+o+'].';
    if(!opening||!['Door','Window'].includes(opening.kind))return issue(prefix+'kind',opening?.kind,'Door or Window');
+   const gateIssue=portcullisSettingsIssue(opening);
+   if(gateIssue)return label+' opening '+(o+1)+'. '+gateIssue;
    for(const [field,value,lo,hi] of [['at',opening.at,0,1],['width',opening.width,.15,8],['height',opening.height,.1,12],['sill',opening.sill,0,12]])
     if(!number(value,lo,hi))return issue(prefix+field,value,field==='at'?'0–1 normalized position along the path':lo+'–'+hi+' grid units');
   }
@@ -4242,17 +4274,65 @@ const wallWindowDefaults={windowTop:'flat',windowStyle:'split',frameColor:'#5945
  glassAccent:'#d4994f',glassSecondary:'#618b77',glassHighlight:'#934b41',windowCover:'shutter',coverColor:'#8b6546'};
 function wallDoorAppearance(){
  const labels={paneling:'Paneling',handle:'Handle',knocker:'Knocker',kickplate:'Kickplate',upperWindow:'Upper window'};
- return {doorStyle:{label:'Door style',options:['single','double']},material:{label:'Material',options:Object.keys(doorMaterials)},hinge:{label:'Hinge side',options:['near','far']},
+ return {doorStyle:{label:'Door style',options:['single','double','portcullis']},material:{label:'Material',options:Object.keys(doorMaterials)},hinge:{label:'Hinge side',options:['near','far']},
+  gateColor:{label:'Portcullis color',type:'color'},gateSpacing:{label:'Bar spacing (ft)',min:.25,max:7.5,step:.25,scale:5},
+  gateThickness:{label:'Bar thickness (ft)',min:.1,max:2.5,step:.025,scale:5},gateCrossbeams:{label:'Horizontal crossbeams',type:'checkbox'},
+  gateBlocksSight:{label:'Block sight and light',type:'checkbox'},
+  secret:{label:'Secret door hidden from players',type:'checkbox'},
   swingReversed:{label:'Reverse swing direction',type:'checkbox'},
   ...Object.fromEntries(Object.entries(doorDetailOptions).map(([key,options])=>[key,{label:labels[key],options}]))};
+}
+const gateDefaults={gateColor:'#555b5f',gateSpacing:.25,gateThickness:.045,gateCrossbeams:false,gateBlocksSight:false};
+function gateSettings(opening){return {...gateDefaults,...Object.fromEntries(Object.keys(gateDefaults).map(key=>[key,opening?.[key]??gateDefaults[key]]))}}
+function portcullisBarThickness(width,height,settings){
+ return Math.max(.01,Math.min(settings.gateThickness,width/2,height/2));
+}
+function emitPortcullisGeometry({width,height,world,emit,settings}){
+ const {gateColor,gateSpacing,gateCrossbeams}=settings;
+ const bar=portcullisBarThickness(width,height,settings);
+ const near=-bar/2,far=bar/2;
+ const box=(u0,u1,v0,v1,h0,h1)=>{
+  const p=[world(u0,v0,h0),world(u1,v0,h0),world(u1,v1,h0),world(u0,v1,h0),
+   world(u0,v0,h1),world(u1,v0,h1),world(u1,v1,h1),world(u0,v1,h1)];
+  for(const indices of [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]])emit(indices.map(i=>p[i]),gateColor);
+ };
+ const spacing=Math.max(gateSpacing,bar+.01),count=Math.max(1,Math.floor((width-bar)/spacing)+1),span=(count-1)*spacing,first=(width-span)/2;
+ for(let i=0;i<count;i++){const u=first+i*spacing;box(Math.max(0,u-bar/2),Math.min(width,u+bar/2),near,far,0,height)}
+ if(gateCrossbeams)for(const h of [height*.33,height*.67])box(0,width,near,far,Math.max(0,h-bar/2),Math.min(height,h+bar/2));
+}
+function portcullisCameraSide(x,y){
+ return x*Math.sin(angle)+y*Math.cos(angle)<-1e-8?-1:1;
+}
+function portcullisNearMount([low,high],halfDepth,side){
+ if(!low&&!high)return 0;
+ return side<0?low-halfDepth-.002:high+halfDepth+.002;
+}
+function portcullisViewKey(){
+ let key='';
+ for(const opening of areas){
+  if(opening.shape==='opening'&&opening.kind==='Door'&&opening.doorStyle==='portcullis')
+   key+=portcullisCameraSide(opening.angle===0?0:1,opening.angle===0?1:0)===1?'+':'-';
+ }
+ for(const wall of sceneWallPaths()){
+  if(!wall.openings.some(opening=>opening.kind==='Door'&&opening.doorStyle==='portcullis'&&!opening.open))continue;
+  for(const {opening,a,b} of compileWallPath(wall).openings){
+   if(opening.kind!=='Door'||opening.doorStyle!=='portcullis'||opening.open)continue;
+   const length=wallDistance(a,b);
+   key+=portcullisCameraSide((a[1]-b[1])/length,(b[0]-a[0])/length)===1?'+':'-';
+  }
+ }
+ return key;
 }
 function wallNodeFields(spec,prefix){
  return Object.entries(spec).map(([key,field])=>{
   const input=field.options?'<select id="'+prefix+key+'">'+field.options.map(v=>'<option value="'+v+'">'+
-    ({plain:'Solid',brick:'Brick',roughRock:'Rough stone',planks:'Wood planks',mesa:'Mesa rock',Tissue:'Sphincter tissue (WebGL)',flat:'Flat',semicircle:'Semicircular',pointed:'Pointed arch',single:'Single pane',split:'Two panes',grid:'Four panes',stained:'Geometric stained glass',shutter:'Wooden shutters',shade:'Roll-down shade',near:'Near end',far:'Far end',single:'Single leaf',double:'Double leaf · opposite hinges'}[v]||v)+'</option>').join('')+'</select>':
+    ({plain:'Solid',brick:'Brick',roughRock:'Rough stone',planks:'Wood planks',mesa:'Mesa rock',Tissue:'Sphincter tissue (WebGL)',flat:'Flat',semicircle:'Semicircular',pointed:'Pointed arch',single:'Single pane',split:'Two panes',grid:'Four panes',stained:'Geometric stained glass',shutter:'Wooden shutters',shade:'Roll-down shade',near:'Near end',far:'Far end',single:'Single leaf',double:'Double leaf · opposite hinges',portcullis:'Portcullis'}[v]||v)+'</option>').join('')+'</select>':
    '<input id="'+prefix+key+'" type="'+(field.type||'number')+'" '+(field.min===undefined?'':'required min="'+field.min+'" max="'+field.max+'" step="'+field.step+'"')+'>';
   const mesaOnly=['mesaVariation','mesaJaggedness','mesaStrata'].includes(key);
-  return '<label'+(mesaOnly?' class="mesa-wall-field" hidden':'')+'>'+field.label+' '+input+'</label>';
+  const gateOnly=['gateColor','gateSpacing','gateThickness','gateCrossbeams','gateBlocksSight'].includes(key);
+  const ordinaryOnly=['material','hinge','swingReversed',...Object.keys(doorDetailOptions)].includes(key);
+  const classes=[mesaOnly?'mesa-wall-field':'',gateOnly?'portcullis-field':'',ordinaryOnly?'ordinary-door-field':''].filter(Boolean).join(' ');
+  return '<label'+(classes?' class="'+classes+'"':'')+(mesaOnly?' hidden':'')+'>'+field.label+' '+input+'</label>';
  }).join('');
 }
 function readWallFields(spec,prefix,previous){
@@ -4261,7 +4341,7 @@ function readWallFields(spec,prefix,previous){
   if(field.type==='checkbox')return [key,input.checked];
   if(!field.scale)return [key,input.value];
   // Keep the stored geometry when the displayed value was left alone.
-  const prior=previous?.[key]??pathWallDefaults[key];
+  const prior=previous?.[key]??gateDefaults[key]??pathWallDefaults[key];
   const unchanged=previous&&input.valueAsNumber===wallFieldNumber(prior,field.scale);
   return [key,unchanged?prior:input.valueAsNumber/field.scale];
  }));
@@ -4270,7 +4350,7 @@ function wallFieldNumber(value,scale){return Number((value*scale).toFixed(4))}
 function writeWallFields(spec,prefix,value){
  for(const [key,field] of Object.entries(spec)){
   const input=el(prefix+key);
-  const current=value[key]??pathWallDefaults[key];
+  const current=value[key]??gateDefaults[key]??pathWallDefaults[key];
   if(field.type==='checkbox')input.checked=!!current;
   else input.value=field.scale?wallFieldNumber(current,field.scale):current;
  }
@@ -4307,6 +4387,10 @@ function updateWallList(){
    const spec=wallDoorAppearance();
    const defaults=Object.fromEntries(Object.entries(spec).map(([key,field])=>[key,field.options?.[0]??false]));
    writeWallFields(spec,'wd-',{...defaults,...opening,...opening.details});
+   const updateDoorFields=()=>document.querySelectorAll('#wallDoorAppearance .portcullis-field,#wallDoorAppearance .ordinary-door-field').forEach(label=>{
+    label.hidden=label.classList.contains('portcullis-field')?el('wd-doorStyle').value!=='portcullis':el('wd-doorStyle').value==='portcullis';
+   });
+   el('wd-doorStyle').onchange=updateDoorFields;updateDoorFields();
   }else writeWallFields(wallWindowAppearance,'ww-',{...wallWindowDefaults,...opening});
  }
  const room=wallRoomPick?.existing??(wall?.closed&&wallSelection.size===1?wall.room:null);
@@ -4433,13 +4517,15 @@ function nearestWall(p,ignore=null){
 }
 function defaultWallOpening(kind,at){
  const window=kind==='Window';
- return {kind,at,width:window?.9:1.15,height:window?.8:1.4,sill:window?.65:0,open:false,shaded:false};
+ const selected=el('wallPlacementDoorWidth')?.valueAsNumber??el('visionDoorWidth')?.valueAsNumber;
+ const width=!window&&Number.isFinite(selected)&&selected>0?selected/5:window?.9:1.15;
+ return {kind,at,width,...(!window&&Number.isFinite(selected)&&selected>0?{customDoorWidth:true}:{}),height:window?.8:1.4,sill:window?.65:0,open:false,shaded:false};
 }
 function pasteWallOpeningDesign(target,source){
  if(target.kind!==source.kind)return target;
  if(target.kind==='Door'){
   const defaults=Object.fromEntries(Object.entries(doorDetailOptions).map(([key,options])=>[key,options[0]]));
-  return {...target,doorStyle:source.doorStyle??'single',material:source.material??'Wood',
+  return {...target,doorStyle:source.doorStyle??'single',material:source.material??'Wood',secret:!!source.secret,...gateSettings(source),
    details:{...defaults,...structuredClone(source.details??{})}};
  }
  return {...target,...Object.fromEntries(Object.entries(wallWindowDefaults).map(([key,value])=>[key,source[key]??value]))};
@@ -4450,6 +4536,10 @@ function wallOpeningForPlacement(kind,at){
 }
 function addWallOpening(hit,kind){
  if(!hit){wallStatus('Click closer to a wall.');return}
+ const widthInput=el('wallPlacementDoorWidth');
+ if(kind==='Door'&&widthInput?.value&&!widthInput.checkValidity()){
+  wallStatus('Enter a door width in 1.25 ft increments, up to 40 ft.');return;
+ }
  const opening=wallOpeningForPlacement(kind,hit.at);
  const wall={...hit.wall,openings:[...hit.wall.openings,opening]};
  if(compileWallPath(wall).invalid.includes(opening)){
@@ -4814,7 +4904,7 @@ function wallApertures(){
 }
 function wallRoomAmbient(target,level,blockers){
  for(const {wall,a,b,opening} of wallApertures()){
-  if(opening.kind==='Door'?!opening.open:opening.shaded)continue;
+  if(!openingPassesSight(opening))continue;
   const mid=wallLerp(a,b,.5),height=wall.z+opening.sill+opening.height/2;
   if(Math.hypot(target[0]-mid[0],target[1]-mid[1],target[2]-height)>interpolateLight(ambientRanges,level))continue;
   const length=wallDistance(a,b),offset=wall.thickness/2+.04;
@@ -4915,7 +5005,7 @@ function openPathDoorActions(wall,opening,button){
  const add=(label,changes)=>strip.append(catalogButton(label,()=>{
   close();updatePathOpening(wall,opening,changes);
  }));
- add(opening.open?'Close door':'Open door',{open:!opening.open});
+ add(opening.doorStyle==='portcullis'?(opening.open?'Lower portcullis':'Raise portcullis'):opening.open?'Close door':'Open door',{open:!opening.open});
  add(opening.locked?'Unlock door':'Lock door',{locked:!opening.locked});
  if(!playing)strip.append(catalogButton('Edit door',()=>{close();editPathOpening(wall,opening)}));
  strip.append(catalogButton('Cancel',close));
@@ -4984,7 +5074,7 @@ function initializeWallPaths(){
    '<p>Shift-click walls to select several. In Edit points: Control-click deletes a finalized segment; Control+Alt-click deletes a node. Rectangle partition: click opposite corners. Alt bypasses snapping.</p><div id="wallTraceShortcutGuide" style="padding:8px 10px;margin:8px 0;border:1px solid #70e8ff66;border-radius:6px;background:#142c35;color:#e8f8fa;font-size:12px;line-height:1.65"><strong>Wall tracing · Key + click reference</strong><div>Click — add point / drag for curve</div><div>Alt + click — place without snapping</div><div>Command + drag point — move unfinished point</div><div>Control + click point — delete unfinished point</div><div>Shift + click / drag — stop outgoing curve at a sharp corner</div><div>C — halt curve at last point</div><div>Edit points — drag round handles after finalizing; Control + Alt + click deletes a node</div><div>Control + Alt + click — finish current path and begin a separate wall</div><div>Esc / Delete — undo last point (repeat to backtrack)</div><div>Enter — finish current wall</div><div>Finish wall / Done — save or exit deliberately</div></div>'+
    '<form id="wallProperties"><div class="wall-path-fields">'+wallNodeFields(wallPropertyFields,'wp-')+'</div>'+
    '<button type="submit">Apply changed settings to selected walls</button> <button id="wallDelete" type="button">Delete selected</button></form></div>'+pane('openings')+
-   '<div class="wall-path-actions"><button id="wallDoor" type="button">Paint door</button><button id="wallWindow" type="button">Paint window</button> <button id="wallOpeningPaste" type="button" disabled>Paste opening</button></div>'+
+ '<div class="wall-path-actions"><button id="wallDoor" type="button">Paint door</button><button id="wallWindow" type="button">Paint window</button> <button id="wallOpeningPaste" type="button" disabled>Paste opening</button><label>New door width (ft) <input id="wallPlacementDoorWidth" type="number" min="1.25" max="40" step="1.25" placeholder="Existing default"></label><small>Path openings support up to 40 ft (8 grid squares).</small></div>'+
    '<label>Openings <select id="wallOpeningList" size="3"></select></label>'+
    '<form id="wallOpeningFields" hidden><div class="wall-path-fields">'+wallNodeFields(apertureFields,'wa-')+'</div>'+
    '<div id="wallDoorAppearance" class="wall-path-fields">'+wallNodeFields(wallDoorAppearance(),'wd-')+'</div>'+
@@ -5108,9 +5198,10 @@ function initializeWallPaths(){
   const opening=target?.openings[wallOpeningIndex];
   if(!opening)return;
   const values={...opening,...readWallFields(apertureFields,'wa-',opening)};
+  if(opening.kind==='Door'&&Math.abs(values.width-opening.width)>1e-6)values.customDoorWidth=true;
   if(opening.kind==='Door'){
-   const {doorStyle,material,hinge,swingReversed,...details}=readWallFields(wallDoorAppearance(),'wd-');
-   Object.assign(values,{sill:0,doorStyle,material,hinge,swingReversed,details});
+   const {doorStyle,material,hinge,swingReversed,secret,gateColor,gateSpacing,gateThickness,gateCrossbeams,gateBlocksSight,...details}=readWallFields(wallDoorAppearance(),'wd-',{...gateDefaults,...opening,...opening.details});
+   Object.assign(values,{sill:0,doorStyle,material,hinge,swingReversed,secret,gateColor,gateSpacing,gateThickness,gateCrossbeams,gateBlocksSight,details});
   }else Object.assign(values,readWallFields(wallWindowAppearance,'ww-'));
   const next={...target,openings:target.openings.flatMap(o=>o===opening?(remove?[]:[values]):[o])};
   if(!remove&&compileWallPath(next).invalid.includes(values)){
@@ -6126,22 +6217,29 @@ function orderOccludingFaces(list){
  for(const i of occluders){
   const a=list[i],box=bounds[i];
   if(!box)continue;
+  // Gate faces can overlap nearby masonry even when their average depth is farther away.
+  const gateFace=a.portcullisBar||a.doorFace&&a.p?.doorStyle==='portcullis';
+  const orderAgainstTerrain=!a.doorFace||gateFace;
+  const skipPair=(candidate,j)=>i===j||a.p===candidate.p||
+   (!gateFace&&candidate.p?.type==='volume'&&j<i)||
+   (gateFace&&!candidate.standee&&(candidate.doorFace||!candidate.p))||
+   (showThroughTerrain||playerAllyCameraVisible(candidate.p))&&candidate.standee;
   const nearby=[];
-  if(!a.doorFace)visitTiles(box,key=>{
+  if(orderAgainstTerrain)visitTiles(box,key=>{
    const bucket=tiles.get(key);
    if(!bucket)return;
    for(const j of bucket){
     if(seen[j]===i+1)continue;
     seen[j]=i+1;
     const candidate=list[j];
-    if(i===j||a.p===candidate.p||candidate.p?.type==='volume'&&j<i||(showThroughTerrain||playerAllyCameraVisible(candidate.p))&&candidate.standee)continue;
+    if(skipPair(candidate,j))continue;
     const other=bounds[j];
     if(box[1]>other[0]&&other[1]>box[0]&&box[3]>other[2]&&other[3]>box[2])nearby.push(j);
    }
   });
-  for(const j of a.doorFace?standees:nearby.sort((a,b)=>a-b)){
+  for(const j of orderAgainstTerrain?nearby.sort((a,b)=>a-b):standees){
    const b=list[j],other=bounds[j];
-   if(i===j||a.p===b.p||b.p?.type==='volume'&&j<i||(showThroughTerrain||playerAllyCameraVisible(b.p))&&b.standee)continue;
+   if(skipPair(b,j))continue;
    if(a.doorFace&&(box[1]<=other[0]||other[1]<=box[0]||box[3]<=other[2]||other[3]<=box[2]))continue;
    if(windings[j]===2)windings[j]=faceWinding(b.projected);
    const overlap=faceOverlap(a.projected,b.projected,windings[j]);
@@ -6873,7 +6971,7 @@ function roomProximityReject(target,prepared){
    for(const portal of topology.portals||[]){
     const [a,b]=portal.regions||[];
     if(a!==own&&b!==own)continue;
-    if(!(portal.kind==='Window'?!portal.shaded:portal.open))continue;
+    if(!portal.passesSight)continue;
     if(!portalWithinVisibilityRange(o,portal))continue;
     if(a!==null&&a!==undefined)allowed.add(a);
     if(b!==null&&b!==undefined)allowed.add(b);
@@ -8994,7 +9092,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   for(const portal of roomTopology.portals||[]){
    const [a,b]=portal.regions||[];
    if(a!==own&&b!==own)continue;
-   if(!(portal.kind==='Window'?!portal.shaded:portal.open))continue;
+  if(!portal.passesSight)continue;
    if(!portalWithinVisibilityRange(observer,portal))continue;
    if(a!==null&&a!==undefined)eligibleRoomIds.add(a);
    if(b!==null&&b!==undefined)eligibleRoomIds.add(b);
@@ -9512,7 +9610,11 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    }
    ctx.restore();continue;
   }
-  if(f.doorFace||f.fixtureFace){polygon(f.projected,f.fill,f.spellBubble?f.p.tint+'88':'#452c1c');if(f.doorFace&&!f.windowPane){if(!simplified&&f.doorDetailReverse!==undefined&&f.p.details)paintDoorDetails(f);shadeTerrain(f);}continue;}
+  if(f.doorFace||f.fixtureFace){
+   polygon(f.projected,f.fill,f.portcullisBar?f.fill:f.spellBubble?f.p.tint+'88':'#452c1c');
+   if(f.doorFace&&!f.windowPane){if(!simplified&&f.doorDetailReverse!==undefined&&f.p.details)paintDoorDetails(f);shadeTerrain(f);}
+   continue;
+  }
   if(f.preview&&f.standee&&(useStandeeLayer||f.p===topDownStandeePreview))continue;
   if(f.shadow||f.standee){
    if(separatePlayerStandees&&ownsRoomStandee(f.p)&&!f.preview)playerStandeeFaces.push([f,playerFaceOrder]);
@@ -9865,6 +9967,31 @@ function movementPlatformSupports(piece,[x,y,z]){
   Math.abs(piece.z+dimensions(piece)[2]-z)<1e-7&&
   (piece.form==='cylinder'?cylinderContainsPoint(piece,x,y):carryPointInsideFloor([x,y],terrainFootprint(piece)));
 }
+function openPathDoorBlocksMover(start,end,mover){
+ const half=mover.size/2,height=dimensions(mover)[2];
+ const cross=(a,b)=>a[0]*b[1]-a[1]*b[0];
+ for(const wall of sceneWallPaths()){
+  const path=compileWallPath(wall);
+  for(const fit of path.openings){
+   const opening=fit.opening;
+   if(opening.kind!=='Door'||!opening.open)continue;
+   const r=[end[0]-start[0],end[1]-start[1]],s=[fit.b[0]-fit.a[0],fit.b[1]-fit.a[1]],q=[fit.a[0]-start[0],fit.a[1]-start[1]],den=cross(r,s);
+   if(Math.abs(den)<1e-8)continue;
+   const t=cross(q,s)/den,u=cross(q,r)/den;
+   if(t<0||t>1||u<0||u>1)continue;
+   const z=start[2]+(end[2]-start[2])*t-wall.z;
+   const apertureBottom=wall.z+opening.sill,apertureTop=apertureBottom+opening.height;
+   const moverBottom=start[2]+(end[2]-start[2])*t,moverTop=moverBottom+height;
+   if(moverTop<=apertureBottom+1e-6||moverBottom>=apertureTop-1e-6)continue;
+   if(!(opening.customDoorWidth||opening.doorStyle==='portcullis'))continue;
+   const length=wallDistance(fit.a,fit.b),projectedHalf=half*(Math.abs(s[0])+Math.abs(s[1]))/Math.max(1e-8,length),usable=opening.width-2*projectedHalf;
+   const fitsWidth=usable>=-1e-6&&u*length>=projectedHalf-1e-6&&(1-u)*length>=projectedHalf-1e-6;
+   if(!fitsWidth||z<opening.sill-1e-6||z+height>opening.sill+opening.height+1e-6)
+    return {cost:5*Math.hypot(...end.map((v,i)=>v-start[i])),hazards:[],blocked:true,blocker:{name:'Doorway is too narrow or low for this standee'}};
+  }
+ }
+ return null;
+}
 function movementSegment(start,end,mover,members=[]){
  const distance=5*Math.hypot(...end.map((v,i)=>v-start[i]));
  if(!mover||!distance)return {cost:distance,hazards:[],blocked:false};
@@ -9889,13 +10016,15 @@ function movementSegment(start,end,mover,members=[]){
   const squeeze=movementInterval(start,end,[[left-half,right+half],[near-half,far+half],[base-height,top]]);
   if(squeeze)intervals.push(squeeze);
  }
+ const narrowPathDoor=openPathDoorBlocksMover(start,end,mover);
+ if(narrowPathDoor)return narrowPathDoor;
  for(const opening of visionObjects()){
   const window=opening.kind==='Window';
   if(opening.shape!=='opening'||(!window&&opening.kind!=='Door'))continue;
   const [x,y,z]=opening.origin;
-  const offset=(1-(opening.doorWidth??1))/2;
   const axis=opening.angle===0?1:0;
-  const bounds=axis===1?[[x+offset,x+1-offset],[y+.45,y+.55]]:[[x+.45,x+.55],[y+offset,y+1-offset]];
+  const width=opening.doorWidth??1;
+  const bounds=axis===1?[[x+.5-width/2,x+.5+width/2],[y+.45,y+.55]]:[[x+.45,x+.55],[y+.5-width/2,y+.5+width/2]];
   const interval=movementInterval(start,end,[...bounds,[z+(window?windowBottom(opening):0)-height,z+(window?windowTop(opening):doorLeafHeight(opening))]]);
   if(!interval)continue;
   if(!opening.open)return {cost:distance,hazards:[],blocked:true,blocker:{name:window?'A closed window':'A closed opening'}};
@@ -9904,6 +10033,10 @@ function movementSegment(start,end,mover,members=[]){
   if(!delta)continue;
   const crossing=(plane-start[axis])/delta;
   if(crossing<interval[0]||crossing>interval[1]||crossing===0)continue;
+  const along=1-axis,usable=width-mover.size,at=start[along]+(end[along]-start[along])*crossing,center=opening.origin[along]+.5;
+  if(opening.kind==='Door'&&(opening.customDoorWidth||opening.doorStyle==='portcullis')&&
+   (usable<-1e-6||Math.abs(at-center)>Math.max(0,usable)/2+1e-6))
+   return {cost:distance,hazards:[],blocked:true,blocker:{name:'Opening is too narrow for this standee'}};
   if(!window){
    const configured=standeeSizes.findIndex(size=>size.id===opening.doorSize);
    const gap=standeeSizeIndex(mover)-(configured<0?2:configured);
@@ -13593,9 +13726,9 @@ function visionCell(e){
  const [x,y]=inverse(...coords(e),0);
  return [Math.max(0,Math.min(gridLimit(0)-1,Math.floor(x))),Math.max(0,Math.min(gridLimit(1)-1,Math.floor(y))),0];
 }
-function snapDoor(origin,angle,ignore=null){
+function snapDoor(origin,angle,ignore=null,requestedWidth=null){
  const walls=pieces.filter(p=>movementTerrainBlock(p)&&dimensions(p)[2]>=1&&!p.form);
- let best=null,nearest=1.25;
+ let best=null,nearest=1.25,mismatchedGapNearby=false;
  for(const axis of [0,1]){
   const across=1-axis;
   const spans=walls.map(p=>{
@@ -13604,16 +13737,21 @@ function snapDoor(origin,angle,ignore=null){
   }).filter(w=>Math.abs((w.low+w.high)/2-origin[across]-.5)<1.5);
   for(const a of spans)for(const b of spans){
    const gap=b.start-a.end,low=Math.max(a.low,b.low),high=Math.min(a.high,b.high),z=Math.max(a.z,b.z);
-   if(gap<.1||gap>3||high<=low||Math.min(a.top,b.top)<z+1)continue;
+   if(gap<.1||high<=low||Math.min(a.top,b.top)<z+1)continue;
+   if(!Number.isFinite(requestedWidth)&&gap>3)continue;
    const center=(a.end+b.start)/2,line=(low+high)/2;
    if(spans.some(w=>w.start<b.start&&w.end>a.end&&w.low<line&&w.high>line&&w.z<z+1&&w.top>z))continue;
    const snapped=[0,0,z];snapped[axis]=center-.5;snapped[across]=line-.5;
    if(visionObjects().some(o=>o!==ignore&&o.shape==='opening'&&o.origin.every((v,i)=>v===snapped[i])))continue;
    const distance=Math.hypot(snapped[0]-origin[0],snapped[1]-origin[1])+Math.abs(z-origin[2])*.25;
-   if(distance<nearest){nearest=distance;best={origin:snapped,angle:axis?Math.PI/2:0,doorWidth:gap}}
+   if(Number.isFinite(requestedWidth)&&Math.abs(gap-requestedWidth)>1e-6){
+    if(distance<nearest)mismatchedGapNearby=true;
+    continue;
+   }
+   if(distance<nearest){nearest=distance;best={origin:snapped,angle:axis?Math.PI/2:0,doorWidth:Number.isFinite(requestedWidth)?requestedWidth:gap}}
   }
  }
- return best??{origin,angle,doorWidth:1};
+ return best??(Number.isFinite(requestedWidth)?mismatchedGapNearby?null:{origin,angle,doorWidth:requestedWidth}:{origin,angle,doorWidth:1});
 }
 function wallMountedLight(light){return ['sconce','wallTorch'].includes(light?.fixture)}
 function sconceFloor(origin){
@@ -13715,7 +13853,8 @@ function wallOpeningCut(screen,opening){
   if(Math.abs(delta)>1e-8)aim=inverse(...screen,wall.z+size[2]/2+(face.world[0][across]-aim[across])/delta);
  }
  const window=kind==='Window',customSize=window&&opening.windowHeight!==undefined;
- const width=customSize?Math.round(opening.doorWidth*4)/4:Math.min(1,size[along]),first=position[along],last=first+size[along];
+ const selectedWidth=Number.isFinite(opening.doorWidth)?Math.round(opening.doorWidth*4)/4:null;
+ const width=customSize?Math.round(opening.doorWidth*4)/4:selectedWidth??Math.min(1,size[along]),first=position[along],last=first+size[along];
  const sill=window?(customSize?Math.round(windowBottom(opening)*4)/4:.5):0;
  const height=customSize?Math.round(opening.windowHeight*4)/4:Math.min(size[2],1.5)-sill;
  if(width<(window?.25:.1)||height<.25||width>size[along]||sill+height>size[2]||window&&opening.windowTop==='semicircle'&&height<width/2)return {tooLarge:true};
@@ -13725,7 +13864,8 @@ function wallOpeningCut(screen,opening){
  const replacements=carveWallOpening(pieces,along,plane,left,right,bottom,top,window?windowMasonry:openingWall);
  const origin=[0,0,wall.z];
  origin[along]=(left+right)/2-.5;origin[across]=plane-.5;
- return {replacements,placement:{origin,angle:along===0?0:Math.PI/2,doorWidth:width,cutHeight:top-wall.z,...(customSize?{sillHeight:sill,windowHeight:height}:{})}};
+ return {replacements,placement:{origin,angle:along===0?0:Math.PI/2,doorWidth:width,cutHeight:top-wall.z,
+  ...(!window?{cutDepth:size[across]}:{}),...(customSize?{sillHeight:sill,windowHeight:height}:{})}};
 }
 function placeOpeningOnWall(opening,start,screen){
  if(screen&&hit(...screen,null,false,null,true)?.p?.shape==='opening'){
@@ -13733,7 +13873,9 @@ function placeOpeningOnWall(opening,start,screen){
  }
  const cut=screen&&['Door','Window'].includes(opening.kind)?wallOpeningCut(screen,opening):null;
  if(cut?.tooLarge){message('This '+opening.kind.toLowerCase()+' does not fit the selected wall.');return false;}
- const placement=cut?.placement??snapDoor(start,opening.angle,opening);
+ const customDoor=opening.kind==='Door'&&opening.customDoorWidth===true;
+ const placement=cut?.placement??snapDoor(start,opening.angle,opening,customDoor?opening.doorWidth:null);
+ if(!cut&&!placement){message('Choose a clear wall gap that matches the selected door width.');return false;}
  if(!cut&&opening.kind==='Window'&&opening.windowHeight!==undefined){
   if(placement.origin!==start&&Math.abs(placement.doorWidth-opening.doorWidth)>1e-8){
    message('This window does not fit the selected gap.');return false;
@@ -13748,6 +13890,7 @@ function placeOpeningOnWall(opening,start,screen){
  }
  remember();
  delete opening.cutHeight;
+ delete opening.cutDepth;
  Object.assign(opening,placement);
  if(cut){
   pieces=pieces.flatMap(piece=>cut.replacements.get(piece)??[piece]);
@@ -13758,7 +13901,13 @@ function placeOpeningOnWall(opening,start,screen){
 }
 function placeVisionObject(origin,end=origin,screen=null){
  const shape=visionTool;
- const config=shape==='light'&&componentPlacement?.kind==='light'?{fixture:'torch',radius:20,tint:'#ffcc80',on:true,...componentPlacement.settings}:shape==='opening'?{kind:el('visionKind').value,secret:el('visionSecret').checked,open:false,locked:false}:
+ const widthInput=el('visionDoorWidth');
+ if(shape==='opening'&&el('visionKind').value==='Door'&&widthInput?.value&&!widthInput.checkValidity()){
+  message('Enter a door width in 1.25 ft increments.');return;
+ }
+ const requestedDoorWidth=el('visionDoorWidth')?.valueAsNumber;
+ const openingKind=el('visionKind').value;
+ const config=shape==='light'&&componentPlacement?.kind==='light'?{fixture:'torch',radius:20,tint:'#ffcc80',on:true,...componentPlacement.settings}:shape==='opening'?{kind:openingKind,secret:el('visionSecret').checked,open:false,locked:false,...(openingKind==='Door'&&Number.isFinite(requestedDoorWidth)&&requestedDoorWidth>0?{doorWidth:requestedDoorWidth/5,customDoorWidth:true}:{})}:
   shape==='light'?{radius:Math.max(5,Math.min(100,Number(el('visionRadius').value)||20)),tint:el('visionTint').value,fixture:'torch',on:true}:
   {depth:Math.abs(end[1]-origin[1])+1};
  const start=origin.map((v,i)=>Math.min(v,end[i]));
@@ -14402,6 +14551,7 @@ function editWindow(window){
 }
 const doorHeaderThickness=.1;
 function fitDoorToJambs(door){
+ if(door.customDoorWidth||Number.isFinite(door.cutDepth)||door.doorStyle==='portcullis')return;
  const normal=door.angle===0?1:0,along=1-normal;
  const center=door.origin[along]+.5,z=door.origin[2];
  const reach=(door.doorWidth??1)/2+1;
@@ -14455,6 +14605,7 @@ const doorDetailOptions={
  kickplate:['None','Brass','Iron'],
  upperWindow:['None','Square','Half-moon']
 };
+let standaloneDoorDesignClipboard=null;
 function editDoorDetails(door){
  const dialog=document.createElement('dialog'),form=document.createElement('form');
  dialog.className='form-dialog';
@@ -14462,23 +14613,54 @@ function editDoorDetails(door){
  const controls={};
  for(const [key,label] of Object.entries({paneling:'Paneling',handle:'Handle',knocker:'Knocker',kickplate:'Kickplate',upperWindow:'Upper window'})){
   const row=document.createElement('label'),select=document.createElement('select');
+  row.className='ordinary-door-field';
   for(const option of doorDetailOptions[key])select.add(new Option(option,option));
   select.value=door.details?.[key]??doorDetailOptions[key][0];
   row.append(label,select);form.append(row);controls[key]=select;
  }
  const styleRow=document.createElement('label'),doorStyle=document.createElement('select');
- for(const [value,label] of [['single','Single door'],['double','Double door — opposite hinges, center latch']])doorStyle.add(new Option(label,value));
+ for(const [value,label] of [['single','Single door'],['double','Double door — opposite hinges, center latch'],['portcullis','Portcullis']])doorStyle.add(new Option(label,value));
  doorStyle.value=door.doorStyle??'single';styleRow.append('Door style',doorStyle);form.append(styleRow);
+ const gateControls={};
+ for(const [key,label,type] of [['gateColor','Portcullis color','color'],['gateSpacing','Bar spacing (ft)','number'],['gateThickness','Bar thickness (ft)','number'],['gateCrossbeams','Horizontal crossbeams','checkbox'],['gateBlocksSight','Block sight and light','checkbox']]){
+  const row=document.createElement('label'),input=document.createElement('input');input.type=type;
+  if(key==='gateSpacing'||key==='gateThickness'){
+   input.min=key==='gateSpacing'?.25:.1;input.max=key==='gateSpacing'?7.5:2.5;input.step=key==='gateSpacing'?.25:.025;
+   input.value=Number(((door[key]??gateDefaults[key])*5).toFixed(3));
+  }else if(type==='checkbox')input.checked=door[key]??gateDefaults[key];
+  else input.value=door[key]??gateDefaults[key];
+  row.className='portcullis-field';row.append(label,input);form.append(row);gateControls[key]=input;
+ }
  const sizeRow=document.createElement('label'),doorSize=document.createElement('select');
  for(const size of standeeSizes)doorSize.add(new Option(size.name+' · '+size.footprint+'×'+size.footprint,size.id));
  doorSize.value=door.doorSize??'medium';
  sizeRow.append('Opening size',doorSize);form.append(sizeRow);
- const save=document.createElement('button');save.textContent='Apply';
- form.append(catalogButton('Cancel',()=>dialog.close()),save);
+ const updateDoorFields=()=>form.querySelectorAll('.portcullis-field,.ordinary-door-field').forEach(row=>{
+  row.hidden=row.classList.contains('portcullis-field')?doorStyle.value!=='portcullis':doorStyle.value==='portcullis';
+ });
+ doorStyle.onchange=updateDoorFields;updateDoorFields();
+ const actions=document.createElement('div'),save=document.createElement('button'),copy=document.createElement('button'),paste=document.createElement('button');
+ actions.className='dialog-actions';save.textContent='Apply';copy.type=paste.type='button';copy.textContent='Copy design';paste.textContent='Paste design';paste.disabled=!standaloneDoorDesignClipboard;
+ copy.onclick=()=>{standaloneDoorDesignClipboard={doorStyle:doorStyle.value,details:Object.fromEntries(Object.entries(controls).map(([key,input])=>[key,input.value])),...Object.fromEntries(Object.entries(gateControls).map(([key,input])=>[key,input.type==='checkbox'?input.checked:key==='gateSpacing'||key==='gateThickness'?input.valueAsNumber/5:input.value]))};paste.disabled=false};
+ paste.onclick=()=>{
+  if(!standaloneDoorDesignClipboard)return;
+  const design=standaloneDoorDesignClipboard;doorStyle.value=design.doorStyle??'single';
+  for(const [key,input] of Object.entries(controls))input.value=design.details?.[key]??doorDetailOptions[key][0];
+  for(const [key,input] of Object.entries(gateControls)){
+   const value=design[key]??gateDefaults[key];
+   if(input.type==='checkbox')input.checked=!!value;
+   else input.value=key==='gateSpacing'||key==='gateThickness'?Number((value*5).toFixed(3)):value;
+  }
+ };
+ actions.append(copy,paste,catalogButton('Cancel',()=>dialog.close()),save);form.append(actions);
  form.onsubmit=e=>{
   e.preventDefault();
   if(areas.includes(door)&&roomProfile?.gm!==false){
-   remember();door.doorStyle=doorStyle.value;door.doorSize=doorSize.value;door.details=Object.fromEntries(Object.entries(controls).map(([key,select])=>[key,select.value]));refresh();
+   remember();door.doorStyle=doorStyle.value;door.doorSize=doorSize.value;door.details=Object.fromEntries(Object.entries(controls).map(([key,select])=>[key,select.value]));
+   door.gateColor=gateControls.gateColor.value||gateDefaults.gateColor;
+   door.gateSpacing=gateControls.gateSpacing.valueAsNumber/5||gateDefaults.gateSpacing;
+   door.gateThickness=gateControls.gateThickness.valueAsNumber/5||gateDefaults.gateThickness;
+   door.gateCrossbeams=gateControls.gateCrossbeams.checked;door.gateBlocksSight=gateControls.gateBlocksSight.checked;refresh();
   }
   dialog.close();
  };
@@ -14515,22 +14697,77 @@ function paintDoorDetails(f){
  if(knocker==='Iron ring')ring(.5,.57,.065,.045,'#0000','#b5aba0');
  if(knocker==='Diamond plate')shape([[.5,.64],[.57,.59],[.5,.54],[.43,.59]],metal,trim);
 }
+function drawConcealedDoor(door){
+ if(!Number.isFinite(door.cutHeight)||door.cutHeight<=0)return;
+ const along=door.angle===0?0:1,across=1-along;
+ const center=door.origin[along]+.5,plane=door.origin[across]+.5,z=door.origin[2];
+ const width=door.doorWidth??1,left=center-width/2,right=center+width/2;
+ // A surviving jamb or lintel supplies the wall depth and surface treatment.
+ const masonry=pieces.find(piece=>{
+  if(!piece.openingCut)return false;
+  const position=[piece.x,piece.y],size=dimensions(piece),start=position[along],end=start+size[along];
+  if(plane<=position[across]||plane>=position[across]+size[across])return false;
+  const lintel=Math.abs(piece.z-z-door.cutHeight)<1e-6&&start<=left+1e-6&&end>=right-1e-6;
+  const jamb=piece.z<=z&&piece.z+size[2]>=z+door.cutHeight-1e-6&&
+   (Math.abs(end-left)<1e-6||Math.abs(start-right)<1e-6);
+  return lintel||jamb;
+ });
+ if(masonry){drawPiece(wallOpeningBlock(masonry,along,left,right,z,z+door.cutHeight));return}
+ if(!Number.isFinite(door.cutDepth)||door.cutDepth<=0)return;
+ const edge=plane-door.cutDepth/2;
+ drawPiece({type:'volume',x:along===0?left:edge,y:along===0?edge:left,z,r:0,openingCut:true,
+  extents:along===0?[width,door.cutDepth,door.cutHeight]:[door.cutDepth,width,door.cutHeight]});
+}
+function standalonePortcullisReveal(door,width){
+ const along=door.angle===0?0:1,across=1-along;
+ const center=door.origin[along]+.5,plane=door.origin[across]+.5,z=door.origin[2];
+ const left=center-width/2,right=center+width/2;
+ const depth=Number.isFinite(door.cutDepth)?Math.max(0,door.cutDepth/2):0;
+ let low=depth?-depth:0,high=depth;
+ // Older doorways can be fitted between jambs without a saved cut depth.
+ for(const piece of pieces){
+  if(!openingWall(piece)||piece.z>z+.01)continue;
+  const position=[piece.x,piece.y],size=dimensions(piece);
+  if(piece.z+size[2]<=z||plane<=position[across]||plane>=position[across]+size[across])continue;
+  if(Math.abs(position[along]+size[along]-left)>.01&&Math.abs(position[along]-right)>.01)continue;
+  low=Math.min(low,position[across]-plane);
+  high=Math.max(high,position[across]+size[across]-plane);
+ }
+ return [low,high];
+}
 function addDoorFaces(){
  for(const door of visionObjects()){
   if(hiddenByCutaway(door))continue;
-  if(!['Door','Window'].includes(door.kind)||door.secret&&(roomProfile&&!roomProfile.gm||playing&&!roomProfile?.gm))continue;
+  if(!['Door','Window'].includes(door.kind))continue;
+  if(openingConcealedForViewer(door)){
+   if(door.kind==='Door')drawConcealedDoor(door);
+   continue;
+  }
   if(door.kind==='Window'){addWindowFaces(door);continue;}
   const [x,y,z]=door.origin,vertical=door.angle!==0,reverse=door.hinge==='far';
   const [front,edge,top,thickness]=Object.hasOwn(doorMaterials,door.material)?doorMaterials[door.material]:doorMaterials.Wood;
   const width=door.doorWidth??1,offset=(1-width)/2;
   const leafHeight=doorLeafHeight(door),frameHeight=leafHeight+doorHeaderThickness;
+  const gate=door.doorStyle==='portcullis'?gateSettings(door):null;
+  const frameDepth=gate?Math.max(.095,portcullisBarThickness(width,leafHeight,gate)/2):.095;
+  // The bars and their frame share a single mesh position on the viewed wall face.
+  const mount=gate&&!topDown?portcullisNearMount(standalonePortcullisReveal(door,width),frameDepth,
+   portcullisCameraSide(vertical?1:0,vertical?0:1)):0;
+  const frame=(u,v,w)=>vertical?[x+.5+mount+v,y+offset+u,z+w]:[x+offset+u,y+.5+mount+v,z+w];
   const emit=(points,color)=>{
    face(points,color,door,null,false);
    const surface=faces.at(-1);
    surface.doorFace=true;
    if(!door.open)setDoorFaceLighting(surface,[x+.5,y+.5],vertical?[1,0]:[0,1],.515);
   };
-  for(const [start,leafWidth,fromRight] of door.doorStyle==='double'?[[0,width/2,false],[width/2,width/2,true]]:[[0,width,reverse]]){
+  if(gate){
+   if(topDown){
+    const depth=.085,height=frameHeight+.001;
+    emit([frame(0,-depth,height),frame(width,-depth,height),frame(width,depth,height),frame(0,depth,height)],
+     door.open?'#68b592':gate.gateColor);
+   }else if(!door.open)emitPortcullisGeometry({width,height:leafHeight,world:frame,settings:gate,
+    emit:(points,color)=>{emit(points,color);faces.at(-1).portcullisBar=true}});
+  }else for(const [start,leafWidth,fromRight] of door.doorStyle==='double'?[[0,width/2,false],[width/2,width/2,true]]:[[0,width,reverse]]){
    const hinge=vertical?[x+.5,y+offset+start+(fromRight?leafWidth:0)]:[x+offset+start+(fromRight?leafWidth:0),y+.5];
    const direction=fromRight?-1:1,swing=door.swingReversed?-1:1;
    const [dx,dy]=door.open?(vertical?[swing,0]:[0,swing]):vertical?[0,direction]:[direction,0];
@@ -14544,9 +14781,8 @@ function addDoorFaces(){
    }
    emit(upper,top);
   }
-  const frame=(u,v,w)=>vertical?[x+.5+v,y+offset+u,z+w]:[x+offset+u,y+.5+v,z+w];
   for(const [left,right,base,height] of [[-.075,0,0,frameHeight],[width,width+.075,0,frameHeight],[-.075,width+.075,leafHeight,frameHeight]]){
-   const corners=[[left,-.095],[right,-.095],[right,.095],[left,.095]];
+   const corners=[[left,-frameDepth],[right,-frameDepth],[right,frameDepth],[left,frameDepth]];
    const cap=corners.map(([u,v])=>frame(u,v,height));
    if(!topDown)for(let i=0;i<4;i++){
     const j=(i+1)%4;
@@ -14635,7 +14871,7 @@ function drawPathObjectHandles(standeeReadouts,cameraVisible){
    for(const [index,{opening,start,end}] of path.openings.entries()){
     const anchor=sampleWall(path,(start+end)/2),door=opening.kind==='Door';
     const z=topDown?wall.z:wall.z+opening.sill+opening.height*.55;
-    const label=door?(opening.open?'Close door':'Open door'):
+    const label=door?(opening.doorStyle==='portcullis'?(opening.open?'Lower portcullis':'Raise portcullis'):opening.open?'Close door':'Open door'):
      playing?(opening.shaded?'Open window cover':'Close window cover'):'Edit window';
     // Only expose path-wall door controls to a player when the door borders
     // their occupied topology region and is visible to their camera.
@@ -14819,7 +15055,7 @@ function drawVisionObjects(blockers,standeeReadouts){
   const left=sx+'px',top=sy+'px';
   if(button.style.left!==left)button.style.left=left;
   if(button.style.top!==top)button.style.top=top;
-  const label=object.dropped?(object.on?'🔥 Dropped light':'◈ Dropped light'):object.fixture?fixtureType(object)[0]+(object.on?' · on':' · off'):object.shape==='room'?(object.dark?'Dark room':'Room') : object.kind==='Door'?(object.open?'Open door':'Closed door'):object.kind||(object.on?'Light on':'Light off');
+  const label=object.dropped?(object.on?'🔥 Dropped light':'◈ Dropped light'):object.fixture?fixtureType(object)[0]+(object.on?' · on':' · off'):object.shape==='room'?(object.dark?'Dark room':'Room') : object.kind==='Door'?(object.doorStyle==='portcullis'?(object.open?'Raised portcullis':'Lowered portcullis'):(object.open?'Open door':'Closed door')):object.kind||(object.on?'Light on':'Light off');
   button.classList.toggle('spell-light-target',object.fixture==='spellLight');
   if(object.fixture==='spellLight')button.style.setProperty('--spell-target',Math.max(26,S*.86)+'px');
   const caption=object.fixture==='overhead'?(object.on?'☀':'☼'):isPlayerDoor?(object.open?'◯':'▣'):object.fixture==='spellLight'?'':player||playing?(object.shape==='light'?'✦':object.kind==='Window'?'▦':'▯'):object.shape==='room'&&!object.dark?'◈':label;
@@ -14889,7 +15125,9 @@ function openVisionActions(object,button,admin){
  if(roomProfile&&!roomProfile.gm){
   if(object.kind==='Window'&&object.shaded)strip.append(document.createTextNode('Shaded'));
   if(roomState.paused||object.locked)strip.append(document.createTextNode(roomState.paused?'Scene paused':'Locked'));
-  else if(!object.spellOwner)strip.append(catalogButton(object.shape==='light'?(object.on?'Extinguish':'Light'):object.kind==='Window'?(object.open?'Close window':'Open window'):(object.open?'Close':'Open'),async e=>{
+  else if(!object.spellOwner)strip.append(catalogButton(object.shape==='light'?(object.on?'Extinguish':'Light'):
+   object.kind==='Window'?(object.open?'Close window':'Open window'):
+   object.doorStyle==='portcullis'?(object.open?'Lower portcullis':'Raise portcullis'):(object.open?'Close':'Open'),async e=>{
    e.currentTarget.disabled=true;
    try{
     if(object.kind==='Door'){close();await requestPlayerDoor(object.roomId,!object.open);return}
@@ -14954,7 +15192,11 @@ function openVisionActions(object,button,admin){
    add(object.locked?'Unlock light':'Lock light',()=>{object.locked=!object.locked});add(object.secret?'Reveal light':'Hide light',()=>{object.secret=!object.secret});}
  }
  if(object.kind==='Door'||object.kind==='Window'){
-  if(!object.locked||admin&&object.kind!=='Window')add((object.open?'Close':'Open')+(object.kind==='Window'?' window':''),()=>{object.open=!object.open});
+  if(!object.locked||admin&&object.kind!=='Window'){
+   const action=object.doorStyle==='portcullis'?(object.open?'Lower portcullis':'Raise portcullis'):
+    (object.open?'Close':'Open')+(object.kind==='Window'?' window':'');
+   add(action,()=>{object.open=!object.open});
+  }
   else strip.textContent='Locked';
   if(object.kind==='Window')add(object.shaded?'Raise shade':'Lower shade',()=>{object.shaded=!object.shaded});
  }
@@ -14971,22 +15213,29 @@ function openVisionActions(object,button,admin){
    });
 
 
-   add('Swap hinge side',()=>{object.hinge=object.hinge==='far'?'near':'far'});
-   const material=document.createElement('select');
-   material.setAttribute('aria-label','Door material');
-   for(const name of Object.keys(doorMaterials))material.add(new Option(name,name));
-   material.value=object.material||'Wood';
-   material.onchange=()=>{remember();object.material=material.value;close();refresh()};
-   strip.append(material);
+   if(object.doorStyle!=='portcullis'){
+    add('Swap hinge side',()=>{object.hinge=object.hinge==='far'?'near':'far'});
+    const material=document.createElement('select');
+    material.setAttribute('aria-label','Door material');
+    for(const name of Object.keys(doorMaterials))material.add(new Option(name,name));
+    material.value=object.material||'Wood';
+    material.onchange=()=>{remember();object.material=material.value;close();refresh()};
+    strip.append(material);
+   }
   }
   add((object.locked?'Unlock':'Lock')+(object.kind==='Window'?' window':''),()=>{object.locked=!object.locked});
   add(object.secret?'Reveal':'Conceal',()=>{object.secret=!object.secret});
  }
  if(admin){
-  if(object.shape==='opening')strip.append(catalogButton('Move '+object.kind.toLowerCase(),()=>{
-   close();exitTool();visionSelection=object;visionTool='moveDoor';
-   message('Click a new position. Esc cancels.');draw();
-  }));
+  if(object.shape==='opening'){
+   if(object.kind==='Door'&&Number.isFinite(object.cutHeight)){
+    const move=catalogButton('Move door',()=>{});move.disabled=true;
+    move.title='Carved doors stay in place. Rebuild the wall to relocate this opening.';strip.append(move);
+   }else strip.append(catalogButton('Move '+object.kind.toLowerCase(),()=>{
+    close();exitTool();visionSelection=object;visionTool='moveDoor';
+    message('Click a new position. Esc cancels.');draw();
+   }));
+  }
   add('Delete '+(object.kind||object.shape).toLowerCase(),()=>{
    areas=areas.filter(area=>area!==object);
    if(visionSelection===object)visionSelection=null;
@@ -15290,6 +15539,11 @@ function parseBattlemapImport(raw,setContext=()=>{}){
   a.wallRoomRegions.some(r=>!r||!Array.isArray(r.seed)||r.seed.length!==2||!r.seed.every(Number.isFinite)||!Number.isFinite(r.z)||r.z<0||r.z>maxHeight))))
   throw Error('Invalid detected rooms: room elevation must be 0–'+maxHeight+' grid units (0–'+(maxHeight*5)+' ft).');
  if(invalidArea>=0)throw Error('Area #'+(invalidArea+1)+' ('+(incomingAreas[invalidArea]?.shape??'unknown')+'): invalid shape, size, origin, angle, width or pitch.');
+ for(const [index,area] of incomingAreas.entries()){
+  if(area.shape!=='opening'||area.kind!=='Door')continue;
+  const gateIssue=portcullisSettingsIssue(area);
+  if(gateIssue)throw Error('Area #'+(index+1)+'. '+gateIssue);
+ }
  return {areas:incomingAreas,pieces:incoming,tokens:importedTokens,view:data.view};
 }
 el('file').onchange=async e=>{
