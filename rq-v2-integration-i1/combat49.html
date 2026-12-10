@@ -1123,7 +1123,7 @@ function enemyCountdown(t){
  return !!t?.minionCountdown||!!t?.el?.dataset.monsterCountdown||t?.trap>0&&t.trapOwner!=='player'&&!t.smoke||!!(groveMode&&((t?.groveRoot&&!t.grovePetrified&&t.groveTimer>0)||(t?.groveVillager&&t.groveVillagerTimer>0)));
 }
 function merrixProtection(team,kind,owner){
- return tiles.find(t=>t?.merrixProtection?.team===team&&t.merrixProtection.kind===kind&&t.merrixProtection.expires>=round&&(kind==='invisibility'||t.merrixProtection.owner===owner))?.merrixProtection;
+ return tiles.find(t=>t?.merrixProtection?.team===team&&!t.locked&&t.merrixProtection.kind===kind&&t.merrixProtection.expires>=round&&(kind==='invisibility'||t.merrixProtection.owner===owner))?.merrixProtection;
 }
 function spawnMerrixProtection(team,kind,owner,reduction=0){
  const existing=tiles.find(t=>t?.merrixProtection?.team===team&&t.merrixProtection.kind===kind&&(kind==='invisibility'||t.merrixProtection.owner===owner));
@@ -1373,7 +1373,7 @@ function cardResourceColor(who,rank='best',eligible=null){
  return CARD_MECHANICS.rankResourceColor(who==='player'?energy:enemyEnergy,rank,eligible);
 }
 function countEffectTiles(criteria){return tiles.filter(t=>t&&tileEffect(t,{type:'count',...criteria})).length;}
-function refillColor(r,c,fallback){const aura=tiles.find(t=>t?.auraSentinel);if(aura&&Math.random()*100<aura.auraSentinel.chance)return 2;return fallback;}
+function refillColor(r,c,fallback){const aura=tiles.find(t=>t?.auraSentinel&&!t.locked);if(aura&&Math.random()*100<aura.auraSentinel.chance)return 2;return fallback;}
 function create(v,r,c,from=null){let el=document.createElement('div');el.className='tile';el.innerHTML='<div></div>';let t={id:++seq,v,r,c,el,trap:0,rat:false,hay:false,lore:false,loreTimer:0,loreLockTimer:0,loreUnlocked:false,loreFortified:false,loreHits:0,loreCracked:false,locked:false,effectFortified:false,specialStrength:1,trapOwner:undefined,fresh:false,power:false,special:null,specialOwner:null,linkedEnemy:null,independent:false,returnShield:0,returnShieldEnergy:0,lumberFire:false,groveRoot:false,groveVillager:false,groveVillagerTimer:0,groveVillagerBornTurn:-1,grovePetrified:false,groveTimer:0,sluiceGear:0,sluiceWaterlock:false,smoke:false,supply:false};board.appendChild(el);paint(t);el.onclick=(e)=>{if(tileDevMode){e.preventDefault();e.stopPropagation();return;}if(suppressSwipeClick){e.preventDefault();e.stopPropagation();return;}pick(t);};if(from!==null){t.r=from;place(t,true);t.r=r;requestAnimationFrame(()=>requestAnimationFrame(()=>place(t)));}else place(t,true);return t;}
 function runs(){const out=[],seen=new Set();const scan=line=>{for(let start=0;start<8;start++){for(let color=0;color<ORDINARY_COLOR_COUNT;color++){if(!line[start]||line[start].groveRoot||line[start].towerBrazier||(groveMode&&line[start].groveVillager&&line[start].groveVillagerBornTurn>=0)||line[start].sluiceWaterlock||line[start].sluiceGear||line[start].lumberFire||(line[start]?.ashenStationaryFire)||line[start].loreJustCracked||!(line[start].v===color||line[start].special==='wild'))continue;let end=start;while(end<8&&line[end]&&!line[end].groveRoot&&!line[end].towerBrazier&&!(groveMode&&line[end].groveVillager&&line[end].groveVillagerBornTurn>=0)&&!line[end].sluiceWaterlock&&!line[end].sluiceGear&&!line[end].lumberFire&&!(line[end]?.ashenStationaryFire)&&!line[end].loreJustCracked&&(line[end].v===color||line[end].special==='wild'))end++;if(end-start<3)continue;const run=line.slice(start,end);if(!run.some(t=>t.special!=='wild'&&t.v===color))continue;const key=run.map(t=>t.id).join(':');if(!seen.has(key)){seen.add(key);out.push(run)}}}};for(let r=0;r<8;r++)scan(tiles.slice(r*8,r*8+8));for(let col=0;col<8;col++)scan(Array.from({length:8},(_,r)=>tiles[r*8+col]));return out;}
 function matchInfo(){let rr=runs(),all=[...new Set(rr.flat())],seen=new Set(),components=[];for(let t of all){if(seen.has(t))continue;let stack=[t],comp=[];seen.add(t);while(stack.length){let x=stack.pop();comp.push(x);for(let y of all)if(!seen.has(y)&&(x.v===y.v||x.special==='wild'||y.special==='wild')&&Math.abs(x.r-y.r)+Math.abs(x.c-y.c)===1){seen.add(y);stack.push(y);}}components.push(comp);}let five=rr.some(x=>x.length>=5)||components.some(comp=>comp.length>=5&&rr.filter(r=>r.some(t=>comp.includes(t))).length>=2);return {runs:rr,all,five,four:rr.some(x=>x.length===4),components};}
@@ -2520,7 +2520,7 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
  }else{if(depth>1)damage=Math.round(damage*1.5);damage+=lineClears.size*2;}
  if(!puzzleMode){if(who==='player')damageEnemy(damage,null,{singleTarget:true});
  else{
-  const trail=tiles.find(tile=>tile?.grimmTrail?.team==='enemy'&&enemies[tile.grimmTrail.owner]?.hp>0)?.grimmTrail;
+  const trail=tiles.find(tile=>tile?.grimmTrail?.team==='enemy'&&!tile.locked&&enemies[tile.grimmTrail.owner]?.hp>0)?.grimmTrail;
   const encounterMultiplier=adventurePreview?1.025:minionWaveDefinition?.55:ashenMode?1.65:scavengersMode?([1.4,1.5,1.6][frontEnemy()]??1):1;
   damageParty(Math.round(damage*encounterMultiplier*RQGrimmCorvinEnemies.crimsonMultiplier(trail,tiles.filter(tile=>tile?.v===0).length)),{singleTarget:true});
  }}await wait(220);}for(const t of tiles)if(t?.groveVillager&&t.groveVillagerBornTurn>=0){t.groveVillagerBornTurn=-1;paint(t);}for(const t of tiles)if(t?.loreJustCracked)t.loreJustCracked=false;if(createdBonus?.tile){createdBonus.tile.bonusNew=false;paint(createdBonus.tile);}
@@ -2785,7 +2785,7 @@ async function enemyPowerActivation(label,effect){
  const announcement='Enemy activates '+label;
  banner(announcement);say(announcement+'.');await wait(1250);
  if(ended)return false;
- const watcher=tiles.find(t=>t?.special==='watcher'&&t.specialOwner==='player'&&t.watcherReady);
+ const watcher=tiles.find(t=>t?.special==='watcher'&&!t.locked&&t.specialOwner==='player'&&t.watcherReady);
  if(watcher){watcher.watcherReady=false;watcherActivationThisTurn=true;paint(watcher);watcher.el.classList.add('watcher-counter-flash');setTimeout(()=>watcher.el?.classList.remove('watcher-counter-flash'),700);banner('COUNTERSPELL!');say('Vigilant Counterspell nullifies '+label+'. Enemy resources remain spent; the Watcher recharges next enemy turn.');render();await wait(260);return false;}
  await effect();return true;
 }
@@ -3656,7 +3656,7 @@ async function activateMonsterPowers(stunnedEnemy,sporeStunned){
  for(const tile of [...tiles]){
   if(!tile||ended)continue;
   const trail=tile.grimmTrail;
-  if(trail?.team==='enemy'&&(!enemies[trail.owner]?.hp||--trail.remaining<=0)){delete tile.grimmTrail;paint(tile);}
+  if(trail?.team==='enemy'&&(!enemies[trail.owner]?.hp||(!tile.locked&&--trail.remaining<=0))){delete tile.grimmTrail;paint(tile);}
   if(tile.bleedOut?.team==='enemy'){
    if(!enemies[tile.bleedOut.owner]?.hp||!tile.locked||!RQGrimmCorvinEnemies.bleedEligible(tile)){
     RQGrimmHester.clearBleedOut(tile);paint(tile);
@@ -3697,11 +3697,11 @@ async function activateMonsterPowers(stunnedEnemy,sporeStunned){
   const existing=tiles.filter(tile=>tile?.enemyMycelium===network);
   if(network.owner.hp<=0){for(const tile of existing){delete tile.enemyMycelium;paint(tile);}continue;}
   if(existing.length<network.cap){
-   const adjacent=tiles.filter(tile=>mycelialEligible(tile)&&!tile.enemyMycelium&&existing.some(old=>Math.abs(old.r-tile.r)+Math.abs(old.c-tile.c)===1));
+   const adjacent=tiles.filter(tile=>mycelialEligible(tile)&&!tile.enemyMycelium&&existing.some(old=>!old.locked&&Math.abs(old.r-tile.r)+Math.abs(old.c-tile.c)===1));
    if(adjacent.length){const tile=adjacent[rnd(adjacent.length)];tile.enemyMycelium=network;paint(tile);}
   }
   const ally=enemies.filter(e=>e.hp>0&&e.hp<e.max).sort((a,b)=>a.hp/a.max-b.hp/b.max)[0];
-  if(ally){ally.hp=Math.min(ally.max,ally.hp+Math.ceil(network.amount*network.multiplier));enemyHP=enemies.reduce((sum,e)=>sum+e.hp,0);}
+  if(ally&&tiles.some(t=>t?.enemyMycelium===network&&!t.locked)){ally.hp=Math.min(ally.max,ally.hp+Math.ceil(network.amount*network.multiplier));enemyHP=enemies.reduce((sum,e)=>sum+e.hp,0);}
  }
  const enemyDebts=tiles.filter(t=>t?.patronDebt?.team==='enemy');
  RQPatronDebt.advance(enemyDebts,(owner,damage)=>{
@@ -3915,7 +3915,7 @@ function groveCheckEnd(){if(!groveMode||ended)return;
 }
 function refundGroveIris(t){const refund=t.irisExtension||0;delete t.irisExtension;const iris=party.findIndex(h=>h.powers.some(p=>p[4]==='iris-lengthen'));if(refund&&iris>=0&&party[iris].hp>0&&isEquipped(iris,1))charge(3,refund,'player',{refund:true});}
 function groveAdvance(extraTurn=false){if(!groveMode||ended)return;grovePlayerMoves++;if(!extraTurn)groveTurn++;
- const expired=[];for(const t of tiles){if(!t)continue;if(t.groveVillager){if(t.groveVillagerBornTurn<grovePlayerMoves)t.groveVillagerTimer--;if(t.groveVillagerTimer<=0)expired.push(t);}else if(!extraTurn&&t.groveRoot&&!t.grovePetrified&&!t.locked){t.groveTimer--;if(t.groveTimer<=0){t.groveTimer=0;refundGroveIris(t);t.grovePetrified=true;t.locked=true;t.effectFortified=true;groveLost++;say('A root petrified. One villager is unreachable ('+groveLost+' lost).');}}}
+ const expired=[];for(const t of tiles){if(!t)continue;if(t.groveVillager&&!t.locked){if(t.groveVillagerBornTurn<grovePlayerMoves)t.groveVillagerTimer--;if(t.groveVillagerTimer<=0)expired.push(t);}else if(!extraTurn&&t.groveRoot&&!t.grovePetrified&&!t.locked){t.groveTimer--;if(t.groveTimer<=0){t.groveTimer=0;refundGroveIris(t);t.grovePetrified=true;t.locked=true;t.effectFortified=true;groveLost++;say('A root petrified. One villager is unreachable ('+groveLost+' lost).');}}}
  for(const t of expired){refundGroveIris(t);t.groveVillager=false;t.groveVillagerTimer=0;t.groveVillagerBornTurn=-1;
  const candidates=tiles.filter(q=>q&&q!==t&&!q.groveRoot&&!q.groveVillager&&!q.grovePetrified&&!q.locked&&!q.sluiceGear&&!q.lumberFire&&!q.lore&&!q.hay&&!q.rat&&!q.friendlyRat&&!q.trap&&!q.special);
  const target=candidates.length?candidates[rnd(candidates.length)]:t;if(target.friendlyRat){target.friendlyRat=null;}delete target.irisExtension;target.groveRoot=true;target.groveTimer=8+rnd(5);target.groveVillager=false;say('Move '+grovePlayerMoves+': a villager was recaptured at row '+(t.r+1)+', column '+(t.c+1)+'; the root relocated to row '+(target.r+1)+', column '+(target.c+1)+'.');banner('🫚 ROOT RECLAIMED!');}
@@ -4134,7 +4134,7 @@ function igniteLumberTile(target){
  }
  target.lumberFire=true;paint(target);return true;
 }
-function lumberAdvance(){if(!lumbermillMode||ended)return;lumberTurn++;const fires=tiles.filter(t=>t?.lumberFire);lumberIntegrity=Math.max(0,lumberIntegrity-Math.max(1,Math.ceil(fires.length*.7)));if(lumberTurn%3===0){const adjacent=[];for(const t of fires.filter(t=>!t.locked))for(const [dr,dc] of [[0,1],[0,-1],[1,0],[-1,0]]){const r=t.r+dr,c=t.c+dc;if(r>=0&&r<8&&c>=0&&c<8){const q=tiles[r*8+c];if(q&&!q.lumberFire&&!q.locked&&!q.effectFortified&&!q.loreFortified&&!adjacent.includes(q))adjacent.push(q);}}let count=Math.min(2,Math.ceil(fires.length/3));while(adjacent.length&&count>0){const q=adjacent.splice(rnd(adjacent.length),1)[0];if(Math.random()<.65){if(igniteLumberTile(q))count--;}}}if(lumberIntegrity<=0||tiles.filter(t=>t?.lumberFire).length>=30)finish(false);else lumberCheckWin();}
+function lumberAdvance(){if(!lumbermillMode||ended)return;lumberTurn++;const fires=tiles.filter(t=>t?.lumberFire&&!t.locked);lumberIntegrity=Math.max(0,lumberIntegrity-(fires.length?Math.max(1,Math.ceil(fires.length*.7)):0));if(lumberTurn%3===0){const adjacent=[];for(const t of fires.filter(t=>!t.locked))for(const [dr,dc] of [[0,1],[0,-1],[1,0],[-1,0]]){const r=t.r+dr,c=t.c+dc;if(r>=0&&r<8&&c>=0&&c<8){const q=tiles[r*8+c];if(q&&!q.lumberFire&&!q.locked&&!q.effectFortified&&!q.loreFortified&&!adjacent.includes(q))adjacent.push(q);}}let count=Math.min(2,Math.ceil(fires.length/3));while(adjacent.length&&count>0){const q=adjacent.splice(rnd(adjacent.length),1)[0];if(Math.random()<.65){if(igniteLumberTile(q))count--;}}}if(lumberIntegrity<=0||tiles.filter(t=>t?.lumberFire).length>=30)finish(false);else lumberCheckWin();}
 $('bucketBrigade').onclick=()=>{
  if(ashenMode){
   if(ashenBrigadeTarget){ashenBrigadeTarget=false;render();return;}
@@ -4812,7 +4812,7 @@ function vegaPatternFit(config){
  placements.sort((a,b)=>a.score-b.score);return placements[0]||null;
 }
 async function applyVegaConstellation(meta){
- const stars=tiles.filter(t=>t?.vegaConstellation?.id===meta.id&&
+ const stars=tiles.filter(t=>t?.vegaConstellation?.id===meta.id&&!t.locked&&
   (!meta.team||t.specialOwner===meta.team&&t.special==='energy')).length;
  if(!stars)return;
  if(meta.team==='enemy'){
@@ -5190,7 +5190,7 @@ function enforceCrimsonTrail(){
  if(enemyTrail&&enemyOrder.at(-1)!==enemyTrail.owner){
   enemyOrder=enemyOrder.filter(index=>index!==enemyTrail.owner).concat(enemyTrail.owner);
  }
- const owner=heroCountdown('grimmTrail')?.grimmTrail.owner;
+ const trail=heroCountdown('grimmTrail');const owner=trail?.locked?undefined:trail?.grimmTrail.owner;
  if(owner===undefined||heroOrder.at(-1)===owner)return;
  heroOrder=heroOrder.filter(index=>index!==owner).concat(owner);
 }
@@ -5208,8 +5208,8 @@ function cleanNewHeroTiles(){
  }
 }
 function tickNewHeroCountdowns(){
- for(const t of tiles)if(t?.merrixProtection){if(t.merrixProtection.expires<=round)delete t.merrixProtection;paint(t);}
- for(const t of tiles)for(const key of ['grimmTrail','wovenLife'])if(t?.[key]&&t[key].team!=='enemy'){
+ for(const t of tiles)if(t?.merrixProtection){if(t.locked)t.merrixProtection.expires++;else if(t.merrixProtection.expires<=round)delete t.merrixProtection;paint(t);}
+ for(const t of tiles)for(const key of ['grimmTrail','wovenLife'])if(t?.[key]&&!t.locked&&t[key].team!=='enemy'){
   if(--t[key].remaining<=0)delete t[key];
   paint(t);
  }
@@ -5525,6 +5525,7 @@ async function tickAlchemistBurns(){
  if(!alchemistBurns.size)return;
  const detonations=[];
  for(const [key,burn] of [...alchemistBurns]){
+  if(tiles[key]?.locked)continue;
   burn.turns--;
   if(burn.turns<=0){detonations.push(key);alchemistBurns.delete(key);}
  }
