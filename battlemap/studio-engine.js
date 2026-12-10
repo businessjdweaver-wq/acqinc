@@ -11380,6 +11380,7 @@ canvas.onpointerdown=e=>{
  // The bitmap can be zoomed or translated while hit testing still uses the
  // previous frame's faces. Settle before any tool or camera checks the press.
  if(zoomTransformActive&&!(panSettleTimer!==null&&(e.button===1||panMode))){clearTimeout(cameraDetailTimer);cameraDetailTimer=null;draw('Camera settled')}
+ if(e.button===0&&spellPlacement?.spell==='gm_relocate'){e.preventDefault();e.stopImmediatePropagation();void placeStandeeSpell(e);return}
  if(e.button===0&&playerNoteMoveDraft){
   e.preventDefault();e.stopImmediatePropagation();
   const draft=playerNoteMoveDraft;
@@ -16333,6 +16334,31 @@ function initiativeFocusButton(name,center){
  focus.onclick=center;
  return focus;
 }
+function initiativeRecoveryMenu(item,standees){
+ if(roomProfile?.gm!==true||!standees.length)return;
+ const wrap=document.createElement('span');
+ wrap.className='initiative-recovery-wrap';
+ wrap.style.cssText='position:relative;display:inline-flex';
+ const handle=document.createElement('button');
+ handle.type='button';handle.className='initiative-focus';
+ handle.textContent='⋯';handle.title='Standee actions';
+ handle.setAttribute('aria-label','More standee actions');
+ handle.setAttribute('aria-haspopup','true');handle.setAttribute('aria-expanded','false');
+ const menu=document.createElement('div');
+ menu.hidden=true;menu.className='initiative-recovery-menu';
+ menu.style.cssText='position:absolute;right:0;top:100%;z-index:100;min-width:190px;max-height:240px;overflow:auto;padding:5px;background:#302a23;border:1px solid #a18c69;border-radius:6px;box-shadow:0 5px 16px #0009;display:grid;gap:3px';
+ const close=()=>{menu.hidden=true;handle.setAttribute('aria-expanded','false')};
+ handle.onclick=event=>{event.stopPropagation();const open=menu.hidden;document.querySelectorAll('.initiative-recovery-menu').forEach(other=>other.hidden=true);menu.hidden=!open;handle.setAttribute('aria-expanded',String(open))};
+ menu.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();close();handle.focus()}});
+ for(const token of standees){
+  const button=document.createElement('button');
+  button.type='button';button.textContent='Relocate '+libraryName(token);
+  button.setAttribute('aria-label','Relocate '+libraryName(token)+' on the map');
+  button.onclick=()=>{close();beginGmStandeeRecovery(token.roomId)};
+  menu.append(button);
+ }
+ wrap.append(handle,menu);item.append(wrap);
+}
 function updateInitiativePanel(){
  const entries=initiativeOrder();
  const player=roomProfile?.gm===false;
@@ -16392,6 +16418,7 @@ function updateInitiativePanel(){
   if(token&&(!player||!standeeHidden(token)&&!standeeObscured(token))){
    item.append(initiativeFocusButton(name,()=>roomProfile?.gm===false?focusStandee(token):focusInitiativeStandee(token,true)));
   }
+  if(!player)initiativeRecoveryMenu(item,linkedMembers.filter(t=>t.type==='standee'));
   list.append(item);
  }
  for(const token of tokens){
@@ -16400,7 +16427,15 @@ function updateInitiativePanel(){
   label.textContent=name;
   const score=document.createElement('strong');score.textContent='—';
   item.append(label,score,initiativeFocusButton(name,()=>focusStandee(token,'Focus standee',true)));
+  if(!player)initiativeRecoveryMenu(item,[token]);
   list.append(item);
+ }
+ if(!player)for(const token of tokens){
+  if(token.type!=='standee'||baseStandeeRole(token)==='pc'||initiativeKeyFor(token)!==undefined)continue;
+  const item=document.createElement('li'),label=document.createElement('span'),score=document.createElement('strong');
+  label.textContent=libraryName(token);score.textContent='—';
+  item.append(label,score,initiativeFocusButton(libraryName(token),()=>focusStandee(token,'Focus standee',true)));
+  initiativeRecoveryMenu(item,[token]);list.append(item);
  }
  el('initiativeEmpty').hidden=list.childElementCount>0;
  el('initiativeClear').hidden=player;el('initiativeClear').disabled=!entries.length;
