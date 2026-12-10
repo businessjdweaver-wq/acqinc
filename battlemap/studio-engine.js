@@ -8864,7 +8864,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   for(const f of faces){const type=geometryFaceType(f);geometryAudit.fogInputByType[type]=(geometryAudit.fogInputByType[type]||0)+1}
   for(const f of faces)indexSectorFace(f);
  }
- movementSurfaces=faces.filter(f=>Number.isFinite(f.z)&&!f.preview&&!f.standee&&!f.pathWall&&!f.doorFace&&!f.fixtureFace&&(!f.p||f.p.type==='ropeBridge'||f.p.stairTread||f.volumeTop||f.landing||f.p.type==='volume'))
+ movementSurfaces=faces.filter(f=>Number.isFinite(f.z)&&!f.preview&&!f.standee&&!f.pathWall&&!f.doorFace&&!f.fixtureFace&&(!f.p||f.p.type==='ropeBridge'||f.p.stairTread||f.volumeTop||f.landing||['volume','terrace','stone','bridge'].includes(f.p.type)))
   .sort((a,b)=>a.depth-b.depth);
  recordGeometryStage('cullingMs');
  if(overviewFog)faces=overviewFogFaces(faces,blockers);
@@ -10282,6 +10282,18 @@ function updateCarry(x,y,altKey=false){
  carry.gmMovementOverride=Boolean(altKey&&!carry.arcaneEye&&!carry.light&&carry.piece.type==='standee');
  ghost=candidate(x,y,carry.piece,carry.dx,carry.dy,snap,altKey);
  ghost=preserveWalkingElevation(ghost,x,y,snap);
+ if(carry.piece.type==='standee'&&!carry.piece.flying&&!carry.light&&!carry.arcaneEye&&el(playing?'playLayer':'layer').value!=='ground'){
+  // A base-floor hit must not win over a projected, physically supported
+  // terrain top. Reproject at each candidate height before checking support.
+  const heights=new Set(pieces.filter(p=>!p.openingCut&&!p.stairTread&&['volume','terrace','stone','bridge'].includes(p.type)).map(p=>p.z+dimensions(p)[2]));
+  for(const z of [...heights].sort((a,b)=>b-a)){
+   if(z<=ghost.z+1e-7)break;
+   const [a,b]=inverse(x,y,z);
+   const trial={...ghost,...(snap===false?{x:a-carry.dx-.5,y:b-carry.dy-.5}:snapStandeeToGrid(carry.piece,a,b,carry.dx,carry.dy)),z};
+   const [cx,cy]=basePoint(trial);
+   if(pieces.some(p=>movementPlatformSupports(p,[a,b,z])&&movementPlatformSupports(p,[cx,cy,z]))&&!walkingTerrainAt(cx,cy,z)){ghost=trial;break}
+  }
+ }
  if(carry.arcaneEye){const z=hit(x,y,null,true)?.z??carry.piece.z;const [u,v]=inverse(x,y,z+.65);ghost={...carry.piece,x:Math.floor(u),y:Math.floor(v),z}}
  if(carry.piece?.familiarCaster&&!ghost.stairLanding){
   const offset=(1-carry.piece.size)/2;
@@ -10668,7 +10680,10 @@ function candidate(x,y,p,dx=0,dy=0,snap=null,alt=false){
   (p===carry.piece||carry.members?.includes(p))&&(!f?.p||f.p.stairTread||roomProfile?.gm===false)){
   // Fog can remove the lower floor or a tread from render hit testing.
   // Physical surfaces still determine where a walking standee lands.
-  f=hit(x,y,excluded,true,null,false,movementSurfaces,true)??f;
+  const physical=hit(x,y,excluded,true,null,false,movementSurfaces,true);
+  // Keep a rendered elevated landing when the physical face list instead
+  // returns the base floor. Fog-independent hits remain the fallback.
+  if(physical&&(!f||!Number.isFinite(f.z)||physical.z>=f.z))f=physical;
  }
  if(p.type==='column'||sceneryPiece(p)){
   const surface=alt&&isFurniture(p)?furniturePlacementSurface(x,y,excluded):hit(x,y,excluded,true),z=p.type==='ceilingArt'?p.z:surface?.z??0;
