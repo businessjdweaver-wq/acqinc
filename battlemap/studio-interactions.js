@@ -308,7 +308,7 @@ function attachAreaSpellApplication(card,bar){
   const dialog=el('areaSpellDialog'),body=el('areaSpellTargets'),status=el('areaSpellStatus'),form=el('areaSpellForm');
   const attached=roomDraftAttached;
   body.replaceChildren();status.textContent='';
-  const targets=ids.map(id=>({id,token:resolve(id)})).filter(({token})=>token&&!token.conditions?.includes('dead'));
+  const targets=ids.map(id=>({id,token:resolve(id)})).filter(({token})=>areaSpellEligible(token,healing));
   if(!targets.length){message('The area targets are no longer in this scene.');return}
   const saving=!!(ability&&dc);
   const selectedSuccess=document.createElement('select');
@@ -364,7 +364,7 @@ function attachAreaSpellApplication(card,bar){
    }
    const included=rows.filter(row=>row.include.checked);
    if(!included.length){status.textContent='Include at least one target to continue.';return}
-   const current=included.map(row=>{const token=resolve(row.id);return {...row,token:token&&!token.conditions?.includes('dead')?token:null}});
+   const current=included.map(row=>{const token=resolve(row.id);return {...row,token:areaSpellEligible(token,healing)?token:null}});
    if(!current.some(row=>row.token)){status.textContent='The included targets are no longer in this scene.';return}
    const result=document.createElement('li');
    result.dataset.chatType='text';
@@ -2002,6 +2002,9 @@ function pendingSpellTemplate(){
  const pending=pendingAreaSpell;
  if(!pending||pending.scene!==currentSceneId||pending.ticket!==roomProfile?.token)return null;
  return areas.find(area=>area===pending.area||pending.area.roomId&&area.roomId===pending.area.roomId)||null;
+}
+function areaSpellEligible(token,healing=false){
+ return !!token&&!token.incognito&&!token.conditions?.includes('dead')&&(healing||baseStandeeRole(token)!=='enemy'||token.hp==null||token.hp>0);
 }
 function isPendingAreaTarget(token){
  const template=pendingSpellTemplate();
@@ -4981,7 +4984,7 @@ function resolveAreaSpellTarget(id){
 function captureAreaSpell(token,mechanics){
  const template=pendingSpellTemplate(),pending=pendingAreaSpell;
  if(!template||pending.caster&&![token.roomId,token.trackingId,token.characterRoomId].includes(pending.caster))return null;
- const targets=tokens.filter(isPendingAreaTarget);
+ const targets=tokens.filter(target=>isPendingAreaTarget(target)&&areaSpellEligible(target,mechanics.healing));
  return {pending,spell:{...mechanics,templateId:template.roomId,scene:currentSceneId,
   targets:targets.map(areaSpellTargetId),
   privateResults:targets.some(target=>standeeHidden(target)||target.conditions?.includes('invisible'))
