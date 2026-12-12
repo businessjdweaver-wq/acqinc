@@ -2502,22 +2502,23 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
   for(const tile of matched)if(tile.special!=='wild'&&Number.isInteger(tile.v)&&tile.v>=0&&tile.v<7)perColor[tile.v]++;
   const portions=[];let weighted=0;
   const trail=heroCountdown('grimmTrail')?.grimmTrail;
-  const trailScale=hero=>RQGrimmHester.matchMultiplier(trail?.owner===hero?trail:null,energy[0]);
+  const trailScale=RQGrimmHester.matchMultiplier(trail,energy[0]);
   for(const color of [0,1,2,3,4,6])if(perColor[color]){
    const hero=preferred('player',color),strength=hero===null?(party.some(p=>targetable(p)&&heroStunned(p))?0:10):heroStrength[hero]?.[color]||10;
-   const portion=perColor[color]*2*strength/10*trailScale(hero);weighted+=portion;
+   const portion=perColor[color]*2*strength/10;weighted+=portion;
    portions.push(labels[color]+' '+perColor[color]+'×2 × '+(strength/10).toFixed(1)+' ('+(hero===null?'no hero':party[hero].name)+')');
   }
   if(perColor[5]){
    const strongest=party.map((hero,i)=>({i,score:Math.max(...[0,1,2,3,4,6].map(c=>heroStrength[i]?.[c]||0))})).filter(x=>targetable(party[x.i])&&!heroStunned(party[x.i])).sort((a,b)=>b.score-a.score||a.i-b.i)[0];
    const strength=strongest?.score||(party.some(p=>targetable(p)&&heroStunned(p))?0:10);
-   weighted+=perColor[5]*2*strength/10*trailScale(strongest?.i);
+   weighted+=perColor[5]*2*strength/10;
    portions.push('gray '+perColor[5]+'×2 × '+(strength/10).toFixed(1)+' ('+(strongest?party[strongest.i].name:'no hero')+', strongest overall)');
   }
-  damage=weighted+(info.four?5:0)+(info.five?8:0);
+  const baseMatchDamage=weighted+(info.four?5:0)+(info.five?8:0);
+  damage=weighted*trailScale+(info.four?5:0)+(info.five?8:0);
   if(depth>1)damage*=1.5;
   damage=Math.round(damage+lineClears.size*2);
-  if(trail)say('Crimson Trail: +'+Math.round((trailScale(trail.owner)-1)*100)+'% to Grimm’s match damage.');
+  if(trail){const baseline=Math.round(baseMatchDamage*(depth>1?1.5:1)+lineClears.size*2);say('Crimson Trail: +'+Math.round((trailScale-1)*100)+'% to allied match damage (+'+(damage-baseline)+' raw damage).');}
   say('Match damage: '+portions.join('; ')+'; bonuses '+((info.four?5:0)+(info.five?8:0)+lineClears.size*2)+(depth>1?' · cascade ×1.5':'')+' → '+damage+' raw.');
  }else{if(depth>1)damage=Math.round(damage*1.5);damage+=lineClears.size*2;}
  if(!puzzleMode){if(who==='player')damageEnemy(damage,null,{singleTarget:true});

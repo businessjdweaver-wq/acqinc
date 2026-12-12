@@ -87,7 +87,7 @@ const characters=[
   ['Fleet Foot',6,0,'At the white energy threshold, Kestrel stays in the rear. Automatically maintains up to five temporary Attack tiles while active.','kestrel-fleet',{threshold:[10,8,6,4]}]
  ]});
  characters.push({name:'Grimm · Blood Hunter',icon:'🩸',background:'Haunted One',baseHp:205,spriteKey:'grim',powers:[
-  ['Crimson Trail',0,7,'Hold the front rank and increase Grimm’s match damage for each stored allied red energy.','grimm-trail',{costs:[7,7,7,6],duration:[3,3,4,4],bonus:[2,3,3,4],cap:[30,45,45,60]}],
+  ['Crimson Trail',0,7,'Hold the front rank and increase allied match damage for each stored allied red energy.','grimm-trail',{costs:[7,7,7,6],duration:[3,3,4,4],bonus:[2,3,3,4],cap:[30,45,45,60]}],
   ['Extraction',6,6,'Sacrifice HP to heal each other living ally.','grimm-extraction',{costs:[6,6,6,5],sacrifice:24,heal:[16,20,24,28]}],
   ['Bleed Out',4,7,'Lock a hostile special tile or enemy countdown, damage its owner each round and spread red tiles. If no target is available, turn one random ordinary tile into an enemy Attack tile (strength 5/4/2/1 at levels 1–4) and immediately lock it with Bleed Out at no extra cost.','grimm-bleed',{costs:[7,7,7,6],damage:[4,6,8,10],conversions:[1,1,2,2],fallbackStrength:[5,4,2,1]}]
  ]});
@@ -123,7 +123,7 @@ function characterCombatStrengths(character, member) {
 function grimmHesterPowerDetail(power,level){
  const n=level-1,p=power?.[5];
  switch(power?.[4]){
-  case 'grimm-trail':return 'Create one countdown for '+p.duration[n]+' rounds. Grimm holds the front and his match damage gains '+p.bonus[n]+'% per stored allied red energy, up to '+p.cap[n]+'%.';
+  case 'grimm-trail':return 'Create one countdown for '+p.duration[n]+' rounds. Grimm holds the front and allied match damage gains '+p.bonus[n]+'% per stored allied red energy, up to '+p.cap[n]+'%.';
   case 'grimm-extraction':return 'Spend '+p.sacrifice+' of Grimm’s HP to heal each other living ally for '+p.heal[n]+' HP. Cannot knock Grimm out.';
   case 'grimm-bleed':return 'Lock one hostile special tile or enemy countdown and deal '+p.damage[n]+' damage per round to its owner, or the current front enemy if team-owned. Convert up to '+p.conversions[n]+' orthogonally adjacent ordinary tile'+(p.conversions[n]===1?'':'s')+' to red per round. If no target is available, turn one random ordinary tile into an enemy Attack tile of strength '+p.fallbackStrength[n]+' and immediately lock it with Bleed Out at no extra cost.';
   case 'hester-woven':return 'Create one countdown for '+p.duration[n]+' rounds. After normal mitigation, reduce the hit by '+p.reduction[n]+'% and divide the remainder evenly.';
