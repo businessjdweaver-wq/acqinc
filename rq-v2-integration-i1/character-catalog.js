@@ -41,7 +41,7 @@ const characters=[
  starTier:2,
  max:108,
  powers:[
-  ['Over the Line',3,6,'Throw a pickaxe at a rank 2 or rank 3 enemy.','rook-throw',{damage:[[24,32],[28,38],[32,44],[36,50]]}],
+  ['Over the Line',3,6,'Throw a pickaxe at a rank 1, 2 or 3 enemy; frontline damage is reduced.','rook-throw',{damage:[[16,24,32],[20,28,38],[24,32,44],[28,36,50]]}],
   ['Step Into the Blow',1,0,'Intercept a knockout hit aimed at an ally ahead of Rook.','rook-intercept',{reduction:[20,30,40,50]}],
   ['Break Formation',0,6,'Damage and shove the frontline enemy back one rank.','rook-shove',{damage:[12,16,20,20],cost:[6,6,6,5]}]
  ]
