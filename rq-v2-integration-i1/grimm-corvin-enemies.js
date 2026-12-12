@@ -1,8 +1,8 @@
 (function(root,factory){
- const api=factory();
+ const api=factory(typeof module==='object'&&module.exports?require('./ordinary-tile.js'):root.RQOrdinaryTile);
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.RQGrimmCorvinEnemies=api;
-})(globalThis,function(){
+})(globalThis,function(isOrdinary){
  'use strict';
 
  // Rank-one values mirror the level-one hero kits. combat49 supplies state,
@@ -20,7 +20,7 @@
   ])
  });
 
- function ordinary(t){return !!t&&Number.isInteger(t.v)&&t.v>=0&&t.v<6&&!t.special&&!t.locked&&!t.effectFortified&&!t.fortifyLayers&&!t.power&&!t.trap&&!t.hiddenTrap&&!t.rat&&!t.friendlyRat&&!t.lore&&!t.hay&&!t.returnShield&&!t.grimmTrail&&!t.wovenLife&&!t.groveRoot&&!t.groveVillager&&!t.grovePetrified&&!t.sluiceGear&&!t.sluiceWaterlock&&!t.lumberFire&&!t.towerBrazier&&!t.smoke;}
+ function ordinary(t){return isOrdinary(t,6);}
  function bleedEligible(t){return !!t&&(t.special&&t.specialOwner==='player'||t.trap>0&&t.trapOwner==='player'||t.hiddenTrap?.owner==='player'||t.wovenLife&&t.wovenLife.team!=='enemy'||t.grimmTrail&&t.grimmTrail.team!=='enemy'||t.auraSentinel&&t.auraSentinel.team!=='enemy'||t.corvinEcho&&!Number.isInteger(t.corvinEchoOwner)||t.sporeSlumber&&t.sporeSlumber.team!=='enemy'||t.sporeBloom&&t.sporeBloom.team!=='enemy')&&!t.hay&&!t.lore&&!t.towerBrazier&&!t.groveRoot&&!t.groveVillager&&!t.grovePetrified&&!t.sluiceGear&&!t.sluiceWaterlock&&!t.lumberFire&&!t.smoke&&!t.supply&&!t.friendlyRat;}
  function adjacentOrdinary(tiles,origin){return tiles.filter(t=>ordinary(t)&&Math.abs(t.r-origin.r)+Math.abs(t.c-origin.c)===1);}
  function crimsonMultiplier(trail,redCount){return trail?1+Math.min(trail.cap,Math.max(0,redCount)*trail.bonus)/100:1;}
@@ -44,14 +44,16 @@
  ]);
  function createHandlers(ctx){
   const choose=predicate=>{const pool=ctx.tiles().filter(predicate);return pool.length?pool[ctx.randomIndex(pool.length)]:null;};
+  const legalTarget=(tile,predicate)=>!!tile&&ctx.tiles().includes(tile)&&predicate(tile);
+  const trapEligible=t=>isOrdinary(t)&&ctx.trapEligible(t);
   const handlers={
-   'grimm-trail':{select:(_a,p)=>!ctx.tiles().some(t=>t.grimmTrail)&&(()=>{const pool=ctx.tiles().filter(ordinary);return pool[ctx.randomIndex(pool.length)];})()||null,apply:(actor,p,t)=>{t.grimmTrail={owner:ctx.enemyIndex(actor),team:'enemy',remaining:p.duration,bonus:p.bonus,cap:p.cap};ctx.paint(t);ctx.say('Crimson Trail holds the front rank; enemy match damage gains '+p.bonus+'% per red tile, capped at '+p.cap+'%, for '+p.duration+' rounds.');}},
+   'grimm-trail':{select:(_a,p)=>!ctx.tiles().some(t=>t.grimmTrail)&&(()=>{const pool=ctx.tiles().filter(ordinary);return pool[ctx.randomIndex(pool.length)];})()||null,apply:(actor,p,t)=>{if(!legalTarget(t,ordinary)||ctx.tiles().some(tile=>tile?.grimmTrail))return;t.grimmTrail={owner:ctx.enemyIndex(actor),team:'enemy',remaining:p.duration,bonus:p.bonus,cap:p.cap};ctx.paint(t);ctx.say('Crimson Trail holds the front rank; enemy match damage gains '+p.bonus+'% per red tile, capped at '+p.cap+'%, for '+p.duration+' rounds.');}},
    'grimm-extraction':{select:(actor,p)=>extractionPlan(actor,ctx.enemies(),p).length?actor:null,apply:async(actor,p)=>{const plan=extractionPlan(actor,ctx.enemies(),p);if(!plan.length)return;ctx.damageActor(actor,p.sacrifice);for(const entry of plan)ctx.healActor(entry.ally,entry.heal);ctx.say('Extraction sacrifices '+p.sacrifice+' of Grimm’s HP to heal each wounded living ally.');}},
-   'grimm-bleed':{select:()=>choose(t=>bleedEligible(t)&&!t.bleedOut),apply:(actor,p,t)=>{t.bleedOut={owner:ctx.enemyIndex(actor),team:'enemy',damage:p.damage,conversions:p.conversions,introducedLock:!t.locked};t.locked=true;ctx.paint(t);ctx.say('Bleed Out locks a hostile special. Each round it damages the original owner, or the front hero if team-owned, and converts an adjacent ordinary tile to red.');}},
-   'corvin-traps':{select:()=>ctx.tiles().some(ctx.trapEligible)?ctx.tiles().find(ctx.trapEligible):null,apply:(actor,p)=>{const pool=ctx.tiles().filter(ctx.trapEligible);let count=0;for(let n=0;n<p.count&&pool.length;n++){const t=pool.splice(ctx.randomIndex(pool.length),1)[0];t.hiddenTrap={id:'dreadshade-'+(ctx.round?.()??0)+'-'+n,owner:'enemy',enemyCaster:ctx.enemyIndex(actor),triggerTeam:'player',trigger:'matched',charges:1,duration:p.duration,maxDuration:p.duration,age:0,baseDamage:p.damage,effect:{type:'damage',amount:p.damage}};ctx.paint(t);count++;}ctx.say('Seeds of Dread conceals '+count+' traps. They trigger when matched by heroes.');}},
-   'corvin-vanish':{select:actor=>choose(t=>ordinary(t)&&t.v===2&&!Number.isInteger(t.corvinVeilOwner)&&!Number.isInteger(t.enemyVeilOwner)),apply:(actor,p,t)=>{if(!t)return;for(const tile of ctx.tiles())if(tile?.enemyVeilOwner===ctx.enemyIndex(actor)){delete tile.enemyVeilOwner;ctx.paint(tile);}
+   'grimm-bleed':{select:()=>choose(t=>bleedEligible(t)&&!t.bleedOut),apply:(actor,p,t)=>{if(!legalTarget(t,bleedEligible)||t.bleedOut)return;t.bleedOut={owner:ctx.enemyIndex(actor),team:'enemy',damage:p.damage,conversions:p.conversions,introducedLock:!t.locked};t.locked=true;ctx.paint(t);ctx.say('Bleed Out locks a hostile special. Each round it damages the original owner, or the front hero if team-owned, and converts an adjacent ordinary tile to red.');}},
+   'corvin-traps':{select:()=>ctx.tiles().find(trapEligible)||null,apply:(actor,p)=>{const pool=ctx.tiles().filter(trapEligible);let count=0;for(let n=0;n<p.count&&pool.length;n++){const t=pool.splice(ctx.randomIndex(pool.length),1)[0];if(!legalTarget(t,trapEligible))continue;t.hiddenTrap={id:'dreadshade-'+(ctx.round?.()??0)+'-'+n,owner:'enemy',enemyCaster:ctx.enemyIndex(actor),triggerTeam:'player',trigger:'matched',charges:1,duration:p.duration,maxDuration:p.duration,age:0,baseDamage:p.damage,effect:{type:'damage',amount:p.damage}};ctx.paint(t);count++;}ctx.say('Seeds of Dread conceals '+count+' traps. They trigger when matched by heroes.');}},
+   'corvin-vanish':{select:actor=>choose(t=>ordinary(t)&&t.v===2&&!Number.isInteger(t.corvinVeilOwner)&&!Number.isInteger(t.enemyVeilOwner)),apply:(actor,p,t)=>{if(!legalTarget(t,ordinary)||t.v!==2)return;for(const tile of ctx.tiles())if(tile?.enemyVeilOwner===ctx.enemyIndex(actor)){delete tile.enemyVeilOwner;ctx.paint(tile);}
     t.enemyVeilOwner=ctx.enemyIndex(actor);actor.enemyVeilExpires=ctx.round()+p.duration;ctx.paint(t);ctx.say('Vanish from Sight grants '+p.evasion+'% evasion for '+p.duration+' enemy turn, or until the veil tile is matched.');}},
-   'corvin-echo':{select:()=>choose(t=>ordinary(t)&&t.v===1&&!t.corvinEcho),apply:(actor,p,t)=>{const front=ctx.frontHero();if(!t||front==null)return;ctx.stunHero(front,p.stun);t.corvinEcho=p.delay;t.corvinEchoDuration=p.delay;t.corvinEchoOwner=ctx.enemyIndex(actor);ctx.paint(t);ctx.say('Echo of Terror stuns the frontline now and plants a yellow echo that stuns again after '+p.delay+' enemy turns.');}}
+   'corvin-echo':{select:()=>choose(t=>ordinary(t)&&t.v===1&&!t.corvinEcho),apply:(actor,p,t)=>{const front=ctx.frontHero();if(!legalTarget(t,ordinary)||t.v!==1||front==null)return;t.corvinEcho=p.delay;t.corvinEchoDuration=p.delay;t.corvinEchoOwner=ctx.enemyIndex(actor);ctx.stunHero(front,p.stun);ctx.paint(t);ctx.say('Echo of Terror stuns the frontline now and plants a yellow echo that stuns again after '+p.delay+' enemy turns.');}}
   };
   return Object.freeze(handlers);
  }

@@ -122,6 +122,7 @@
     const available=board.filter(eligibleTile);
     while(active<5&&available.length){
       const tile=available.splice(randomIndex(available.length),1)[0];
+      if(!eligibleTile(tile))continue;
       tile.special='attack';
       tile.specialOwner='enemy';
       tile.specialStrength=1;

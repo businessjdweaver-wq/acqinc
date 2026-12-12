@@ -1,7 +1,7 @@
 /* Malvek / Fiend Warlock: Patron Debt encounter mechanics.
  * Standalone pure module; integrate into combat49 before enabling collectible cards.
  */
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.RQPatronDebt=api;})(globalThis,function(){
+(function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./ordinary-tile.js'):root.RQOrdinaryTile);if(typeof module==='object'&&module.exports)module.exports=api;else root.RQPatronDebt=api;})(globalThis,function(isOrdinary){
 'use strict';
 const BARGAIN=Object.freeze([
  Object.freeze({energy:4,counters:1,countdown:3,damage:8}),
@@ -28,13 +28,18 @@ function advance(tiles,damageOwner){
 }
 function endEncounter(tiles,damageOwner){let damage=0;for(const tile of tiles){if(tile?.patronDebt?.fortified){const debt=tile.patronDebt;damage+=debt.damage;damageOwner(debt.owner,debt.damage);}}clear(tiles);return damage;}
 function clear(tiles){let count=0;for(const tile of tiles){if(tile?.patronDebt){if(tile.patronDebt.fortified)tile.effectFortified=false;delete tile.patronDebt;count++;}}return count;}
-function eligibleTiles(tiles){return tiles.filter(t=>t&&!t.special&&!t.patronDebt&&!t.effectFortified&&!t.fortifyLayers&&!t.locked&&!t.lumberFire&&!t.ashenMobileFire&&!t.ashenStationaryFire&&!t.groveRoot&&!t.towerBrazier);}
-function canInvoke(tiles,level){return eligibleTiles(tiles).length>=levelConfig(level).counters;}
+function eligibleTiles(tiles){return tiles.filter(t=>isOrdinary(t));}
+function canInvoke(tiles){return tiles.some(t=>isOrdinary(t));}
 function invoke({tiles,owner,level,random=Math.random}){
  const cfg=levelConfig(level),eligible=eligibleTiles(tiles);
- if(eligible.length<cfg.counters)return {ok:false,reason:'Not enough eligible tiles'};
- const pool=eligible.slice();const assigned=[];
- for(let i=0;i<cfg.counters;i++){const index=Math.min(pool.length-1,Math.max(0,Math.floor(random()*pool.length)));const tile=pool.splice(index,1)[0];attach(tile,owner,level);assigned.push(tile);}
+ if(!eligible.length)return {ok:false,reason:'Not enough eligible tiles'};
+ const pool=eligible,assigned=[];
+ while(pool.length&&assigned.length<cfg.counters){
+  const index=Math.min(pool.length-1,Math.max(0,Math.floor(random()*pool.length)));
+  const tile=pool.splice(index,1)[0];
+  if(attach(tile,owner,level))assigned.push(tile);
+ }
+ if(!assigned.length)return {ok:false,reason:'Not enough eligible tiles'};
  return {ok:true,energy:cfg.energy,tiles:assigned};
 }
 return {BARGAIN,levelConfig,attach,settle,defer,advance,clear,endEncounter,invoke,canInvoke};
