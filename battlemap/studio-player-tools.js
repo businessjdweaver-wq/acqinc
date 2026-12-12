@@ -53,7 +53,8 @@
  function updateAreas(){
   const player=roomProfile?.gm===false&&playing;
   manage.hidden=!player;
-  const showSize=!player&&el('areaShape').value==='difficult';
+  const shape=el('areaShape').value;
+  const showSize=['wall','wallRing','cylinder'].includes(shape)||!player&&shape==='difficult';
   el('areaSize').hidden=!showSize;el('areaSizeLabel').hidden=!showSize;if(!player||!areaMode)hoveredPlayerAreaId=null;
   const difficult=el('areaChoices').querySelector('[data-shape="difficult"]');
   if(difficult)difficult.hidden=player;
@@ -67,7 +68,7 @@
   if(!own.length){list.textContent='No placed templates';return}
   for(const a of own){
    const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:4px;margin-top:4px';
-   const name=document.createElement('span');name.style.flex='1';name.textContent=({cone3d:'3D cone'})[a.shape]||a.shape[0].toUpperCase()+a.shape.slice(1);name.textContent+=' · '+a.size*5+' ft · elevation '+Number((a.origin[2]*5).toFixed(2))+' ft';row.append(name);
+   const name=document.createElement('span');name.style.flex='1';name.textContent=({cone3d:'3D cone',wallRing:'Ring wall'})[a.shape]||a.shape[0].toUpperCase()+a.shape.slice(1);name.textContent+=' · '+a.size*5+' ft'+(['wall','wallRing','cylinder'].includes(a.shape)?' × '+a.height*5+' ft high':'')+' · elevation '+Number((a.origin[2]*5).toFixed(2))+' ft';row.append(name);
    const resolve=()=>areas.find(x=>x.roomId===a.roomId&&canEditArea(x));
    const edit=document.createElement('button');edit.type='button';edit.textContent='Edit';edit.disabled=!!roomState.paused;edit.onclick=()=>{const current=resolve();if(!current)return;exitTool();const r=edit.getBoundingClientRect();openAreaEditor(current,r.right,r.top)};
    const del=document.createElement('button');del.type='button';del.textContent='🗑';del.title='Delete template';del.setAttribute('aria-label','Delete template');del.disabled=!!roomState.paused;del.onclick=async()=>{const current=resolve();if(current&&await changePlayerArea('area_delete',current))refresh()};

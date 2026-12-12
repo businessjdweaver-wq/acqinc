@@ -844,16 +844,39 @@ function effectiveArea(area){
  const caster=area.anchorId&&tokens.find(t=>t.trackingId===area.anchorId);
  return caster&&area.anchorOffset?{...area,origin:basePoint(caster).map((v,i)=>v+area.anchorOffset[i])}:area;
 }
+function spellWallCoversStandee(area,p){
+ const {shape,size,height,width,origin:[x,y,z],angle}=area;
+ if(p.z>=z+height||p.z+p.size<=z)return false;
+ const halfWidth=width/2,halfStandee=p.size/2;
+ const dx=p.x+halfStandee-x,dy=p.y+halfStandee-y;
+ if(shape==='wallRing'){
+  const near=Math.hypot(Math.max(0,Math.abs(dx)-halfStandee),Math.max(0,Math.abs(dy)-halfStandee));
+  const far=Math.hypot(Math.abs(dx)+halfStandee,Math.abs(dy)+halfStandee);
+  return near<size&&far>size-width;
+ }
+ // A wall can cross a creature's space even when its physical thickness is
+ // smaller than a sampling step. Intersect the two footprints on all four axes.
+ const c=Math.cos(angle),s=Math.sin(angle),halfLength=size/2;
+ const lengthX=Math.abs(c),lengthY=Math.abs(s);
+ const offsetX=dx-c*halfLength,offsetY=dy-s*halfLength;
+ const standeeProjection=halfStandee*(lengthX+lengthY);
+ return Math.abs(offsetX)<halfStandee+halfLength*lengthX+halfWidth*lengthY&&
+  Math.abs(offsetY)<halfStandee+halfLength*lengthY+halfWidth*lengthX&&
+  Math.abs(dx*c+dy*s-halfLength)<halfLength+standeeProjection&&
+  Math.abs(-dx*s+dy*c)<halfWidth+standeeProjection;
+}
 function areaCoversStandee(area,p){
  area=effectiveArea(area);
  if(!Object.hasOwn(areaSizes,area.shape)||area.shape==='difficult')return false;
  const {shape,size,origin,angle}=area;
- const volume=['sphere','cube','cone3d'].includes(shape);
+ if(shape==='wall'||shape==='wallRing')return spellWallCoversStandee(area,p);
+ const volume=['sphere','cube','cone3d','cylinder'].includes(shape);
  if(!volume&&Math.abs(p.z-origin[2])>1e-6)return false;
  const reach=shape==='sphere'?size:shape==='cube'?size*1.25:size*1.5+.5;
  if(origin[0]+reach<p.x||origin[0]-reach>p.x+p.size||
     origin[1]+reach<p.y||origin[1]-reach>p.y+p.size||
-    (volume&&(origin[2]+reach<p.z||origin[2]-reach>p.z+p.size)))return false;
+    (volume&&((shape==='cylinder'?origin[2]+area.height:origin[2]+reach)<p.z||
+     (shape==='cylinder'?origin[2]:origin[2]-reach)>p.z+p.size)))return false;
  const c=Math.cos(angle),d=Math.sin(angle),pitch=(area.pitch||0)*Math.PI/180;
  const cp=Math.cos(pitch),sp=Math.sin(pitch);
  function contains(x,y,z){
@@ -861,6 +884,7 @@ function areaCoversStandee(area,p){
   const u=dx*c+dy*d,v=-dx*d+dy*c;
   switch(shape){
    case 'circle':return u*u+v*v<=size*size;
+   case 'cylinder':return w>=0&&w<=area.height&&u*u+v*v<=size*size;
    case 'square':return Math.abs(u)<=size/2&&Math.abs(v)<=size/2;
    case 'line':return u>=0&&u<=size&&Math.abs(v)<=.5;
    case 'cone':return u>=0&&u<=size&&Math.abs(v)<=u/2;
@@ -11482,8 +11506,8 @@ function openGroundContext(x,y,clientX,clientY){
   if(destination?.inRange)add('Dimension Door here',()=>castDimensionDoorAtSquare(caster,destination));
   add('Place area template…',()=>{
    menu.replaceChildren();
-   for(const shape of ['circle','square','cone','line','sphere','cube','cone3d']){
-    menu.append(catalogButton(({cone3d:'3D cone',sphere:'Sphere',cube:'Cube'})[shape]||shape[0].toUpperCase()+shape.slice(1),()=>{
+   for(const shape of ['circle','square','cone','line','sphere','cube','cone3d','wall','wallRing','cylinder']){
+    menu.append(catalogButton(({cone3d:'3D cone',wallRing:'Ring wall'})[shape]||shape[0].toUpperCase()+shape.slice(1),()=>{
      close();if(currentSceneId!==scene||playerScenePaused())return;
      exitTool();areaMode=true;el('areaShape').value=shape;el('areaShape').onchange();placeArea(x,y);
     }));
@@ -15545,13 +15569,15 @@ function parseBattlemapImport(raw,setContext=()=>{}){
   }
  }
  setContext('Areas');
- const invalidArea=incomingAreas.findIndex(a=>!a||!['line','circle','square','cone','sphere','cube','cone3d','difficult','appearance','room','opening','light','journal'].includes(a.shape)||(a.shape==='difficult'&&a.width!==undefined&&(!Number.isInteger(a.width)||a.width<1||a.width>40))||!Number.isInteger(a.size)||a.size<1||a.size>40||!Array.isArray(a.origin)||a.origin.length!==3||!a.origin.every(Number.isFinite)||(['room','opening','light'].includes(a.shape)&&(a.origin[2]<0||a.origin[2]>maxHeight))||!Number.isFinite(a.angle)||(a.pitch!==undefined&&(!Number.isFinite(a.pitch)||Math.abs(a.pitch)>90)));
+ const invalidArea=incomingAreas.findIndex(a=>!a||!['line','circle','square','cone','sphere','cube','cone3d','wall','wallRing','cylinder','difficult','appearance','room','opening','light','journal'].includes(a.shape)||
+  (['wall','wallRing','cylinder'].includes(a.shape)&&(!Number.isInteger(a.height)||a.height<1||a.height>40))||
+  (['wall','wallRing'].includes(a.shape)&&(!Number.isFinite(a.width)||a.width<1/240||a.width>1))||(a.shape==='difficult'&&a.width!==undefined&&(!Number.isInteger(a.width)||a.width<1||a.width>40))||!Number.isInteger(a.size)||a.size<1||a.size>40||!Array.isArray(a.origin)||a.origin.length!==3||!a.origin.every(Number.isFinite)||(['room','opening','light'].includes(a.shape)&&(a.origin[2]<0||a.origin[2]>maxHeight))||!Number.isFinite(a.angle)||(a.pitch!==undefined&&(!Number.isFinite(a.pitch)||Math.abs(a.pitch)>90)));
  const invalidWallArea=incomingAreas.findIndex(a=>a?.wallPaths!==undefined&&!validSceneWallPaths(a.wallPaths));
  if(invalidWallArea>=0)throw Error(wallPathValidationIssue(incomingAreas[invalidWallArea].wallPaths)||'Invalid wall paths.');
  if(incomingAreas.some(a=>a?.wallRoomRegions!==undefined&&(!Array.isArray(a.wallRoomRegions)||a.wallRoomRegions.length>100||
   a.wallRoomRegions.some(r=>!r||!Array.isArray(r.seed)||r.seed.length!==2||!r.seed.every(Number.isFinite)||!Number.isFinite(r.z)||r.z<0||r.z>maxHeight))))
   throw Error('Invalid detected rooms: room elevation must be 0–'+maxHeight+' grid units (0–'+(maxHeight*5)+' ft).');
- if(invalidArea>=0)throw Error('Area #'+(invalidArea+1)+' ('+(incomingAreas[invalidArea]?.shape??'unknown')+'): invalid shape, size, origin, angle, width or pitch.');
+ if(invalidArea>=0)throw Error('Area #'+(invalidArea+1)+' ('+(incomingAreas[invalidArea]?.shape??'unknown')+'): invalid shape, size, origin, angle, height, width or pitch.');
  for(const [index,area] of incomingAreas.entries()){
   if(area.shape!=='opening'||area.kind!=='Door')continue;
   const gateIssue=portcullisSettingsIssue(area);
