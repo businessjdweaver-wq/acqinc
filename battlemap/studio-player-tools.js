@@ -21,6 +21,24 @@
  const compassRose=document.createElement('div');compassRose.id='toolbarCompassRoseWrap';compassRose.setAttribute('role','img');compassRose.setAttribute('aria-label','Compass rose: north, east, south, and west');
  compassRose.innerHTML='<svg id="toolbarCompassRoseSvg" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="39" fill="#231e18" stroke="#9b8969" stroke-width="1"/><circle cx="60" cy="60" r="28" fill="none" stroke="#9b8969" stroke-width=".5" opacity=".45"/><g id="toolbarCompassRose"><path d="M60 60 45 45 60 51 75 45 69 60 75 75 60 69 45 75Z" fill="#89755b" stroke="#d8c5a0" stroke-width=".6"/><path d="M60 60 53 49 60 20 67 49Z" fill="#d48962" stroke="#ffe3a7" stroke-width="1"/><path d="M60 60 67 71 60 96 53 71Z" fill="#e8d7b4" stroke="#9b8969" stroke-width="1"/><path d="M60 60 71 53 96 60 71 67Z M60 60 49 67 24 60 49 53Z" fill="#b5a184" stroke="#e8d7b4" stroke-width=".6"/><path d="M60 20V60M60 60 96 60M60 60V96M60 60H24" stroke="#30281f" stroke-width=".8"/><circle cx="60" cy="60" r="4" fill="#f9e7bd" stroke="#30281f"/></g><g text-anchor="middle" dominant-baseline="central" font-family="system-ui" font-size="12" font-weight="650" fill="#e8d7b4"><text id="toolbarCompassN" x="60" y="11" fill="#ffcc91" font-size="16" font-weight="800">N</text><text id="toolbarCompassE" x="109" y="60">E</text><text id="toolbarCompassS" x="60" y="109">S</text><text id="toolbarCompassW" x="11" y="60">W</text></g></svg>';
  const section=canvas.closest('section');section.append(nav);
+ const dmCompass=el('dmPlayCompassHost');
+ const presets=el('viewCube').querySelector('.cube-presets');
+ const presetsHome=document.createComment('Camera presets home');
+ presets.before(presetsHome);
+ function placeRoleTools(){
+  const player=roomProfile?.gm===false&&playing;
+  nav.hidden=!player;
+  if(player&&ruler.parentNode!==nav)nav.append(ruler,area,target);
+  if(!player&&ruler.parentNode===nav){rulerHome.after(ruler);areaHome.after(area)}
+  if(playing){
+   const host=player?nav:dmCompass;
+   if(compassRose.parentNode!==host)host.append(compassRose);
+   if(compassRose.nextSibling!==presets)compassRose.after(presets);
+  }else{
+   compassRose.remove();
+   if(presets.previousSibling!==presetsHome)presetsHome.after(presets);
+  }
+ }
  const initiative=el('initiativePanel');
  function layoutInitiative(){
   if(!initiative||initiative.ownerDocument!==document)return;
@@ -81,14 +99,12 @@
   }
  }
  const originalRefresh=refresh;
- refresh=function(...args){const result=originalRefresh(...args);updateAreas();return result};
+ refresh=function(...args){const result=originalRefresh(...args);placeRoleTools();updateAreas();return result};
  function ownTemplatesExist(){return areas.some(a=>a.areaOwner===roomProfile?.name&&Object.hasOwn(areaSizes,a.shape)&&a.shape!=='difficult')}
  function update(){
   const player=roomProfile?.gm===false&&playing;
-  nav.hidden=!player;label.hidden=roomProfile?.gm===false&&!playing;displayLabel.hidden=roomProfile?.gm===false&&!playing;updateAreas();
+  placeRoleTools();label.hidden=roomProfile?.gm===false&&!playing;displayLabel.hidden=roomProfile?.gm===false&&!playing;updateAreas();
   if(player&&areaMode&&ownTemplatesExist())manage.open=true;
-  if(player&&ruler.parentNode!==nav){nav.append(ruler,area,target,compassRose)}
-  if(!player&&ruler.parentNode===nav){rulerHome.after(ruler);areaHome.after(area)}
   layoutInitiative();
   if(player){const k=keys();select.title='Select ('+k.select.toUpperCase()+')';areaButton.title='Area templates ('+k.area.toUpperCase()+')';target.title='Target ('+k.target.toUpperCase()+')';ruler.title='Measure (hold '+k.measure.toUpperCase()+')';select.setAttribute('aria-pressed',String(!measuring&&!areaMode&&!facingTarget));target.setAttribute('aria-pressed',String(!!facingTarget))}
  }

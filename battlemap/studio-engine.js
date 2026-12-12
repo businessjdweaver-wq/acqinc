@@ -11553,9 +11553,9 @@ function openGroundContext(x,y,clientX,clientY){
   add('Place area template…',()=>{
    menu.replaceChildren();
    for(const shape of ['circle','square','cone','line','sphere','cube','cone3d','wall','wallRing','cylinder']){
-    menu.append(catalogButton(({cone3d:'3D cone',wallRing:'Ring wall'})[shape]||shape[0].toUpperCase()+shape.slice(1),()=>{
+    menu.append(catalogButton(({cone3d:'3D cone',wallRing:'Ring wall'})[shape]||shape[0].toUpperCase()+shape.slice(1),event=>{
      close();if(currentSceneId!==scene||playerScenePaused())return;
-     exitTool();areaMode=true;el('areaShape').value=shape;el('areaShape').onchange();placeArea(x,y);
+     exitTool();areaMode=true;el('areaShape').value=shape;el('areaShape').onchange();placeArea(x,y,event.altKey);
     }));
    }
    menu.append(catalogButton('Back',()=>openGroundContext(x,y,clientX,clientY)));
@@ -11796,7 +11796,7 @@ canvas.onpointerdown=e=>{
   }
   if(selectedPlayerTemplateId){selectedPlayerTemplateId=null;draw()}
  }
- if(areaMode&&!carry){placeArea(x,y);return}
+ if(areaMode&&!carry){placeArea(x,y,e.altKey);return}
  if(facingTarget){void applyFacingTarget(downFace??hit(x,y,null,false,null,true),x,y);return}
  if(floorEdit&&canEditFloor()){pickFloorEdit(x,y,e.altKey,e.shiftKey);return}
  if(!carry&&!areaMode&&!journalPlacing&&!measuring&&!tool&&!tokenTool&&!brush){
@@ -11848,7 +11848,7 @@ canvas.onpointerdown=e=>{
   else editJournalPin({shape:'journal',size:1,angle:0,origin,marker:'1'});
   return;
  }
- if(areaMode){placeArea(x,y);return}
+ if(areaMode){placeArea(x,y,e.altKey);return}
  if(linkingInitiative!==null){
   if(f?.p?.type==='standee'){
    remember();
@@ -12268,7 +12268,13 @@ canvas.onpointermove=e=>{
   if(drag.area.anchorId){const caster=tokens.find(t=>t.trackingId===drag.area.anchorId);if(caster)drag.area.anchorOffset=origin.map((v,i)=>v-basePoint(caster)[i])}
   draw();return;
  }
- if(areaMode&&areaOrigin){areaPreview=makeArea(x,y);draw();return}
+ if(areaMode&&areaOrigin){
+  const next=makeArea(x,y,e.altKey),previous=areaPreview;
+  if(next.shape==='wall'&&previous?.shape==='wall'&&next.angle===previous.angle&&
+     next.size===previous.size&&next.width===previous.width&&next.height===previous.height&&
+     next.origin.every((coordinate,index)=>coordinate===previous.origin[index]))return;
+  areaPreview=next;draw();return;
+ }
  if(measuring&&route&&!route.done){route.end=rulerPoint(x,y,e.altKey);draw();return}
  if(drag?.paint){paintEdge(x,y);return}
  if(tool==='ropeBridge'&&componentPlacement&&!panMode){
@@ -15342,7 +15348,7 @@ function resetTool(){
  closeStandeeHud();
  facingTarget=null;
  playStandeeGroup.clear();
- areaMode=false;areaOrigin=null;areaPreview=null;movingPlayerTemplate=null;selectedPlayerTemplateId=null;
+ areaMode=false;areaOrigin=null;areaPreview=null;wallChain=null;movingPlayerTemplate=null;selectedPlayerTemplateId=null;
  linkingInitiative=null;
  measuring=false;route=null;carry=null;brush=null;tool=null;toolForm=null;tokenTool=null;ghost=null;drag=null;panMode=false;
  el('pan').classList.toggle('active',false);
