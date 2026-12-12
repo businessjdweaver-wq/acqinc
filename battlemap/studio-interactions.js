@@ -1803,8 +1803,8 @@ el('libraryForm').onsubmit=e=>{
   changeStandeeLibrary([...standeeLibrary,{name:libraryName(token),folder:folderPath(el('libraryFolder').value),token:structuredClone(token)}]);
  }
 };
-const areaSizes={difficult:15,line:30,circle:20,square:30,cone:15,sphere:20,cube:30,cone3d:15};
-const areaLabels={difficult:'Side (ft)',circle:'Radius (ft)',sphere:'Radius (ft)',square:'Side (ft)',cube:'Side (ft)'};
+const areaSizes={difficult:15,line:30,circle:20,square:30,cone:15,sphere:20,cube:30,cone3d:15,wall:10,wallRing:10,cylinder:10};
+const areaLabels={difficult:'Side (ft)',circle:'Radius (ft)',sphere:'Radius (ft)',square:'Side (ft)',cube:'Side (ft)',wall:'Length (ft)',wallRing:'Outside radius (ft)',cylinder:'Radius (ft)'};
 function areaAnchor([x,y,z]){
  const snap=el('areaSnap').checked;
  return [snap?Math.floor(x+1e-8)+.5:x,snap?Math.floor(y+1e-8)+.5:y,z];
@@ -1847,15 +1847,24 @@ function coneAimPoint(x,y,start=false){
  return origin;
 }
 function makeArea(x,y){
- const shape=el('areaShape').value;let size=Math.max(5,Math.min(200,Math.round((Number(el('areaSize').value)||areaSizes[shape])/5)*5))/5;
+ const shape=el('areaShape').value;
+ const hasDimensions=['wall','wallRing','cylinder'].includes(shape);
+ const fixedSize=hasDimensions||shape==='difficult'||(shape==='sphere'&&el('areaPreset').value==='force-sphere');
+ let size=Math.max(1,Math.min(40,Math.round((Number(el('areaSize').value)||areaSizes[shape])/5)));
  if(shape==='difficult')return {shape,size,origin:areaOrigin,angle:0};
  const aimed=conePointAim();
  const [u,v,z]=aimed?coneAimPoint(x,y):[...inverse(x,y,areaOrigin[2]),areaOrigin[2]];
  const dx=u-areaOrigin[0],dy=v-areaOrigin[1];
  const distance=shape==='square'||shape==='cube'?2*Math.max(Math.abs(dx),Math.abs(dy)):shape==='cone3d'&&aimed?Math.hypot(dx,dy,z-areaOrigin[2]):Math.hypot(dx,dy);
- size=Math.max(1,Math.min(40,Math.round(distance)));
- el('areaSize').value=size*5;
- const area={shape,size,origin:areaOrigin,angle:['square','cube'].includes(shape)?0:Math.atan2(dy,dx)};
+ if(!fixedSize){
+  size=Math.max(1,Math.min(40,Math.round(distance)));
+  el('areaSize').value=size*5;
+ }
+ const area={shape,size,origin:areaOrigin,angle:['square','cube','cylinder','wallRing'].includes(shape)?0:Math.atan2(dy,dx)};
+ if(hasDimensions){
+  area.height=Math.max(1,Math.min(40,Math.round((Number(el('areaHeight').value)||10)/5)));
+  if(shape==='wall'||shape==='wallRing')area.width=Math.max(1/240,Math.min(1,(Number(el('areaThickness').value)||6)/60));
+ }
  if(aimed&&shape==='cone3d')area.pitch=Math.atan2(z-areaOrigin[2],Math.hypot(dx,dy))*180/Math.PI;
  return area;
 }
@@ -1879,7 +1888,10 @@ function placeArea(x,y){
    if(areaPreview.shape==='difficult'&&!validDifficultTerrain(areaPreview)){areaOrigin=null;areaPreview=null;message('The full footprint needs support at this height.');draw();return}
    addPlacedArea(areaPreview);finishAreaPlacement();return;
   }
-  message('Move the pointer to set the size and direction, then click to confirm. Escape cancels.');draw();return;
+  const hint=areaPreview.shape==='wall'?'Aim the wall, then click to place.':
+   ['wallRing','cylinder'].includes(areaPreview.shape)?'Click again to place the template.':
+   'Move the pointer to set the size and direction, then click to confirm.';
+  message(hint+' Escape cancels.');draw();return;
  }
  if(conePointAim()&&coneAimPoint(x,y).every((v,i)=>v===areaOrigin[i])){message('Choose an end point different from the origin.');return}
  const placed={...makeArea(x,y),origin:[...areaOrigin]};
@@ -1989,11 +2001,22 @@ function resizeDifficultArea(area,axis,side,coordinate){
  origin[axis]=fixed+(side?1:-1)*length/2;
  return {...area,origin,size:axis===0?length:area.size,width:axis===1?length:area.width??area.size};
 }
+function spellAreaFootprint({shape,size,width}){
+ if(shape==='wall')return [[[0,-width/2],[size,-width/2],[size,width/2],[0,width/2]]];
+ if(shape!=='cylinder'&&shape!=='wallRing')return null;
+ const radii=shape==='cylinder'?[size]:[size,size-width];
+ return radii.map(radius=>Array.from({length:48},(_,i)=>{
+  const angle=i*Math.PI/24;
+  return [radius*Math.cos(angle),radius*Math.sin(angle)];
+ }));
+}
 function areaOutline(area){
  const {shape,size,origin,angle}=area;
  const c=Math.cos(angle),d=Math.sin(angle);
  let vertices;
- if(shape==='circle'||shape==='sphere')vertices=Array.from({length:48},(_,i)=>[size*Math.cos(i*Math.PI/24),size*Math.sin(i*Math.PI/24)]);
+ const footprint=spellAreaFootprint(area);
+ if(footprint)vertices=footprint[0];
+ else if(shape==='circle'||shape==='sphere')vertices=Array.from({length:48},(_,i)=>[size*Math.cos(i*Math.PI/24),size*Math.sin(i*Math.PI/24)]);
  else if(shape==='difficult')return difficultCorners(area).map(v=>point(...v,area.origin[2]));
  else if(shape==='square'||shape==='cube')vertices=[[-size/2,-size/2],[size/2,-size/2],[size/2,size/2],[-size/2,size/2]];
  else if(shape==='line')vertices=[[0,-.5],[size,-.5],[size,.5],[0,.5]];
@@ -2017,10 +2040,19 @@ function areaOccluders(height){
  }
  return masks;
 }
-function areaPath(points){
+function areaPath(points,holes=[]){
  areaCtx.beginPath();
- points.forEach(([x,y],i)=>i?areaCtx.lineTo(x,y):areaCtx.moveTo(x,y));
- areaCtx.closePath();
+ for(const vertices of [points,...holes]){
+  vertices.forEach(([x,y],i)=>i?areaCtx.lineTo(x,y):areaCtx.moveTo(x,y));
+  areaCtx.closePath();
+ }
+}
+function areaTemplatePath(area){
+ if(area.shape==='wallRing'){
+  const [x,y,z]=area.origin;
+  const [outside,inside]=spellAreaFootprint(area).map(loop=>loop.map(([u,v])=>point(x+u,y+v,z)));
+  areaPath(outside,[inside]);
+ }else areaPath(areaOutline(area));
 }
 let hoveredPlayerAreaId=null;
 function drawAreaTemplates(){
@@ -2040,9 +2072,9 @@ function drawAreaTemplates(){
   if(!masksByHeight.has(height))masksByHeight.set(height,areaOccluders(height));
   areaCtx.clearRect(0,0,W,H);
   areaCtx.globalCompositeOperation='source-over';
-  areaPath(areaOutline(area));
+  areaTemplatePath(area);
   const highlighted=roomProfile?.gm===false&&areaMode&&!!hoveredPlayerAreaId&&item.roomId===hoveredPlayerAreaId&&item.areaOwner===roomProfile.name;
-  areaCtx.fillStyle=highlighted?'#ffc247a0':area.shape==='difficult'?'#b980275e':'#9a4c4550';areaCtx.fill();
+  areaCtx.fillStyle=highlighted?'#ffc247a0':area.shape==='difficult'?'#b980275e':'#9a4c4550';areaCtx.fill('evenodd');
   areaCtx.strokeStyle='#16120f';areaCtx.lineWidth=5;areaCtx.stroke();
   areaCtx.strokeStyle=highlighted?'#ffdc58':area.shape==='difficult'?'#ffdc78':'#fff2dd';areaCtx.lineWidth=highlighted?4:2.5;areaCtx.stroke();
   areaCtx.globalCompositeOperation='destination-out';areaCtx.fillStyle='#000';
@@ -2062,7 +2094,7 @@ function drawAreaTemplates(){
   if(!topDown)drawAreaVolume(highlighted?{...area,auraColor:'#ffdc58'}:area);
   if(item===areaPreview&&area.shape!=='difficult'){
    const vertices=areaOutline(area),x=vertices.reduce((sum,v)=>sum+v[0],0)/vertices.length,y=vertices.reduce((sum,v)=>sum+v[1],0)/vertices.length;
-   ctx.save();ctx.globalAlpha=1;ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=4;ctx.strokeStyle='#201a16';ctx.fillStyle='#fff4d7';const label=area.size*5+' ft';ctx.strokeText(label,x,y);ctx.fillText(label,x,y);ctx.restore();
+   ctx.save();ctx.globalAlpha=1;ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=4;ctx.strokeStyle='#201a16';ctx.fillStyle='#fff4d7';const label=area.size*5+' ft'+(spellAreaFootprint(area)?' × '+area.height*5+' ft high':'');ctx.strokeText(label,x,y);ctx.fillText(label,x,y);ctx.restore();
   }
   if(item!==areaPreview){
    const masks=masksByHeight.get(height);
@@ -2083,7 +2115,8 @@ function drawAreaTemplates(){
 }
 function drawAreaVolume(area){
  const {shape,size,origin,angle}=area;
- if(!['sphere','cube','cone3d'].includes(shape))return;
+ const footprint=spellAreaFootprint(area);
+ if(!footprint&&!['sphere','cube','cone3d'].includes(shape))return;
  const [x,y,z]=origin,c=Math.cos(angle),d=Math.sin(angle);
  const pitch=(area.pitch||0)*Math.PI/180,cp=Math.cos(pitch),sp=Math.sin(pitch);
  const project=(u,v,w)=>{
@@ -2101,7 +2134,14 @@ function drawAreaVolume(area){
   ctx.setLineDash([5,3]);ctx.strokeStyle='#fff2d8';ctx.lineWidth=2;ctx.stroke();
  }
  ctx.save();
- if(shape==='cube'){
+ if(footprint){
+  for(const loop of footprint)wire([...loop,loop[0]].map(([u,v])=>[u,v,area.height]));
+  const edge=footprint[0];
+  for(let i=0;i<edge.length;i+=shape==='wall'?1:12){
+   const [u,v]=edge[i];
+   wire([[u,v,0],[u,v,area.height]]);
+  }
+ }else if(shape==='cube'){
   const h=size/2,corners=[[-h,-h],[h,-h],[h,h],[-h,h]];
   wire([...corners,corners[0]].map(([u,v])=>[u,v,size]));
   for(const [u,v] of corners)wire([[u,v,0],[u,v,size]]);
@@ -2168,8 +2208,10 @@ function hitArea(x,y){
   if(!Object.hasOwn(areaSizes,area.shape)||area.shape==='difficult'&&roomProfile?.gm===false||playerFogEnabled()&&!fogPointVisible(area.origin))continue;
   areaCtx.save();
   areaCtx.setTransform(1,0,0,1,0,0);
-  areaPath(areaOutline(area));
-  const inside=areaCtx.isPointInPath(x,y);
+  areaTemplatePath(area);
+  const wall=area.shape==='wall'||area.shape==='wallRing';
+  areaCtx.lineWidth=8;
+  const inside=areaCtx.isPointInPath(x,y,'evenodd')||wall&&areaCtx.isPointInStroke(x,y);
   const hidden=inside&&areaOccluders(area.origin[2]).some(mask=>{areaPath(mask);return areaCtx.isPointInPath(x,y)});
   areaCtx.restore();
   if(inside&&!hidden)return areas[i];
@@ -2181,6 +2223,7 @@ function editedAreaPreview(){
  const next={...effectiveArea(editingArea),size:size.validity.valid?Number(size.value)/5:editingArea.size,
   angle:!rotation.disabled&&rotation.validity.valid?Number(rotation.value)*Math.PI/180:editingArea.angle};
  if(next.shape==='difficult')next.width=editingArea.width??editingArea.size;
+ if(['wall','wallRing','cylinder'].includes(next.shape)){const h=el('areaEditHeight'),w=el('areaEditThickness');if(h.validity.valid&&h.value!=='')next.height=Math.max(1,Math.min(40,Math.round(Number(h.value)/5)));if(['wall','wallRing'].includes(next.shape)&&w.validity.valid&&w.value!=='')next.width=Math.max(1/240,Math.min(1,Number(w.value)/60));}
  const altitude=el('areaAltitude'),pitch=el('areaPitch');
  if(!altitude.disabled&&altitude.validity.valid&&altitude.value!=='')next.origin=[...next.origin.slice(0,2),Number(altitude.value)/5];
  if(next.shape==='cone3d'&&pitch.validity.valid&&pitch.value!=='')next.pitch=Number(pitch.value);
@@ -2197,11 +2240,12 @@ function openAreaEditor(area,x,y){
  el('areaEditSize').value=area.size*5;
  const degrees=Math.round(area.angle*180/Math.PI);
  el('areaEditRotation').value=(degrees%360+360)%360;
- el('areaEditRotation').disabled=['circle','sphere','difficult'].includes(area.shape);
+ el('areaEditRotation').disabled=['circle','sphere','difficult','cylinder','wallRing'].includes(area.shape);
  el('areaSizeSlider').value=el('areaEditSize').value;
  el('areaRotationSlider').value=el('areaEditRotation').value;
  el('areaRotationSlider').disabled=el('areaEditRotation').disabled;
- const cone=area.shape==='cone3d',hasAltitude=['cube','sphere','cone3d'].includes(area.shape);
+ const cone=area.shape==='cone3d',hasDimensions=['wall','wallRing','cylinder'].includes(area.shape),hasAltitude=['cube','sphere','cone3d','wall','wallRing','cylinder'].includes(area.shape);
+ el('areaEditDimensions').hidden=!hasDimensions;el('areaEditHeight').disabled=!hasDimensions;el('areaEditThickness').disabled=!['wall','wallRing'].includes(area.shape);el('areaEditThicknessOption').hidden=!['wall','wallRing'].includes(area.shape);el('areaEditHeight').value=(area.height||1)*5;el('areaEditThickness').value=Math.max(.25,(area.width||.1)*60);
  el('areaAltitudeLabel').textContent=({cube:'Base altitude (ft)',sphere:'Center altitude (ft)',cone3d:'Origin altitude (ft)'})[area.shape]||'Altitude (ft)';
  el('areaAltitudeControls').hidden=!hasAltitude;el('areaAltitude').disabled=!hasAltitude;
  el('areaPitchControls').hidden=!cone;el('areaPitch').disabled=!cone;
@@ -2247,13 +2291,39 @@ el('areaTool').onclick=()=>{
   panel.style.marginLeft=-Math.max(0,overflow)+'px';
  }
 };
+let applyingAreaPreset=false;
 el('areaShape').onchange=()=>{
+ if(!applyingAreaPreset)el('areaPreset').value='';
  const shape=el('areaShape').value;
  el('areaSize').value=areaSizes[shape];
  el('areaSizeLabel').textContent=areaLabels[shape]||'Length (ft)';
- el('areaSize').readOnly=shape!=='difficult';
+ el('areaSize').readOnly=!['difficult','wall','wallRing','cylinder'].includes(shape);
+ const dimensional=['wall','wallRing','cylinder'].includes(shape);el('areaHeightOption').hidden=!dimensional;el('areaThicknessOption').hidden=!['wall','wallRing'].includes(shape);el('areaPresetOption').hidden=false;
+ if(dimensional){el('areaHeight').value=10;if(shape==='wall'||shape==='wallRing')el('areaThickness').value=6}
  areaOrigin=null;areaPreview=null;refresh();
 };
+const areaPresets={
+ 'stone-panel':{shape:'wall',size:10,height:10,width:6},'stone-long':{shape:'wall',size:10,height:20,width:3},
+ 'force-panel':{shape:'wall',size:10,height:10,width:.25},'fire-wall':{shape:'wall',size:60,height:20,width:12},
+ 'fire-ring':{shape:'wallRing',size:10,height:20,width:12},'moonbeam':{shape:'cylinder',size:5,height:40},
+ 'reverse-gravity':{shape:'cylinder',size:50,height:100},'force-sphere':{shape:'sphere',size:10}
+};
+el('areaPreset').onchange=()=>{
+ const preset=areaPresets[el('areaPreset').value];
+ if(!preset)return;
+ applyingAreaPreset=true;
+ el('areaShape').value=preset.shape;
+ el('areaShape').onchange();
+ applyingAreaPreset=false;
+ el('areaSize').value=preset.size;
+ if(preset.height)el('areaHeight').value=preset.height;
+ if(preset.width)el('areaThickness').value=preset.width;
+};
+el('areaSize').oninput=el('areaHeight').oninput=el('areaThickness').oninput=()=>{
+ el('areaPreset').value='';
+ if(areaOrigin&&pointer){areaPreview=makeArea(...pointer);draw()}
+};
+el('areaEditHeight').oninput=el('areaEditThickness').oninput=()=>draw();
 el('coneAim').onchange=el('coneCenterOrigin').onchange=()=>{areaOrigin=null;areaPreview=null;refresh()};
 for(const option of el('areaShape').options){
  const button=catalogButton(option.textContent,()=>{
