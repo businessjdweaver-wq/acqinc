@@ -568,7 +568,7 @@ function getArt(src,preload=false){
  if(!preload&&!image.complete&&!image.onload)image.onload=draw;
  return image;
 }
-const standeeConditions={"red":"●","prone":"↘","grappled":"✊","restrained":"⛓","stunned":"✦","paralyzed":"Ⅱ","petrified":"⬢","incapacitated":"⊘","poisoned":"☠","blinded":"◉","deafened":"◖","invisible":"◌","obscured":"◐","exhaustion":"⇣","unconscious":"☾","dead":"×","concentrating":"✧","charmed":"♡","frightened":"!","violet":"●","blue":"●","green":"●","yellow":"●"};
+const standeeConditions={"red":"●","prone":"↘","grappled":"✊","restrained":"⛓","stunned":"✦","paralyzed":"Ⅱ","petrified":"⬢","incapacitated":"⊘","poisoned":"☠","blinded":"◉","deafened":"◖","invisible":"◌","obscured":"◐","exhaustion":"⇣","unconscious":"☾","dead":"×","concentrating":"✧","charmed":"♡","frightened":"!","violet":"●","blue":"●","green":"●","yellow":"●","baned":"⊖","slowed":"⌛","burning":"♨","blessed":"⊕","protected":"⛨","inspired":"♫"};
 const conditionColors={red:'#9868cc',violet:'#9868cc',blue:'#4d88ce',green:'#63a35b',yellow:'#d9ac39'};
 function markerScale(width){return Math.max(.4,Math.min(2.5,width/52))}
 let hoveredStandee=null,focusedTitle=null,focusedTitleFade=null,focusedTitleFrame=null;
