@@ -1036,9 +1036,12 @@ function paintStandeeShadow(face){
  const elevationText='↑'+elevation+'′ / Δ'+clearance+'′';
  ctx.save();
  ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
- const width=ctx.measureText(elevationText).width+10;
- ctx.fillStyle='#24201a';ctx.fillRect(x-width/2,y-8,width,16);
- ctx.fillStyle='#fff3d9';ctx.fillText(elevationText,x,y);
+ const name=dimensionDoorHidden.has(face.p.roomId)?'':standeeName(face.p);
+ const width=Math.max(ctx.measureText(elevationText).width,Math.min(230,ctx.measureText(name).width))+10;
+ ctx.fillStyle='#24201a';ctx.fillRect(x-width/2,y-(name?24:8),width,name?32:16);
+ ctx.fillStyle='#fff3d9';
+ if(name)ctx.fillText(name,x,y-16,width-10);
+ ctx.fillText(elevationText,x,y);
  ctx.restore();
 }
 const standeeSizes=[
