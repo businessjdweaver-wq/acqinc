@@ -1809,6 +1809,30 @@ function areaAnchor([x,y,z]){
  const snap=el('areaSnap').checked;
  return [snap?Math.floor(x+1e-8)+.5:x,snap?Math.floor(y+1e-8)+.5:y,z];
 }
+function wallAnchor([x,y,z],altKey=false){
+ if(altKey||!el('areaSnap').checked)return [x,y,z];
+ const [gx,gy]=worldToGrid(x,y),left=Math.floor(gx),top=Math.floor(gy);
+ // Prefer a nearby intersection, otherwise use the closest calibrated edge.
+ if(Math.abs(gx-Math.round(gx))<=.25&&Math.abs(gy-Math.round(gy))<=.25)
+  return [...gridToWorld(Math.round(gx),Math.round(gy)),z];
+ const corners=[[left,top],[left+1,top],[left+1,top+1],[left,top+1]].map(([u,v])=>gridToWorld(u,v));
+ let best=[x,y],distance=Infinity;
+ for(let i=0;i<corners.length;i++){
+  const [u,v]=corners[i],[a,b]=corners[(i+1)%corners.length];
+  const dx=a-u,dy=b-v,t=Math.max(0,Math.min(1,((x-u)*dx+(y-v)*dy)/(dx*dx+dy*dy)));
+  const candidate=[u+t*dx,v+t*dy],nextDistance=Math.hypot(x-candidate[0],y-candidate[1]);
+  if(nextDistance<distance){best=candidate;distance=nextDistance}
+ }
+ return [...best,z];
+}
+function wallPlacementAngle(dx,dy,altKey){
+ if(altKey||!el('areaSnap').checked)return Math.atan2(dy,dx);
+ const [x,y]=gridToWorld(0,0),[ox,oy]=gridToWorld(1,0),[px,py]=gridToWorld(0,1);
+ const axes=[Math.atan2(oy-y,ox-x),Math.atan2(py-y,px-x)];
+ const along=heading=>dx*Math.cos(heading)+dy*Math.sin(heading);
+ const axis=Math.abs(along(axes[0]))>=Math.abs(along(axes[1]))?axes[0]:axes[1];
+ return along(axis)<0?axis+Math.PI:axis;
+}
 // Area origins must use the clicked walkable surface, including polygonal
 // platform tops. The generic measurement helper only samples two triangles.
 function areaSurfacePoint(x,y){
@@ -1846,7 +1870,7 @@ function coneAimPoint(x,y,start=false){
  if(start&&f.p.size>1&&el("coneCenterOrigin").checked)origin[2]+=f.p.size/2;
  return origin;
 }
-function makeArea(x,y){
+function makeArea(x,y,altKey=false){
  const shape=el('areaShape').value;
  const hasDimensions=['wall','wallRing','cylinder'].includes(shape);
  const fixedSize=hasDimensions||shape==='difficult'||(shape==='sphere'&&el('areaPreset').value==='force-sphere');
@@ -1860,7 +1884,9 @@ function makeArea(x,y){
   size=Math.max(1,Math.min(40,Math.round(distance)));
   el('areaSize').value=size*5;
  }
- const area={shape,size,origin:areaOrigin,angle:['square','cube','cylinder','wallRing'].includes(shape)?0:Math.atan2(dy,dx)};
+ const angle=shape==='wall'?wallPlacementAngle(dx,dy,altKey):
+  ['square','cube','cylinder','wallRing'].includes(shape)?0:Math.atan2(dy,dx);
+ const area={shape,size,origin:areaOrigin,angle};
  if(hasDimensions){
   area.height=Math.max(1,Math.min(40,Math.round((Number(el('areaHeight').value)||10)/5)));
   if(shape==='wall'||shape==='wallRing')area.width=Math.max(1/240,Math.min(1,(Number(el('areaThickness').value)||6)/60));
@@ -1869,9 +1895,11 @@ function makeArea(x,y){
  return area;
 }
 let coneCaster=null;
+let wallChain=null,wallChainBusy=false;
 let movingPlayerTemplate=null;
-function placeArea(x,y){
+function placeArea(x,y,altKey=false){
  if(roomProfile?.gm===false&&(roomState.paused||playerAreaBusy))return;
+ if(wallChainBusy)return;
  if(movingPlayerTemplate){
   const current=areas.find(a=>a.roomId===movingPlayerTemplate&&canEditArea(a));
   if(!current){exitTool();return}
@@ -1879,23 +1907,50 @@ function placeArea(x,y){
   void changePlayerArea('area_update',next).then(ok=>{if(ok)exitTool()});return;
  }
  if(!areaOrigin){
-  const start=hit(x,y);
-  coneCaster=['cone','cone3d'].includes(el('areaShape').value)&&(start?.standee||start?.shadow)?start.p:null;
-  if(el('areaShape').value==='difficult'&&!canEditDifficultTerrain())return;
-  areaOrigin=el('areaShape').value==='difficult'?difficultPlacement(x,y,Number(el('areaSize').value)/5||3):conePointAim()?coneAimPoint(x,y,true):areaAnchor(areaSurfacePoint(x,y));
-  areaPreview=makeArea(x,y);
+  const start=hit(x,y),shape=el('areaShape').value;
+  coneCaster=['cone','cone3d'].includes(shape)&&(start?.standee||start?.shadow)?start.p:null;
+  if(shape==='difficult'&&!canEditDifficultTerrain())return;
+  if(shape==='wall'){
+   wallChain=null;
+   areaOrigin=wallAnchor(areaSurfacePoint(x,y),altKey);
+  }else if(shape==='difficult')areaOrigin=difficultPlacement(x,y,Number(el('areaSize').value)/5||3);
+  else areaOrigin=conePointAim()?coneAimPoint(x,y,true):areaAnchor(areaSurfacePoint(x,y));
+  areaPreview=makeArea(x,y,altKey);
   if(areaPreview.shape==='difficult'){
    if(areaPreview.shape==='difficult'&&!validDifficultTerrain(areaPreview)){areaOrigin=null;areaPreview=null;message('The full footprint needs support at this height.');draw();return}
    addPlacedArea(areaPreview);finishAreaPlacement();return;
   }
-  const hint=areaPreview.shape==='wall'?'Aim the wall, then click to place.':
+  const hint=areaPreview.shape==='wall'?'Aim the wall, then click to place. Hold Alt for free aim.':
    ['wallRing','cylinder'].includes(areaPreview.shape)?'Click again to place the template.':
    'Move the pointer to set the size and direction, then click to confirm.';
   message(hint+' Escape cancels.');draw();return;
  }
  if(conePointAim()&&coneAimPoint(x,y).every((v,i)=>v===areaOrigin[i])){message('Choose an end point different from the origin.');return}
- const placed={...makeArea(x,y),origin:[...areaOrigin]};
+ const placed={...makeArea(x,y,altKey),origin:[...areaOrigin]};
+ if(placed.shape==='wall'&&wallChain?.lastVector){
+  const dx=placed.size*Math.cos(placed.angle),dy=placed.size*Math.sin(placed.angle),[px,py]=wallChain.lastVector;
+  if(dx*px+dy*py<-(Math.hypot(dx,dy)*Math.hypot(px,py)-1e-6)){message('Continue the wall forward from the last panel.');return}
+ }
  if(roomProfile?.gm===false)console.info('[Area elevation] confirmed',placed.shape,[...placed.origin]);
+ if(placed.shape==='wall'){
+  const key=el('areaPreset').value;
+  const chainable=['force-panel','stone-panel','stone-long'].includes(key);
+  const max=key==='fire-wall'?1:chainable?10:Infinity;
+  if(!wallChain)wallChain={count:0,max,lastVector:null};
+  const chain=wallChain,origin=areaOrigin,scene=currentSceneId,sharedScene=roomState.sceneId,profile=roomProfile;
+  wallChainBusy=true;
+  const saved=addPlacedArea(placed,false);
+  return Promise.resolve(saved).then(ok=>{
+   if(wallChain!==chain||!areaMode||areaOrigin!==origin||currentSceneId!==scene||roomState.sceneId!==sharedScene||roomProfile!==profile)return;
+   if(ok===false){message('Panel was not saved. Click again to retry, or press Escape.');return}
+   chain.count++;
+   chain.lastVector=[placed.size*Math.cos(placed.angle),placed.size*Math.sin(placed.angle)];
+   if(chain.count>=chain.max){wallChain=null;finishAreaPlacement();return}
+   areaOrigin=[placed.origin[0]+chain.lastVector[0],placed.origin[1]+chain.lastVector[1],placed.origin[2]];
+   areaPreview={...placed,origin:[...areaOrigin]};
+   message('Panel '+(chain.count+1)+(Number.isFinite(chain.max)?' of '+chain.max:'')+' · aim forward and click to place. Escape stops the chain.');draw();
+  }).finally(()=>{wallChainBusy=false});
+ }
  addPlacedArea(placed);
  if(roomProfile?.gm!==false&&coneCaster&&tokens.includes(coneCaster)&&['cone','cone3d'].includes(placed.shape)){
   placed.anchorId=coneCaster.trackingId??=crypto.randomUUID();
@@ -1905,7 +1960,7 @@ function placeArea(x,y){
  finishAreaPlacement();
 }
 function finishAreaPlacement(){
- areaMode=false;coneCaster=null;areaOrigin=null;areaPreview=null;
+ areaMode=false;coneCaster=null;areaOrigin=null;areaPreview=null;wallChain=null;wallChainBusy=false;
  message('Choose Areas to place another template.');refresh();
 }
 const areaLayer=document.createElement('canvas'),areaCtx=areaLayer.getContext('2d');
@@ -1947,16 +2002,17 @@ function isPendingAreaTarget(token){
  const template=pendingSpellTemplate();
  return !!template&&!token.incognito&&!token.conditions?.includes('dead')&&areaCoversStandee(template,token);
 }
-function addPlacedArea(area){
+function addPlacedArea(area,paint=true){
  if(roomProfile?.gm===false){
   const draft={...area,origin:[...area.origin],roomId:crypto.randomUUID()};
   armAreaSpell(draft);
-  changePlayerArea('area_create',draft).then(saved=>{
-   if(pendingAreaSpell?.area!==draft)return;
+  return changePlayerArea('area_create',draft).then(saved=>{
+   if(pendingAreaSpell?.area!==draft)return saved;
    if(!saved)pendingAreaSpell=null;
-   draw();
+   if(paint)draw();
+   return saved;
   });
- }else{remember();areas.push(area);armAreaSpell(area)}
+ }else{remember();areas.push(area);armAreaSpell(area);return true}
 }
 let editingArea=null;
 function difficultPlacement(x,y,length,width=length){
@@ -3097,7 +3153,6 @@ pathKeySelect.value=pathKey;
 function pathLabel(){return pathKey.toUpperCase()}
 function refreshPathLabels(){
  el('waypoint').textContent='Path ('+pathLabel()+')';
- el('playHelp').querySelector('p').textContent='Drag a standee to move it. Hold '+pathLabel()+' and click to add waypoints. Click to pause, then tap '+pathLabel()+' to resume. Use ✓ or × to finish.';
 }
 pathKeySelect.onchange=()=>{
  pathKey=pathKeySelect.value;pathHeld=false;pathUsed=false;
