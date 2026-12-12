@@ -614,7 +614,7 @@ body.embedded-compact-combat:has(#game:not(.hidden)) #combatHeader,body.embedded
 </details></div><div class="row"><label>Animation <select class="btn" id="speed"><option value=".55">Fast</option><option value="1" selected>Normal</option><option value="1.65">Slow</option></select></label><button class="btn" id="hint">Hint</button></div></section><section id="results" class="panel hidden"><h3 id="resultTitle"></h3><p id="resultText"></p><button class="btn primary" id="retry">Retry with current HP</button><button class="btn" id="prepareAgain">Change support loadout</button><a class="btn" id="closeSandboxEncounter" data-rq-link href="two-star-sandbox.html" hidden>Close encounter</a></section><p class="muted">Standalone prototype testing level-0 background characters: positional combat; choose a village challenge before starting; charges persist across retries during this page session; nothing is written to your RQ account. Recruited character health and six-hour recovery synchronize through your authenticated cloud account. Support charges load from the cloud and are consumed atomically across devices. Victory rewards await verification.</p></main>
 <dialog class="sandbox-dialog" id="rookTargetDialog" aria-labelledby="rookTargetTitle">
  <h3 id="rookTargetTitle">Over the Line</h3>
- <p class="small">Choose a rank 2 or 3 enemy. Costs 6 purple energy after selection.</p>
+ <p class="small">Choose a living rank 1, 2 or 3 enemy. Costs 6 purple energy after selection.</p>
  <div id="rookTargetOptions" class="sandbox-dialog-options"></div>
  <form method="dialog"><button class="btn">Cancel · no cost</button></form>
 </dialog>
@@ -947,8 +947,8 @@ function powerDetail(i,j){const p=party[i].powers[j],n=level(i,j),type=p[4];
  if(type==='aster-aura')return 'Create or refresh a yellow countdown tile. For '+p[5].duration[n-1]+' enemy turns, each ordinary refill tile has a '+p[5].chance[n-1]+'% chance to become blue.';
  if(type==='aster-watcher')return 'Create one persistent blue Watcher. It counters the first enemy power activation each enemy turn; it can be matched or destroyed and can be fortified.';
  if(type==='rook-throw'){
-  const [second,third]=p[5].damage[n-1];
-  return 'Throw at a rank 2 or 3 enemy for '+second+' or '+third+' damage before modifiers.'+(rookPowerHasTarget(type)?'':' No eligible backline target.');
+  const [first,second,third]=p[5].damage[n-1];
+  return 'Throw at rank 1, 2 or 3 for '+first+', '+second+' or '+third+' damage before modifiers.'+(rookPowerHasTarget(type)?'':' No eligible target.');
  }
  if(type==='rook-intercept')return 'Once per enemy turn, swap with an ally ahead of Rook who would be knocked out by a single-target hit. Rook takes the hit at '+p[5].reduction[n-1]+'% reduced damage.';
  if(type==='rook-shove')return 'Deal '+p[5].damage[n-1]+' impact damage before modifiers. If the frontline enemy survives, swap them with the next living enemy.'+(rookPowerHasTarget(type)?'':' Requires a combat encounter.');
@@ -1538,7 +1538,7 @@ function livingEnemyLineup(){
  return enemyOrder.slice().reverse().filter(i=>!!enemies[i]&&targetable(enemies[i]));
 }
 function rookPowerHasTarget(type){
- if(type==='rook-throw')return !puzzleMode&&livingEnemyLineup().length>1;
+ if(type==='rook-throw')return !puzzleMode&&livingEnemyLineup().length>0;
  if(type==='rook-shove')return !puzzleMode&&frontEnemy()!==undefined;
  if(type==='aster-watcher')return !tiles.some(t=>t?.special==='watcher'&&t.specialOwner==='player');
  return true;
@@ -4869,11 +4869,11 @@ async function chooseKestrelFeedback(i,j){
 }
 function chooseRookThrowTarget(i,j){
  const dialog=$('rookTargetDialog'), options=$('rookTargetOptions');
- options.replaceChildren(...livingEnemyLineup().slice(1,3).map((id,rank)=>{
+ options.replaceChildren(...livingEnemyLineup().slice(0,3).map((id,rank)=>{
   const enemy=enemies[id],button=document.createElement('button');
   button.type='button';
   button.className='btn';
-  button.textContent=enemy.icon+' '+enemy.name+' · Rank '+(rank+2)+' · '+enemy.hp+' HP';
+  button.textContent=enemy.icon+' '+enemy.name+' · Rank '+(rank+1)+' · '+party[i].powers[j][5].damage[level(i,j)-1][rank]+' damage · '+enemy.hp+' HP';
   button.onclick=()=>{
    dialog.close();
    void usePower(i,j,id);
@@ -4935,8 +4935,8 @@ async function useRookPower(i,j,enemyIndex){
  const lineup=livingEnemyLineup();
  const target=type==='rook-throw'?enemyIndex:lineup[0];
  const enemyRank=lineup.indexOf(target);
- if(type==='rook-throw'&&(enemyRank<1||enemyRank>2)){
-  say('Choose a living rank 2 or 3 enemy. No energy spent.');
+ if(type==='rook-throw'&&(enemyRank<0||enemyRank>2)){
+  say('Choose a living rank 1, 2 or 3 enemy. No energy spent.');
   return;
  }
  if(!commitHeroEnergy(power,cost(i,j)))return;
@@ -4948,7 +4948,7 @@ async function useRookPower(i,j,enemyIndex){
    flyCombatEffect(combatSpriteTarget('hero',i),combatSpriteTarget('enemy',target),'⛏️','#e7c2ff');
    await wait(380);
    if(generation!==battle||ended)return;
-   damageEnemy(power[5].damage[rank][enemyRank-1],target);
+   damageEnemy(power[5].damage[rank][enemyRank],target);
   }else{
    const next=lineup[1];
    await waitForCombatPaint();
