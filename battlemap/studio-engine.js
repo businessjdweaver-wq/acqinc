@@ -15283,7 +15283,7 @@ function openVisionActions(object,button,admin){
  strip.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};
  visionMarkers.append(strip);strip.querySelector('button')?.focus();
 }
-function exitTool(){
+function resetTool(){
  if(wallTool){wallTool=null;wallDrag=null;wallPreview=null;wallRoomPick=null;el('wallPathPanel').hidden=true}
  floorEdit=null;
  journalPlacing=false;journalMoving=null;
@@ -15300,8 +15300,9 @@ function exitTool(){
  linkingInitiative=null;
  measuring=false;route=null;carry=null;brush=null;tool=null;toolForm=null;tokenTool=null;ghost=null;drag=null;panMode=false;
  el('pan').classList.toggle('active',false);
- message('Drag terrain to move it. Ctrl-drag to orbit. Middle-drag to rotate.');refresh();
+ message('Drag terrain to move it. Ctrl-drag to orbit. Middle-drag to rotate.');
 }
+function exitTool(){resetTool();refresh()}
 el('exitTool').onclick=exitTool;
 const dmLaptopKey='battlemap.dmLaptopPlay';
 let dmLaptopPlay=false;
@@ -15332,7 +15333,7 @@ el('mode').onchange=()=>{
  }
 };
 el('ruler').onclick=()=>{
- const next=!measuring;exitTool();measuring=next;
+ const next=!measuring;resetTool();measuring=next;
  if(measuring)message('Click two points to measure. Hold Alt for free placement.');
  refresh();
 };
