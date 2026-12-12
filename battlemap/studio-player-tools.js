@@ -76,7 +76,7 @@
    const clear=()=>{if(hoveredPlayerAreaId===a.roomId){hoveredPlayerAreaId=null;draw()}};
    row.addEventListener('pointerenter',highlight);row.addEventListener('pointerleave',clear);
    row.addEventListener('focusin',highlight);row.addEventListener('focusout',e=>{if(!row.contains(e.relatedTarget))clear()});
-   const move=document.createElement('button');move.type='button';move.textContent='↔';move.title='Move template';move.setAttribute('aria-label','Move template');move.disabled=!!roomState.paused;move.onclick=()=>{const current=resolve();if(!current)return;exitTool();movingPlayerTemplate=current.roomId;areaMode=true;message('Click a new location for this template. Escape cancels.');refresh()};
+   const move=document.createElement('button');move.type='button';move.textContent='↔';move.title='Move template';move.setAttribute('aria-label','Move template');move.disabled=!!roomState.paused;move.onclick=()=>{const current=resolve();if(!current)return;resetTool();movingPlayerTemplate=current.roomId;areaMode=true;message('Click a new location for this template. Escape cancels.');refresh()};
    row.append(edit);list.append(row);
   }
  }
@@ -109,7 +109,7 @@
    :controlled.includes(selected)?selected:controlled.find(t=>t.roomId===roomProfile.characterKey)??(controlled.length===1?controlled[0]:null);
   if(actor&&tokens.includes(actor)&&!standeeHidden(actor)){
    if(isGm)gmVisionStandee=null;
-   exitTool();armFacingTarget(actor);update();
+   resetTool();armFacingTarget(actor);update();
   }else message(isGm?'Select a standee first.':'Select your character first.');
  };
  ruler.addEventListener('click',()=>release(false),true);areaButton.addEventListener('click',()=>release(false),true);

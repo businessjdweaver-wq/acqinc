@@ -2281,7 +2281,7 @@ el('areaEditForm').onsubmit=async e=>{
 };
 el('areaTool').onclick=()=>{
  if(roomProfile?.gm===false&&roomState.paused)return;
- const next=!areaMode;exitTool();areaMode=next;
+ const next=!areaMode;resetTool();areaMode=next;
  if(next)message('Choose an area shape, click its origin, then click to set its size.');
  refresh();
  if(next){
