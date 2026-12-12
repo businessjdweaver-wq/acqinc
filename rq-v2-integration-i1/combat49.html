@@ -5275,22 +5275,8 @@ async function castNewHeroPower(i,j,t=null){
  if(type==='grimm-bleed')cleanNewHeroTiles();
  const reason=grimmPowerUnavailable(i,type,!!t);
  if(reason){say(reason+'. No energy spent.');return false;}
- if(type==='grimm-bleed'&&!t&&!tiles.some(eligibleBleedOut)){
-  const pool=tiles.filter(ordinaryNewHeroTile);
-  if(!pool.length)return false;
-  const tile=pool[rnd(pool.length)];
-  if(!commitHeroEnergy(p,price))return true;
-  // Grimm supplies a team-owned target for a later cast. No enemy owns its cleanup.
-  tile.special='attack';
-  tile.specialOwner='enemy';
-  tile.specialStrength=cfg.fallbackStrength[n];
-  assignEnemyTileLink(tile,null,true);
-  banner(p[0]);
-  say('No hostile target. Grimm creates one enemy Attack tile of strength '+tile.specialStrength+'.');
-  render();
-  return true;
- }
- if(['grimm-bleed','hester-leaf'].includes(type)&&!t){
+ const createBleedTarget=type==='grimm-bleed'&&!t&&!tiles.some(eligibleBleedOut);
+ if(!createBleedTarget&&['grimm-bleed','hester-leaf'].includes(type)&&!t){
   if(!chooseCardPatternCenter({effect:type},'player',{i,j}))return false;
   $('targetText').textContent=type==='grimm-bleed'?'Choose a hostile special tile or enemy countdown. Cancel is free.':'Choose a tile. Leafspeech converts eligible tiles above it in the same column. Cancel is free.';
   render();return false;
@@ -5302,7 +5288,7 @@ async function castNewHeroPower(i,j,t=null){
   if(key==='wovenLife'&&(heroCountdown(key)||!available.length)){say('Requires an ordinary tile and no active countdown. No energy spent.');return false;}
   t=available[rnd(available.length)];
  }else if(type==='grimm-bleed'){
-  if(!eligibleBleedOut(t)){say('Choose a hostile special tile or enemy countdown. No energy spent.');return false;}
+  if(!createBleedTarget&&!eligibleBleedOut(t)){say('Choose a hostile special tile or enemy countdown. No energy spent.');return false;}
  }else if(type==='hester-leaf'){
   chosen=RQGrimmHester.leafspeechSelection(tiles,t,cfg.range[n],cfg.percent[n],cfg.cap[n]);
   if(!chosen.length){say('No eligible tiles above that selection. No energy spent.');return false;}
@@ -5324,6 +5310,16 @@ async function castNewHeroPower(i,j,t=null){
    paint(t);enforceCrimsonTrail();
    await animateTargetedPowerTiles([t],p[0],key==='grimmTrail'?'🩸':'🧵');
   }else if(type==='grimm-bleed'){
+   if(createBleedTarget){
+    const pool=tiles.filter(ordinaryNewHeroTile);
+    if(!pool.length){energy[p[1]]+=price;say('No ordinary tile remains. Energy refunded.');return false;}
+    t=pool[rnd(pool.length)];
+    // Team-owned Attack makes Bleed Out damage the current front enemy.
+    t.special='attack';
+    t.specialOwner='enemy';
+    t.specialStrength=cfg.fallbackStrength[n];
+    assignEnemyTileLink(t,null,true);
+   }
    t.bleedOut={owner:i,damage:cfg.damage[n],conversions:cfg.conversions[n],introducedLock:!t.locked};
    t.locked=true;paint(t);
    await animateTargetedPowerTiles([t],p[0],'🩸');
