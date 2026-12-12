@@ -666,6 +666,9 @@ function rewardAfterCombat(won){
  const host=$('battleRewardBody');host.replaceChildren();
  if(won){const icon=el('div','','🛡️ Support reward · awaiting cloud confirmation');icon.style.cssText='font-size:1.25rem;font-weight:800;color:#f2d68b;padding:10px 0';host.append(icon);}else host.append(el('p','muted','Encounter unsuccessful · no support charge awarded.'));
  const extras=el('div');extras.dataset.battleRewardExtras='true';host.append(extras);
+ appendEncounterSuggestions(host);
+}
+function appendEncounterSuggestions(host){
  const photos=tasks.filter(t=>t.photoId&&!t.done);
  const useKudos=kudos.length>0&&(!photos.length||Math.random()*100<rewardKudosChance);
  if(useKudos){
@@ -674,6 +677,11 @@ function rewardAfterCombat(won){
   const t=photos[Math.floor(Math.random()*photos.length)];host.append(el('h3','','📷 Snapshot'));host.append(el('p','',t.title));battleRewardPhotoSet(t,host);rewardSnapshotFocusButtons(t,host);
  }else host.append(el('p','','No local Kudos or snapshots available.'));
 }
+function showStandaloneEncounterSuggestions(){
+ if(document.querySelector('[data-encounter-suggestions]'))return;
+ const panel=el('section','panel');panel.dataset.encounterSuggestions='1';panel.style.cssText='position:fixed;inset:0;z-index:99999;overflow:auto;padding:20px;background:#17263b;color:#f6f4ec';panel.append(el('h2','','After your encounter'));appendEncounterSuggestions(panel);const close=el('button','secondary','Continue to tasks');close.onclick=()=>{if(window.parent!==window){window.parent.postMessage({type:'rq-v2-dismiss-encounter-suggestions'},location.origin);return;}panel.remove();history.replaceState(null,'',location.pathname+location.search);};panel.append(close);document.body.append(panel);
+}
+if(location.hash==='#encounter-suggestions')window.addEventListener('load',()=>setTimeout(showStandaloneEncounterSuggestions,900));
 $('grantTestTicket').onclick=()=>{tickets.push({id:uid(),state:'available',source:'test',createdAt:new Date().toISOString()});saveTickets();tell('One local test ticket added. No server currency changed.')};
 const ACTIVE_ENCOUNTER_KEY='rq_v2_e3_active_encounter';
 async function e3LaunchEncounter(resume=false){
@@ -846,6 +854,7 @@ window.addEventListener('message',async event=>{
   }
   return;
  }
+ if(event.data?.type==='rq-v2-encounter-suggestions'){const d=$('combatFrame').contentDocument;const host=d?.getElementById('results');if(host&&!host.querySelector('[data-encounter-suggestions]')){const panel=el('section','panel');panel.dataset.encounterSuggestions='1';panel.append(el('h3','','After your encounter'));appendEncounterSuggestions(panel);host.append(panel);}return;}
  if(event.data?.type==='rq-v2-combat-completed'){if(currentTicket?.id===event.data.encounter&&typeof window.rqCheckBattleResult==='function')setTimeout(window.rqCheckBattleResult,0);return;}
  if(event.data?.type==='rq-v2-checkpoint-save'){
   if(!currentTicket||currentTicket.source!=='gold'||currentTicket.id!==event.data.encounter)return;
