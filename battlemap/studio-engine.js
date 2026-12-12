@@ -1032,11 +1032,13 @@ function paintStandeeShadow(face){
  if(standeeObscured(face.p))return;
  const [cx,cy]=basePoint(face.p),[x,y]=point(cx,cy,face.shadowLevel);
  const elevation=Math.round(face.p.z*50)/10;
+ const clearance=Math.round(Math.max(0,face.p.z-face.shadowLevel)*50)/10;
+ const elevationText='↑'+elevation+'′ / Δ'+clearance+'′';
  ctx.save();
  ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
- const width=ctx.measureText('+'+elevation+' ft').width+10;
+ const width=ctx.measureText(elevationText).width+10;
  ctx.fillStyle='#24201a';ctx.fillRect(x-width/2,y-8,width,16);
- ctx.fillStyle='#fff3d9';ctx.fillText('+'+elevation+' ft',x,y);
+ ctx.fillStyle='#fff3d9';ctx.fillText(elevationText,x,y);
  ctx.restore();
 }
 const standeeSizes=[
