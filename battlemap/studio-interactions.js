@@ -3038,28 +3038,50 @@ refreshPathLabels();
 function armFacingTarget(token){
  if(!token)return;
  facingTarget=token;
- message('Click another standee to target it. Esc cancels.');
+ message('Click another standee or a point on the map. Esc cancels.');
  refresh();
 }
-async function applyFacingTarget(hitFace){
+async function applyFacingTarget(hitFace,x,y){
  const actor=facingTarget,target=hitFace?.p;
  if(!tokens.includes(actor)){facingTarget=null;message('Select a standee first.');refresh();return}
- if(target?.type!=='standee'||target===actor){message('Click another standee to target it.');return}
+ if(target?.type==='standee'){
+  if(target===actor){message('Click another standee or a point on the map.');return}
+  if(roomProfile?.gm===false){
+   if(!ownsRoomStandee(actor)||standeeHidden(target)||!target.roomId)return;
+   try{await customizeRoomObject(actor,'target',target.roomId);facingTarget=null;await pollRoom();message('Target set.');refresh();}
+   catch(err){message(err.message)}
+   return;
+  }
+  delete actor.targetRoomId;
+  remember();
+  actor.trackingId??=crypto.randomUUID();
+  target.trackingId??=crypto.randomUUID();
+  actor.targetId=target.trackingId;
+  const facing=trackingFacing(actor);
+  if(facing!==undefined)actor.facing=facing;
+  if(carry?.piece===actor&&ghost){ghost.targetId=actor.targetId;ghost.facing=actor.facing}
+  facingTarget=null;message('Target set. The standee will keep facing it.');refresh();
+  return;
+ }
+ if(roomProfile?.gm===false&&!ownsRoomStandee(actor))return;
+ const point=measurePoint(x,y,hitFace);
+ if(!point.every(Number.isFinite)){message('Choose a point on the map.');return}
+ const facing=facingForPoint(actor,point);
+ if(facing===undefined){message('Choose a point away from the standee.');return}
  if(roomProfile?.gm===false){
-  if(!ownsRoomStandee(actor)||standeeHidden(target)||!target.roomId)return;
-  try{await customizeRoomObject(actor,'target',target.roomId);facingTarget=null;await pollRoom();message('Target set.');refresh();}
+  try{
+   await customizeRoomObject(actor,'face_direction',facing);
+   if(facingTarget===actor)facingTarget=null;
+   await pollRoom();message('Facing updated.');refresh();
+  }
   catch(err){message(err.message)}
   return;
  }
- delete actor.targetRoomId;
  remember();
- actor.trackingId??=crypto.randomUUID();
- target.trackingId??=crypto.randomUUID();
- actor.targetId=target.trackingId;
- const facing=trackingFacing(actor);
- if(facing!==undefined)actor.facing=facing;
- if(carry?.piece===actor&&ghost){ghost.targetId=actor.targetId;ghost.facing=actor.facing}
- facingTarget=null;message('Target set. The standee will keep facing it.');refresh();
+ delete actor.targetRoomId;delete actor.targetId;
+ actor.facing=facing;
+ if(carry?.piece===actor&&ghost){delete ghost.targetId;delete ghost.targetRoomId;ghost.facing=facing}
+ facingTarget=null;message('The standee is facing that point.');refresh();
 }
 el('moveFaceToward').onclick=()=>armFacingTarget(carry?.piece);
 el('selectedFaceToward').onclick=()=>armFacingTarget(selected);
