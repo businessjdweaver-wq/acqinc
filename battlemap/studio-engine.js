@@ -1012,6 +1012,10 @@ function standeeArtHeight(p){return p.conditions?.includes('dead')?0:standeeGrid
 const defaultFacingHeading=Math.PI/2+.64;
 function facingForHeading(heading){return (Math.round((defaultFacingHeading-heading)*180/Math.PI)%360+360)%360}
 function faceHeading(token,heading){token.facing=facingForHeading(heading)}
+function facingForPoint(actor,point){
+ const [x,y]=basePoint(actor),[tx,ty]=point;
+ return Math.hypot(tx-x,ty-y)<1e-7?undefined:facingForHeading(Math.atan2(ty-y,tx-x));
+}
 function trackedTarget(actor){
  return actor.targetRoomId?tokens.find(t=>t.roomId===actor.targetRoomId):actor.targetId&&tokens.find(t=>t.trackingId===actor.targetId);
 }
@@ -11611,7 +11615,7 @@ canvas.onpointerdown=e=>{
   // Give an owned player standee the hit before camera picking. Otherwise a
   // floor or wall face behind its art can make a token drag pan or rotate the view.
   if(e.button===0&&playing&&roomProfile?.gm===false&&!roomState.paused&&!carry&&
-   !areaMode&&!measuring&&!panMode){
+   !areaMode&&!measuring&&!facingTarget&&!panMode){
    downFace=hit(x,y,null,false,face=>(face.standee||face.shadow)&&ownsRoomStandee(face.p))||downFace;
   }
   if(unoccupiedCameraSpace(x,y,downFace)){startTerrainCamera(e,x,y);return}
@@ -11696,7 +11700,7 @@ canvas.onpointerdown=e=>{
  if(drag)return;
  const [x,y]=coords(e);
  let f=downFace&&!downFace.doorFace&&!downFace.fixtureFace?downFace:hit(x,y);
- if(playing&&roomProfile&&!roomProfile.gm&&!carry&&!areaMode&&!measuring&&e.button===0&&
+ if(playing&&roomProfile&&!roomProfile.gm&&!carry&&!areaMode&&!measuring&&!facingTarget&&e.button===0&&
     !e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!panMode&&f?.p?.type!=='standee'){
   f=hit(x,y,null,false,face=>(face.standee||face.shadow)&&ownsRoomStandee(face.p))??f;
  }
@@ -11723,7 +11727,7 @@ canvas.onpointerdown=e=>{
   if(selectedPlayerTemplateId){selectedPlayerTemplateId=null;draw()}
  }
  if(areaMode&&!carry){placeArea(x,y);return}
- if(facingTarget){void applyFacingTarget(f);return}
+ if(facingTarget){void applyFacingTarget(downFace??hit(x,y,null,false,null,true),x,y);return}
  if(floorEdit&&canEditFloor()){pickFloorEdit(x,y,e.altKey,e.shiftKey);return}
  if(!carry&&!areaMode&&!journalPlacing&&!measuring&&!tool&&!tokenTool&&!brush){
   const fixture=hit(x,y,null,false,null,true);
