@@ -6201,7 +6201,47 @@ function projectedFaceDepth(face,x,y){
  return a[2]+((x-a[0])*k-(y-a[1])*j)/det*(b[2]-a[2])+
   (u*(y-a[1])-v*(x-a[0]))/det*(d[2]-a[2]);
 }
+let occludingFaceOrderCache=null;
+function occludingFaceOrderSnapshot(list){
+ if(list.length>24000)return null;
+ const pieceIds=new Map(),snapshot=[list.length,S,tilt,showThroughTerrain];
+ let nextPieceId=0;
+ for(const face of list){
+  const p=face.p;
+  if(p?.terrainShape?.componentKind==='rug')return null;
+  if(!pieceIds.has(p))pieceIds.set(p,nextPieceId++);
+  const projected=[];
+  for(const point of face.projected)projected.push(point[0],point[1],point[2]);
+  const shape=p?.terrainShape;
+  snapshot.push([
+   pieceIds.get(p),p?.type,p?.doorStyle,p?.x,p?.y,p?.z,p?.size,p?.r,
+   shape?.componentKind,!!face.standee,!!face.shadow,face.shadowLevel,face.z,face.depth,
+   !!face.doorFace,!!face.portcullisBar,!!face.biomeShape,
+   playerAllyCameraVisible(p),projected
+  ]);
+ }
+ return snapshot;
+}
+function sameOccludingFaceOrderSnapshot(a,b){
+ if(!a||!b||a.length!==b.length)return false;
+ for(let i=0;i<a.length;i++){
+  const x=a[i],y=b[i];
+  if(Array.isArray(x)){
+   if(!Array.isArray(y)||x.length!==y.length)return false;
+   for(let j=0;j<x.length;j++){
+    if(Array.isArray(x[j])){
+     if(!Array.isArray(y[j])||x[j].length!==y[j].length)return false;
+     for(let k=0;k<x[j].length;k++)if(!Object.is(x[j][k],y[j][k]))return false;
+    }else if(!Object.is(x[j],y[j]))return false;
+   }
+  }else if(!Object.is(x,y))return false;
+ }
+ return true;
+}
 function orderOccludingFaces(list){
+ const snapshot=occludingFaceOrderSnapshot(list);
+ if(snapshot&&occludingFaceOrderCache&&sameOccludingFaceOrderSnapshot(snapshot,occludingFaceOrderCache.snapshot))
+  return occludingFaceOrderCache.indices.map(index=>list[index]);
  const rugs=new Map();
  for(const [index,face] of list.entries()){
   if(face.p?.terrainShape?.componentKind!=='rug')continue;
@@ -6213,7 +6253,10 @@ function orderOccludingFaces(list){
  // depth rather than whichever way the average face depth happens to sort.
  const occluders=list.flatMap((f,i)=>f.p?.type==='volume'||f.doorFace||
   f.p?.type==='column'&&f.biomeShape?[i]:[]);
- if(!occluders.length&&!rugs.size)return list;
+ if(!occluders.length&&!rugs.size){
+  if(snapshot)occludingFaceOrderCache={snapshot,indices:list.map((_,index)=>index)};
+  return list;
+ }
  const bounds=list.map(f=>{
   if(f.z===0&&!f.standee)return null;
   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
@@ -6290,15 +6333,18 @@ function orderOccludingFaces(list){
    before.get(near).push(far);
   }
  }
- const ordered=[],visited=new Uint8Array(list.length);
+ const ordered=[],orderedIndices=[],visited=new Uint8Array(list.length);
  function visit(i){
   if(visited[i])return;
   visited[i]=1;
   const dependencies=before.get(i);
   if(dependencies)for(const dependency of dependencies)visit(dependency);
-  ordered.push(list[i]);
+  ordered.push(list[i]);orderedIndices.push(i);
  }
  list.forEach((_,i)=>visit(i));
+ if(snapshot){
+  occludingFaceOrderCache={snapshot,indices:orderedIndices};
+ }
  return ordered;
 }
 function keepBattlefieldVisible(){

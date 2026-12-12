@@ -147,14 +147,21 @@ test('path door clearance is local and accepts an exact footprint fit',()=>{
 
 test('a portcullis uses depth at the overlap with masonry in Standard rendering',()=>{
  const order=new Function('showThroughTerrain','playerAllyCameraVisible',
-  ['faceWinding','faceOverlap','projectedFaceDepth','orderOccludingFaces'].map(engineFunction).join('\n')+
-  '\nreturn orderOccludingFaces;')(false,()=>false);
+  'S','tilt',
+  ['faceWinding','faceOverlap','projectedFaceDepth','occludingFaceOrderSnapshot',
+   'sameOccludingFaceOrderSnapshot','orderOccludingFaces'].map(engineFunction).join('\n')+
+  '\nlet occludingFaceOrderCache=null;return orderOccludingFaces;')(false,()=>false,1,0);
  const bar={doorFace:true,portcullisBar:true,p:{},z:null,depth:2,
   projected:[[0,0,2],[1,0,2],[1,4,2],[0,4,2]]};
  const masonry={p:{type:'volume'},z:null,depth:5,
   projected:[[0,0,1],[12,0,9],[12,4,9],[0,4,1]]};
  assert.deepEqual(order([bar,masonry]),[masonry,bar],
   'a distant wall edge paints first even if the wall center is nearer');
+ const freshBar={...bar,p:{}},freshMasonry={...masonry,p:{type:'volume'},
+  projected:masonry.projected.map(point=>point.slice())};
+ const cached=order([freshBar,freshMasonry]);
+ assert.equal(cached[0],freshMasonry,'cached ordering remaps to the current face objects');
+ assert.equal(cached[1],freshBar,'cached ordering preserves current face identity');
  const nearer={...masonry,projected:masonry.projected.map(([x,y])=>[x,y,3])};
  assert.deepEqual(order([bar,nearer]),[bar,nearer],
   'genuinely nearer masonry still covers the gate');
