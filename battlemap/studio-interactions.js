@@ -289,7 +289,7 @@ function attachAreaSpellApplication(card,bar){
  if(!Array.isArray(spell?.targets)||spell.scene!==currentSceneId)return true;
  const key=card.dataset.chatId?card.dataset.chatId+':area':null;
  const done=()=>areaSpellResolved.has(card)||key&&appliedRollDamage.has(key);
- const resolve=id=>{const matches=tokens.filter(token=>token.roomId===id||token.trackingId===id);return matches.length===1?matches[0]:undefined};
+ const resolve=id=>resolveAreaSpellTarget(id);
  const ids=[...new Set(spell.targets.filter(id=>typeof id==='string'))];
  const ability=plannerAbilities.includes(spell.ability)?spell.ability:null;
  const dc=Number.isInteger(spell.dc)&&spell.dc>=1&&spell.dc<=99?spell.dc:null;
@@ -308,7 +308,7 @@ function attachAreaSpellApplication(card,bar){
   const dialog=el('areaSpellDialog'),body=el('areaSpellTargets'),status=el('areaSpellStatus'),form=el('areaSpellForm');
   const attached=roomDraftAttached;
   body.replaceChildren();status.textContent='';
-  const targets=ids.map(resolve).filter(Boolean);
+  const targets=ids.map(id=>({id,token:resolve(id)})).filter(({token})=>token&&!token.conditions?.includes('dead'));
   if(!targets.length){message('The area targets are no longer in this scene.');return}
   const saving=!!(ability&&dc);
   const selectedSuccess=document.createElement('select');
@@ -319,7 +319,7 @@ function attachAreaSpellApplication(card,bar){
   el('areaSpellPrompt').textContent=saving?'DC '+dc+' '+ability.toUpperCase()+' saving throw for each target.':'Apply the spell to the captured targets.';
   if(amount)body.append(combatText('p',(healing?'Healing: ':'Damage: ')+amount));
   if(saving&&amount&&!healing)playerProfileField(body,'On a successful save',selectedSuccess);
-  const rows=targets.map(token=>{
+  const rows=targets.map(({id,token})=>{
    const row=combatSection(libraryName(token)),mode=document.createElement('select'),bonus=document.createElement('input');
    body.append(row);
    const include=document.createElement('input');
@@ -341,7 +341,7 @@ function attachAreaSpellApplication(card,bar){
     if(Number.isFinite(token.ac)&&Number.isFinite(attack)&&attack<token.ac&&!card.querySelector('.roll-critical'))mode.value='miss';
     playerProfileField(row,'Attack result',mode);
    }
-   return {token,mode,bonus,include};
+   return {id,token,mode,bonus,include};
   });
   el('areaSpellConfirm').textContent=saving?'Confirm and roll':'Confirm and apply';
   const confirm=el('areaSpellConfirm');
@@ -364,7 +364,7 @@ function attachAreaSpellApplication(card,bar){
    }
    const included=rows.filter(row=>row.include.checked);
    if(!included.length){status.textContent='Include at least one target to continue.';return}
-   const current=included.map(row=>({...row,token:resolve(row.token.roomId||row.token.trackingId)}));
+   const current=included.map(row=>{const token=resolve(row.id);return {...row,token:token&&!token.conditions?.includes('dead')?token:null}});
    if(!current.some(row=>row.token)){status.textContent='The included targets are no longer in this scene.';return}
    const result=document.createElement('li');
    result.dataset.chatType='text';
@@ -451,7 +451,7 @@ function queueMultiTargetSpell(card,actor,limit,entries,mode,description){
  const capture=actor&&captureAreaSpell(actor,{});
  if(capture?.pending.sending)return null;
  const marked=tokens.filter(token=>token!==actor&&multiTargetCreature(token)&&
-  (capture?capture.spell.targets.includes(spellTargetId(token)):token.manualTarget||actor&&token===trackedTarget(actor)));
+  (capture?capture.spell.targets.includes(areaSpellTargetId(token)):token.manualTarget||actor&&token===trackedTarget(actor)));
  card.dataset.spellCastId=crypto.randomUUID();
  card.dataset.multiTargetSpell=JSON.stringify({scene:currentSceneId,actor:actor?spellTargetId(actor):null,
   targets:marked.map(spellTargetId),templateId:capture?.spell.templateId,limit,entries,mode});
@@ -4971,12 +4971,19 @@ function castPlayerSpell(token,source,spell,dc,attack,ability,event,diceCounts){
 function areaSpellHalfDamage(description){
  return /half as much (?:damage )?on a successful (?:save|one)|half (?:as much )?damage on a success/i.test(description||'');
 }
+function areaSpellTargetId(token){
+ return token.roomId?'room:'+token.roomId:'tracking:'+(token.trackingId??=crypto.randomUUID());
+}
+function resolveAreaSpellTarget(id){
+ const matches=tokens.filter(token=>id.startsWith('room:')?token.roomId===id.slice(5):id.startsWith('tracking:')?token.trackingId===id.slice(9):token.roomId===id||token.trackingId===id);
+ return matches.length===1?matches[0]:undefined;
+}
 function captureAreaSpell(token,mechanics){
  const template=pendingSpellTemplate(),pending=pendingAreaSpell;
  if(!template||pending.caster&&![token.roomId,token.trackingId,token.characterRoomId].includes(pending.caster))return null;
  const targets=tokens.filter(isPendingAreaTarget);
  return {pending,spell:{...mechanics,templateId:template.roomId,scene:currentSceneId,
-  targets:targets.map(target=>target.roomId||(target.trackingId??=crypto.randomUUID())),
+  targets:targets.map(areaSpellTargetId),
   privateResults:targets.some(target=>standeeHidden(target)||target.conditions?.includes('invisible'))
  }};
 }
