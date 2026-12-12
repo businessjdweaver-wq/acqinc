@@ -33,8 +33,7 @@
  toolbarResize.observe(nav);
  toolbarResize.observe(section);
 
- const label=document.createElement('label');label.textContent='Hold-to-measure shortcut ';
- label.textContent='Player tool shortcuts ';const defaults={select:'s',area:'a',target:'t',measure:'r'},inputs={};for(const [tool,caption] of Object.entries({select:'Select',area:'Area templates',target:'Target',measure:'Hold to measure'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);label.append(field);inputs[tool]=input}
+ const label=document.createElement('label');label.textContent='Play tool shortcuts ';const defaults={select:'s',area:'a',target:'t',measure:'r'},inputs={};for(const [tool,caption] of Object.entries({select:'Select',area:'Area templates',target:'Target',measure:'Hold to measure'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);label.append(field);inputs[tool]=input}
  const displayLabel=document.createElement('div');displayLabel.textContent='Map display shortcuts ';for(const [tool,caption] of Object.entries({flags:'Flags',grid:'Hold to show grid'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);displayLabel.append(field);inputs[tool]=input}el('preferencesTitle').after(displayLabel);
  const hint=document.createElement('small');hint.setAttribute('role','status');displayLabel.append(hint);el('preferencesTitle').after(label);
  let held=null,gridHeldCode=null;
@@ -85,7 +84,7 @@
  function ownTemplatesExist(){return areas.some(a=>a.areaOwner===roomProfile?.name&&Object.hasOwn(areaSizes,a.shape)&&a.shape!=='difficult')}
  function update(){
   const player=roomProfile?.gm===false&&playing;
-  nav.hidden=!player;label.hidden=!player;updateAreas();
+  nav.hidden=!player;label.hidden=roomProfile?.gm===false&&!playing;displayLabel.hidden=roomProfile?.gm===false&&!playing;updateAreas();
   if(player&&areaMode&&ownTemplatesExist())manage.open=true;
   if(player&&ruler.parentNode!==nav){nav.append(ruler,area,target,compassRose)}
   if(!player&&ruler.parentNode===nav){rulerHome.after(ruler);areaHome.after(area)}
@@ -99,7 +98,19 @@
   if(measuring){measuring=false;route=restore?old.route:null;if(restore){areaMode=old.areaMode;areaOrigin=old.areaOrigin;areaPreview=old.areaPreview;facingTarget=old.facingTarget;panMode=old.panMode}refresh()}
  }
  select.onclick=()=>{release(false);if(carry)cancelMove();exitTool();message('Select or drag your token.');update()};
- target.onclick=()=>{release(false);if(carry||drag||roomState.paused)return;const controlled=tokens.filter(t=>ownsRoomStandee(t)&&!standeeHidden(t));const actor=controlled.includes(selected)?selected:controlled.find(t=>t.roomId===roomProfile.characterKey)??(controlled.length===1?controlled[0]:null);if(actor){exitTool();armFacingTarget(actor);update()}else message('Select your character first.')};
+ target.onclick=()=>{
+  release(false);
+  const isGm=roomProfile?.gm!==false;
+  if(carry||drag||(!isGm&&roomState.paused))return;
+  const controlled=tokens.filter(t=>ownsRoomStandee(t)&&!standeeHidden(t));
+  const actor=isGm
+   ?(selected?.type==='standee'&&tokens.includes(selected)?selected:playCombatStandee)
+   :controlled.includes(selected)?selected:controlled.find(t=>t.roomId===roomProfile.characterKey)??(controlled.length===1?controlled[0]:null);
+  if(actor&&tokens.includes(actor)&&!standeeHidden(actor)){
+   if(isGm)gmVisionStandee=null;
+   exitTool();armFacingTarget(actor);update();
+  }else message(isGm?'Select a standee first.':'Select your character first.');
+ };
  ruler.addEventListener('click',()=>release(false),true);areaButton.addEventListener('click',()=>release(false),true);
  el('preferences').addEventListener('click',()=>{const k=keys();for(const t in inputs)inputs[t].value=k[t].toUpperCase();hint.textContent=''},true);
  for(const t in inputs)inputs[t].onchange=()=>{const k=keys(),v=inputs[t].value.toLowerCase();if(!validKey(v)||(['flags','grid'].includes(t)&&['s','a','t','r','w'].includes(v))||Object.keys(k).some(other=>other!==t&&k[other]===v)){hint.textContent=' Choose an unused letter (reserved shortcuts cannot be reused).';inputs[t].value=k[t].toUpperCase();return}k[t]=v;try{localStorage.setItem(storageKey()+'.tools',JSON.stringify(k));hint.textContent=' Saved on this device.'}catch{hint.textContent=' Could not save shortcut.'}update();drawJournalPins()};
@@ -107,12 +118,12 @@
   if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target?.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
   const k=keys(),pressed=e.key.toLowerCase();
   if(pressed===k.flags||pressed===k.grid){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat){if(pressed===k.flags)cycleGuideposts();else{gridHeldCode=e.code;setLocalGridHeld(true)}}return}
-  if(roomProfile?.gm!==false||!playing)return;
+  if(!playing)return;
   if(e.key==='Escape'&&(held||measuring||areaMode||facingTarget)){e.preventDefault();e.stopImmediatePropagation();release(false);exitTool();update();return}
   const action=Object.keys(k).find(t=>k[t]===pressed);
   if(!action){if(pressed==='t'){e.stopImmediatePropagation()}return}
-  if(carry||drag||spellPlacement||pendingPolymorph||visionTool||journalPlacing||playerNoteMoveDraft)return;
   e.preventDefault();e.stopImmediatePropagation();if(e.repeat)return;
+  if(carry||drag||spellPlacement||pendingPolymorph||visionTool||journalPlacing||playerNoteMoveDraft)return;
   if(action!=='measure'){release(false);if(action==='select')select.click();else if(action==='area'){areaButton.click()}else target.click();return}
   if(held||measuring)return;
   held={code:e.code,profile:roomProfile,scene:currentSceneId,route,areaMode,areaOrigin,areaPreview,facingTarget,panMode};
