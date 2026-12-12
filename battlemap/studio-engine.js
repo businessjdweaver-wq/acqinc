@@ -906,6 +906,33 @@ function areaCoversStandee(area,p){
  }
  return false;
 }
+function wallFireFloorRange(area){
+ if(!area||area.wallEffect!=='fire'||(area.fireSide!==1&&area.fireSide!==-1)||!['wall','wallRing'].includes(area.shape))return null;
+ const half=(area.width||0)/2;
+ if(area.shape==='wallRing')return area.fireSide===1?[area.size-area.width,area.size+2]:[Math.max(0,area.size-area.width-2),area.size];
+ return area.fireSide===1?[-half,half+2]:[-half-2,half];
+}
+function wallFireAffectsStandee(area,p){
+ area=effectiveArea(area);
+ const range=wallFireFloorRange(area);
+ if(!range)return false;
+ const {shape,size,height,origin:[x,y,z],angle}=area;
+ if(p.z>=z+height||p.z+p.size<=z)return false;
+ const h=p.size/2,dx=p.x+h-x,dy=p.y+h-y;
+ if(shape==='wallRing'){
+  const near=Math.hypot(Math.max(0,Math.abs(dx)-h),Math.max(0,Math.abs(dy)-h));
+  const far=Math.hypot(Math.abs(dx)+h,Math.abs(dy)+h);
+  return near<range[1]&&far>range[0];
+ }
+ const c=Math.cos(angle),s=Math.sin(angle),halfLength=size/2,halfWidth=(range[1]-range[0])/2;
+ const midline=(range[0]+range[1])/2;
+ const along=dx*c+dy*s-halfLength,lateral=-dx*s+dy*c-midline;
+ const reach=h*(Math.abs(c)+Math.abs(s));
+ const centerX=c*halfLength-s*midline,centerY=s*halfLength+c*midline;
+ return Math.abs(dx-centerX)<=halfLength*Math.abs(c)+halfWidth*Math.abs(s)+h&&
+  Math.abs(dy-centerY)<=halfLength*Math.abs(s)+halfWidth*Math.abs(c)+h&&
+  Math.abs(along)<=halfLength+reach&&Math.abs(lateral)<=halfWidth+reach;
+}
 function visibleStandeeAura(token){
  if(!token.aura||standeeHidden(token)||playerFogEnabled()&&!ownsRoomStandee(token)&&!studioWebGLOverlayTokens?.has(token)&&!fogPointVisible(basePoint(token)))return null;
  const origin=basePoint(token);
@@ -12272,6 +12299,7 @@ canvas.onpointermove=e=>{
   const next=makeArea(x,y,e.altKey),previous=areaPreview;
   if(next.shape==='wall'&&previous?.shape==='wall'&&next.angle===previous.angle&&
      next.size===previous.size&&next.width===previous.width&&next.height===previous.height&&
+     next.wallEffect===previous.wallEffect&&next.fireSide===previous.fireSide&&
      next.origin.every((coordinate,index)=>coordinate===previous.origin[index]))return;
   areaPreview=next;draw();return;
  }
@@ -15632,6 +15660,11 @@ function parseBattlemapImport(raw,setContext=()=>{}){
   throw Error('Invalid detected rooms: room elevation must be 0–'+maxHeight+' grid units (0–'+(maxHeight*5)+' ft).');
  if(invalidArea>=0)throw Error('Area #'+(invalidArea+1)+' ('+(incomingAreas[invalidArea]?.shape??'unknown')+'): invalid shape, size, origin, angle, height, width or pitch.');
  for(const [index,area] of incomingAreas.entries()){
+  if(area.wallEffect!==undefined||area.fireSide!==undefined){
+   const valid=area.wallEffect==='fire'?!!wallFireFloorRange(area):
+    area.wallEffect==='stone'&&area.shape==='wall'&&area.fireSide===undefined;
+   if(!valid)throw Error('Area #'+(index+1)+': invalid wall spell effect.');
+  }
   if(area.shape!=='opening'||area.kind!=='Door')continue;
   const gateIssue=portcullisSettingsIssue(area);
   if(gateIssue)throw Error('Area #'+(index+1)+'. '+gateIssue);

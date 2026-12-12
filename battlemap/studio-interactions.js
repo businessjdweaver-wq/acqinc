@@ -1887,6 +1887,11 @@ function makeArea(x,y,altKey=false){
  const angle=shape==='wall'?wallPlacementAngle(dx,dy,altKey):
   ['square','cube','cylinder','wallRing'].includes(shape)?0:Math.atan2(dy,dx);
  const area={shape,size,origin:areaOrigin,angle};
+ const selectedPreset=areaPresets[el('areaPreset').value];
+ if(selectedPreset?.wallEffect){
+  area.wallEffect=selectedPreset.wallEffect;
+  if(area.wallEffect==='fire')area.fireSide=el('areaFireSide').value==='-1'?-1:1;
+ }
  if(hasDimensions){
   area.height=Math.max(1,Math.min(40,Math.round((Number(el('areaHeight').value)||10)/5)));
   if(shape==='wall'||shape==='wallRing')area.width=Math.max(1/240,Math.min(1,(Number(el('areaThickness').value)||6)/60));
@@ -2110,6 +2115,77 @@ function areaTemplatePath(area){
   areaPath(outside,[inside]);
  }else areaPath(areaOutline(area));
 }
+const wallEffectPatterns=new Map();
+function wallEffectPattern(area){
+ let pattern=wallEffectPatterns.get(area.wallEffect);
+ if(!pattern){
+  const tile=document.createElement('canvas');tile.width=64;tile.height=48;
+  const paint=tile.getContext('2d');
+  if(area.wallEffect==='fire'){
+   paint.fillStyle='#8b251dc9';paint.fillRect(0,0,64,48);
+   for(const [x,y] of [[9,19],[41,10],[25,40],[57,33]]){
+    paint.save();paint.translate(x,y);
+    paint.fillStyle='#ff9135';paint.beginPath();paint.moveTo(0,-8);
+    paint.bezierCurveTo(7,-3,1,0,5,-1);paint.bezierCurveTo(12,10,-10,11,-6,0);
+    paint.bezierCurveTo(-5,3,-1,-2,0,-8);paint.fill();
+    paint.fillStyle='#ffe184';paint.beginPath();paint.moveTo(1,0);
+    paint.quadraticCurveTo(7,8,0,8);paint.quadraticCurveTo(-5,7,1,0);paint.fill();paint.restore();
+   }
+  }else{
+   paint.fillStyle='#46474a';paint.fillRect(0,0,64,48);
+   const colors=['#77797b','#a1a19f','#87888a','#62666a'];
+   for(let row=0;row<3;row++)for(let column=-1;column<4;column++){
+    const x=column*16+(row%2)*8,y=row*16;
+    paint.fillStyle=colors[((column+row)%4+4)%4];paint.beginPath();
+    paint.moveTo(x+2,y+3);paint.lineTo(x+9,y+1);paint.lineTo(x+15,y+5);
+    paint.lineTo(x+13,y+13);paint.lineTo(x+5,y+15);paint.lineTo(x,y+10);paint.fill();
+   }
+  }
+  pattern=areaCtx.createPattern(tile,'repeat');wallEffectPatterns.set(area.wallEffect,pattern);
+ }
+ const [x,y,z]=area.origin,[u,v]=point(x,y,z);
+ const [hx,hy]=point(x+1,y,z),[vx,vy]=point(x,y+1,z);
+ pattern.setTransform(new DOMMatrix([(hx-u)/64,(hy-v)/64,(vx-u)/48,(vy-v)/48,u,v]));
+ return pattern;
+}
+function paintWallFireFloor(area,[low,high]){
+ const [x,y,z]=area.origin;
+ if(area.shape==='wallRing'){
+  const loop=radius=>Array.from({length:48},(_,i)=>{
+   const a=i*Math.PI/24;
+   return point(x+radius*Math.cos(a),y+radius*Math.sin(a),z);
+  });
+  areaPath(loop(high),low>0?[loop(low)]:[]);
+ }else{
+  const c=Math.cos(area.angle),s=Math.sin(area.angle);
+  areaPath([[0,low],[area.size,low],[area.size,high],[0,high]].map(([u,v])=>point(x+u*c-v*s,y+u*s+v*c,z)));
+ }
+ areaCtx.fillStyle=wallEffectPattern(area);areaCtx.fill('evenodd');
+ areaCtx.strokeStyle='#ffad57';areaCtx.lineWidth=1.5;areaCtx.stroke();
+}
+function drawWallFireOccupants(fireWalls,masksByHeight){
+ if(!fireWalls.length)return;
+ const marked=new Set();
+ ctx.save();ctx.strokeStyle='#ff9b45';ctx.lineWidth=3;
+ for(const face of faces){
+  const token=face.p;
+  if(!face.standee||face.preview||face.dead||marked.has(token)||standeeHidden(token)||standeeObscured(token)||
+     !fireWalls.some(wall=>wallFireAffectsStandee(wall,token)))continue;
+  marked.add(token);
+  const origin=basePoint(token),[x,y,z]=origin,[px,py]=point(...origin);
+  if(!masksByHeight.has(z))masksByHeight.set(z,areaOccluders(z));
+  if(!areaOriginVisible({origin},px,py,masksByHeight.get(z)))continue;
+  ctx.beginPath();
+  const radius=token.size*.63;
+  for(let i=0;i<24;i++){
+   const angle=i*Math.PI/12;
+   const [u,v]=point(x+radius*Math.cos(angle),y+radius*Math.sin(angle),z);
+   if(i)ctx.lineTo(u,v);else ctx.moveTo(u,v);
+  }
+  ctx.closePath();ctx.stroke();
+ }
+ ctx.restore();
+}
 let hoveredPlayerAreaId=null;
 function drawAreaTemplates(){
  if(!areas.length&&!areaPreview)return;
@@ -2117,26 +2193,31 @@ function drawAreaTemplates(){
   areaLayer.width=canvas.width;areaLayer.height=canvas.height;
  }
  areaCtx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);
- const masksByHeight=new Map();
+ const masksByHeight=new Map(),fireWalls=[];
  for(const item of areaPreview?[...areas,areaPreview]:areas){
   if(['appearance','room','opening','light','journal','journal_public','player_note'].includes(item.shape)||item.shape==='difficult'&&roomProfile?.gm===false)continue;
   const area=(item===drag?.area||item===drag?.resizeTerrain?.area)&&drag.preview?drag.preview:item===editingArea?editedAreaPreview():displayedPlayerTemplate(item);
+  const fire=wallFireFloorRange(area),stone=area.wallEffect==='stone'&&area.shape==='wall';
   const flatTemplate=['line','circle','square','cone'].includes(area.shape);
-  const ownFlat=flatTemplate&&roomProfile?.gm===false&&(item===areaPreview||item.areaOwner===roomProfile.name);
+  const ownFlat=(flatTemplate||fire)&&roomProfile?.gm===false&&(item===areaPreview||item.areaOwner===roomProfile.name);
   if(!ownFlat&&playerFogEnabled()&&!fogPointVisible(area.origin))continue;
   const height=area.origin[2];
   if(!masksByHeight.has(height))masksByHeight.set(height,areaOccluders(height));
   areaCtx.clearRect(0,0,W,H);
   areaCtx.globalCompositeOperation='source-over';
+  if(fire){paintWallFireFloor(area,fire);fireWalls.push(area)}
   areaTemplatePath(area);
   const highlighted=roomProfile?.gm===false&&areaMode&&!!hoveredPlayerAreaId&&item.roomId===hoveredPlayerAreaId&&item.areaOwner===roomProfile.name;
-  areaCtx.fillStyle=highlighted?'#ffc247a0':area.shape==='difficult'?'#b980275e':'#9a4c4550';areaCtx.fill('evenodd');
-  areaCtx.strokeStyle='#16120f';areaCtx.lineWidth=5;areaCtx.stroke();
-  areaCtx.strokeStyle=highlighted?'#ffdc58':area.shape==='difficult'?'#ffdc78':'#fff2dd';areaCtx.lineWidth=highlighted?4:2.5;areaCtx.stroke();
+  areaCtx.fillStyle=stone?wallEffectPattern(area):highlighted?'#ffc247a0':fire?'#e8533180':area.shape==='difficult'?'#b980275e':'#9a4c4550';
+  areaCtx.fill('evenodd');
+  if(!stone){areaCtx.strokeStyle='#16120f';areaCtx.lineWidth=5;areaCtx.stroke()}
+  areaCtx.strokeStyle=highlighted?'#ffdc58':stone?'#a4a4a2':fire?'#ffd19b':area.shape==='difficult'?'#ffdc78':'#fff2dd';
+  areaCtx.lineWidth=highlighted?4:stone?1:2.5;areaCtx.stroke();
   areaCtx.globalCompositeOperation='destination-out';areaCtx.fillStyle='#000';
   for(const mask of masksByHeight.get(height)){areaPath(mask);areaCtx.fill()}
-  if(area.shape==='difficult'||ownFlat)for(const f of faces){
-   if(!f.standee||ownFlat&&f.p.z+f.p.size<=height)continue;
+  const maskStandeesAtHeight=ownFlat||fire||stone;
+  if(area.shape==='difficult'||maskStandeesAtHeight)for(const f of faces){
+   if(!f.standee||maskStandeesAtHeight&&f.p.z+f.p.size<=height)continue;
    if(f.flat){
     const [x,y,r]=f.flat;
     areaCtx.beginPath();areaCtx.arc(x,y,r,0,Math.PI*2);areaCtx.fill();
@@ -2168,6 +2249,7 @@ function drawAreaTemplates(){
    }
   }
  }
+ drawWallFireOccupants(fireWalls,masksByHeight);
 }
 function drawAreaVolume(area){
  const {shape,size,origin,angle}=area;
@@ -2279,11 +2361,17 @@ function editedAreaPreview(){
  const next={...effectiveArea(editingArea),size:size.validity.valid?Number(size.value)/5:editingArea.size,
   angle:!rotation.disabled&&rotation.validity.valid?Number(rotation.value)*Math.PI/180:editingArea.angle};
  if(next.shape==='difficult')next.width=editingArea.width??editingArea.size;
+ if(next.wallEffect==='fire')next.fireSide=el('areaEditFireSide').value==='-1'?-1:1;
  if(['wall','wallRing','cylinder'].includes(next.shape)){const h=el('areaEditHeight'),w=el('areaEditThickness');if(h.validity.valid&&h.value!=='')next.height=Math.max(1,Math.min(40,Math.round(Number(h.value)/5)));if(['wall','wallRing'].includes(next.shape)&&w.validity.valid&&w.value!=='')next.width=Math.max(1/240,Math.min(1,Number(w.value)/60));}
  const altitude=el('areaAltitude'),pitch=el('areaPitch');
  if(!altitude.disabled&&altitude.validity.valid&&altitude.value!=='')next.origin=[...next.origin.slice(0,2),Number(altitude.value)/5];
  if(next.shape==='cone3d'&&pitch.validity.valid&&pitch.value!=='')next.pitch=Number(pitch.value);
  return next;
+}
+function setFireSideLabels(control,shape){
+ const ring=shape==='wallRing';
+ control.options[0].text=ring?'Outside':'Right (start looking toward end)';
+ control.options[1].text=ring?'Inside':'Left (start looking toward end)';
 }
 for(const [fieldId,sliderId] of [['areaEditSize','areaSizeSlider'],['areaEditRotation','areaRotationSlider'],['areaAltitude','areaAltitudeSlider'],['areaPitch','areaPitchSlider']]){
  const field=el(fieldId),slider=el(sliderId);
@@ -2301,6 +2389,9 @@ function openAreaEditor(area,x,y){
  el('areaRotationSlider').value=el('areaEditRotation').value;
  el('areaRotationSlider').disabled=el('areaEditRotation').disabled;
  const cone=area.shape==='cone3d',hasDimensions=['wall','wallRing','cylinder'].includes(area.shape),hasAltitude=['cube','sphere','cone3d','wall','wallRing','cylinder'].includes(area.shape);
+ const side=el('areaEditFireSide'),fire=area.wallEffect==='fire';
+ el('areaEditFireSideOption').hidden=side.hidden=side.disabled=!fire;
+ if(fire){setFireSideLabels(side,area.shape);side.value=area.fireSide===-1?'-1':'1'}
  el('areaEditDimensions').hidden=!hasDimensions;el('areaEditHeight').disabled=!hasDimensions;el('areaEditThickness').disabled=!['wall','wallRing'].includes(area.shape);el('areaEditThicknessOption').hidden=!['wall','wallRing'].includes(area.shape);el('areaEditHeight').value=(area.height||1)*5;el('areaEditThickness').value=Math.max(.25,(area.width||.1)*60);
  el('areaAltitudeLabel').textContent=({cube:'Base altitude (ft)',sphere:'Center altitude (ft)',cone3d:'Origin altitude (ft)'})[area.shape]||'Altitude (ft)';
  el('areaAltitudeControls').hidden=!hasAltitude;el('areaAltitude').disabled=!hasAltitude;
@@ -2354,19 +2445,20 @@ el('areaShape').onchange=()=>{
  el('areaSize').value=areaSizes[shape];
  el('areaSizeLabel').textContent=areaLabels[shape]||'Length (ft)';
  el('areaSize').readOnly=!['difficult','wall','wallRing','cylinder'].includes(shape);
- const dimensional=['wall','wallRing','cylinder'].includes(shape);el('areaHeightOption').hidden=!dimensional;el('areaThicknessOption').hidden=!['wall','wallRing'].includes(shape);el('areaPresetOption').hidden=false;
+ const dimensional=['wall','wallRing','cylinder'].includes(shape);el('areaHeightOption').hidden=!dimensional;el('areaThicknessOption').hidden=!['wall','wallRing'].includes(shape);el('areaFireSideOption').hidden=areaPresets[el('areaPreset').value]?.wallEffect!=='fire';el('areaPresetOption').hidden=false;
  if(dimensional){el('areaHeight').value=10;if(shape==='wall'||shape==='wallRing')el('areaThickness').value=6}
  areaOrigin=null;areaPreview=null;refresh();
 };
 const areaPresets={
- 'stone-panel':{shape:'wall',size:10,height:10,width:6},'stone-long':{shape:'wall',size:10,height:20,width:3},
- 'force-panel':{shape:'wall',size:10,height:10,width:.25},'fire-wall':{shape:'wall',size:60,height:20,width:12},
- 'fire-ring':{shape:'wallRing',size:10,height:20,width:12},'moonbeam':{shape:'cylinder',size:5,height:40},
+ 'stone-panel':{shape:'wall',size:10,height:10,width:6,wallEffect:'stone'},'stone-long':{shape:'wall',size:10,height:20,width:3,wallEffect:'stone'},
+ 'force-panel':{shape:'wall',size:10,height:10,width:.25},'fire-wall':{shape:'wall',size:60,height:20,width:12,wallEffect:'fire'},
+ 'fire-ring':{shape:'wallRing',size:10,height:20,width:12,wallEffect:'fire'},'moonbeam':{shape:'cylinder',size:5,height:40},
  'reverse-gravity':{shape:'cylinder',size:50,height:100},'force-sphere':{shape:'sphere',size:10}
 };
 el('areaPreset').onchange=()=>{
  const preset=areaPresets[el('areaPreset').value];
- if(!preset)return;
+ el('areaFireSideOption').hidden=preset?.wallEffect!=='fire';
+ if(!preset){if(areaOrigin&&pointer){areaPreview=makeArea(...pointer);draw()}return}
  applyingAreaPreset=true;
  el('areaShape').value=preset.shape;
  el('areaShape').onchange();
@@ -2374,12 +2466,14 @@ el('areaPreset').onchange=()=>{
  el('areaSize').value=preset.size;
  if(preset.height)el('areaHeight').value=preset.height;
  if(preset.width)el('areaThickness').value=preset.width;
+ if(preset.wallEffect==='fire')setFireSideLabels(el('areaFireSide'),preset.shape);
 };
 el('areaSize').oninput=el('areaHeight').oninput=el('areaThickness').oninput=()=>{
- el('areaPreset').value='';
+ if(!areaPresets[el('areaPreset').value]?.wallEffect)el('areaPreset').value='';
  if(areaOrigin&&pointer){areaPreview=makeArea(...pointer);draw()}
 };
-el('areaEditHeight').oninput=el('areaEditThickness').oninput=()=>draw();
+el('areaEditHeight').oninput=el('areaEditThickness').oninput=el('areaEditFireSide').oninput=()=>draw();
+el('areaFireSide').onchange=()=>{if(areaOrigin&&pointer){areaPreview=makeArea(...pointer);draw()}};
 el('coneAim').onchange=el('coneCenterOrigin').onchange=()=>{areaOrigin=null;areaPreview=null;refresh()};
 for(const option of el('areaShape').options){
  const button=catalogButton(option.textContent,()=>{
