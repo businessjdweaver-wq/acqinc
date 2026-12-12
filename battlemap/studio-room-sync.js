@@ -398,6 +398,12 @@ function applyRoomInitiative(value){
  return true;
 }
 function mergeRoomToken(local,prior,remote){
+ // Dungeon placement is server-owned; do not replay stale local placement flags.
+ if(local&&remote&&(local.dungeonInactive===true||prior?.dungeonInactive===true||remote.dungeonInactive===true||[local,prior,remote].some(t=>t&&Object.hasOwn(t,'dungeonPresetIncognito')))){
+  for(const key of ['dungeonInactive','dungeonPresetIncognito','incognito']){
+   if(Object.hasOwn(remote,key))local[key]=structuredClone(remote[key]);else delete local[key];
+  }
+ }
  if(local&&prior)for(const key of ['hp','woundSeverity','tempHp','ac','saveDc','conditions','darkvision','blindsight','targetRoomId','targetId','torch','carriedDrop','carriedFixture','torchColor','torchBright','torchDim','aura','arcaneEye','looks','activeLook','nameVisibility','size','sizeCategory','polymorph','maxHp','src','icon','color','miniature'])if(canonicalSceneValue(local[key])===canonicalSceneValue(prior[key])){if(remote[key]===undefined)delete local[key];else local[key]=structuredClone(remote[key]);}
      if(local&&prior&&['x','y','z'].every(key=>local[key]===prior[key])){
       Object.assign(local,{x:remote.x,y:remote.y,z:remote.z});
