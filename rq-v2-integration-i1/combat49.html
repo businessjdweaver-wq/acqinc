@@ -5247,7 +5247,7 @@ function grimmPowerUnavailable(i,type,committing=false){
  if(puzzleMode)return 'Requires a combat encounter';
  if(!committing&&pendingCardPattern)return 'Finish or cancel the current targeting';
  if(tiles.some(tile=>tile?.bleedOut))return 'Bleed Out is already active';
- if(!tiles.some(eligibleBleedOut))return 'No hostile special tile or enemy countdown';
+ if(!tiles.some(eligibleBleedOut)&&!tiles.some(ordinaryNewHeroTile))return 'No eligible hostile or ordinary tile';
  return '';
 }
 async function tickBleedOut(){
@@ -5275,6 +5275,21 @@ async function castNewHeroPower(i,j,t=null){
  if(type==='grimm-bleed')cleanNewHeroTiles();
  const reason=grimmPowerUnavailable(i,type,!!t);
  if(reason){say(reason+'. No energy spent.');return false;}
+ if(type==='grimm-bleed'&&!t&&!tiles.some(eligibleBleedOut)){
+  const pool=tiles.filter(ordinaryNewHeroTile);
+  if(!pool.length)return false;
+  const tile=pool[rnd(pool.length)];
+  if(!commitHeroEnergy(p,price))return true;
+  // Grimm supplies a team-owned target for a later cast. No enemy owns its cleanup.
+  tile.special='attack';
+  tile.specialOwner='enemy';
+  tile.specialStrength=cfg.fallbackStrength[n];
+  assignEnemyTileLink(tile,null,true);
+  banner(p[0]);
+  say('No hostile target. Grimm creates one enemy Attack tile of strength '+tile.specialStrength+'.');
+  render();
+  return true;
+ }
  if(['grimm-bleed','hester-leaf'].includes(type)&&!t){
   if(!chooseCardPatternCenter({effect:type},'player',{i,j}))return false;
   $('targetText').textContent=type==='grimm-bleed'?'Choose a hostile special tile or enemy countdown. Cancel is free.':'Choose a tile. Leafspeech converts eligible tiles above it in the same column. Cancel is free.';
