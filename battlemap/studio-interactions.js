@@ -289,7 +289,7 @@ function attachAreaSpellApplication(card,bar){
  if(!Array.isArray(spell?.targets)||spell.scene!==currentSceneId)return true;
  const key=card.dataset.chatId?card.dataset.chatId+':area':null;
  const done=()=>areaSpellResolved.has(card)||key&&appliedRollDamage.has(key);
- const resolve=id=>tokens.find(token=>token.roomId===id||token.trackingId===id);
+ const resolve=id=>{const matches=tokens.filter(token=>token.roomId===id||token.trackingId===id);return matches.length===1?matches[0]:undefined};
  const ids=[...new Set(spell.targets.filter(id=>typeof id==='string'))];
  const ability=plannerAbilities.includes(spell.ability)?spell.ability:null;
  const dc=Number.isInteger(spell.dc)&&spell.dc>=1&&spell.dc<=99?spell.dc:null;
