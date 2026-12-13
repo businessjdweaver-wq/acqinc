@@ -11,8 +11,7 @@
  }
  function leafspeechCandidates(tiles,origin,range,hostile='enemy'){
   return tiles.filter(tile=>tile&&tile.c===origin.c&&tile.r<origin.r&&tile.r>=origin.r-range&&
-    (tile.v!==4||tile.specialOwner===hostile)&&
-    (!tile.special||tile.specialOwner===hostile)&&!tile.trap&&!tile.hiddenTrap&&!tile.power&&!tile.lore&&!tile.rat&&!tile.friendlyRat&&!tile.hay&&
+    tile.v!==4&&!tile.trap&&!tile.hiddenTrap&&!tile.power&&!tile.lore&&!tile.rat&&!tile.friendlyRat&&!tile.hay&&
     !tile.groveRoot&&!tile.groveVillager&&!tile.grovePetrified&&!tile.sluiceGear&&!tile.sluiceWaterlock&&!tile.lumberFire&&!tile.towerBrazier&&!tile.returnShield&&
     !tile.grimmTrail&&!tile.wovenLife);
  }
@@ -21,12 +20,8 @@
   const count=Math.min(cap,Math.round(pool.length*percent/100));
   return Array.from({length:count},()=>pool.splice(Math.floor(random()*pool.length),1)[0]);
  }
- function convertLeafspeech(tile,hostile='enemy'){
+ function convertLeafspeech(tile){
   tile.v=4;
-  if(tile.specialOwner===hostile){
-   tile.special=null;tile.specialOwner=null;tile.specialStrength=0;tile.linkedEnemy=null;
-   if(!eligibleBleedOut(tile))clearBleedOut(tile);
-  }
  }
  function blight(resources,percent,damagePerPoint,random=Math.random){
   const largest=Math.max(0,...resources);

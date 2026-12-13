@@ -38,7 +38,7 @@ let tokens=[
  {type:'standee',name:'Adventurer',icon:'⚔',color:'#e0b36a',x:22,y:19,z:4,size:1},
  {type:'standee',name:'Goblin',icon:'◆',color:'#a4bf72',x:22,y:19,z:0,size:1}
 ];
-const history=[], redoHistory=[], artCache=new Map(), textures=new Map(), naturalTextures=new Map();
+const history=[], redoHistory=[], artCache=new Map(), foldedArtCache=new Map(), textures=new Map(), naturalTextures=new Map();
 const naturalTerrainMaterials={
  earth:'#766047',roots:'#594532',moss:'#536d48',rock:'#77776a',fungal:'#725477',masonry:'#62615c'
 };
@@ -1182,6 +1182,26 @@ function standeeSizeIndex(p){
 }
 function standeeScale(p){return standeeSizes[standeeSizeIndex(p)].scale}
 function standeeArtScale(p){return p.miniature?.enabled?1:Math.max(.25,Math.min(3,Number(activeStandeeLook(p)?.artScale)||1))}
+function standeeLookArt(look,side,source){
+ const image=getArt(source);
+ const crop=look?.[side+'Crop'];
+ if(!crop||!image?.complete||!(image.naturalWidth||image.width))return image;
+ const key=source+':'+JSON.stringify(crop),cached=foldedArtCache.get(key);
+ if(cached?.source===image)return cached.canvas;
+ const [x,y,width,height,turns]=crop.region,[left,top,cropWidth,cropHeight]=crop.crop;
+ const [outWidth,outHeight]=crop.canvas,[outX,outY,drawWidth,drawHeight]=crop.placement;
+ const rotated=document.createElement('canvas');
+ rotated.width=turns%2?height:width;rotated.height=turns%2?width:height;
+ const rotatedContext=rotated.getContext('2d');
+ rotatedContext.translate(rotated.width/2,rotated.height/2);
+ rotatedContext.rotate(turns*Math.PI/2);
+ rotatedContext.drawImage(image,x,y,width,height,-width/2,-height/2,width,height);
+ const canvas=document.createElement('canvas');
+ canvas.width=outWidth;canvas.height=outHeight;
+ canvas.getContext('2d').drawImage(rotated,left,top,cropWidth,cropHeight,outX,outY,drawWidth,drawHeight);
+ foldedArtCache.set(key,{source:image,canvas});
+ return canvas;
+}
 function standeeGridPixelSize(){
  // The calibration changes the physical size of a 5-foot VTT cell.
  // Sprite artwork must follow that same scale, not the uncalibrated S.
@@ -1734,6 +1754,7 @@ function standeeProfileWidth(frontness,p,look){
  const thickness=standeeThicknessOptions.includes(setting)?setting/100:[.08,.1,.15,.3,.5][Math.min(4,standeeSizeIndex(p))];
  return Math.hypot(frontness,thickness*Math.sqrt(Math.max(0,1-frontness*frontness)));
 }
+function standeeImageSize(image){return [image?.naturalWidth||image?.width||0,image?.naturalHeight||image?.height||0]}
 const standeeSharedRearSurfaces=new WeakMap();
 function standeeSharedRearSurface(image){
  // The same artwork on both faces needs a visual orientation cue.
@@ -1774,9 +1795,9 @@ function standeeBackSurface(image,look){
  const start=look.backColor||'#252d36',end=look.backFill==='gradient'?look.backEnd||'#708496':start;
  const key=start+':'+end,previous=standeeBackSurfaces.get(image);
  if(previous?.key===key)return previous.canvas;
- const canvas=document.createElement('canvas'),scale=Math.min(1,768/Math.max(image.naturalWidth,image.naturalHeight));
- canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
- canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+ const [width,height]=standeeImageSize(image),canvas=document.createElement('canvas'),scale=Math.min(1,768/Math.max(width,height));
+ canvas.width=Math.max(1,Math.round(width*scale));
+ canvas.height=Math.max(1,Math.round(height*scale));
  const g=canvas.getContext('2d');
  g.drawImage(image,0,0,canvas.width,canvas.height);
  g.globalCompositeOperation='source-in';
@@ -1801,8 +1822,10 @@ function drawStandee(p,preview){
  const frontness=Math.cos(standeeViewAngle({facing}));
  const look=activeStandeeLook(p);
  const artPerspectiveWidth=baseWidth*standeeProfileWidth(frontness,p,look);
- const artSources=[look?.front||p.src||defaultStandeeLook(p).front,look?.back||(!p.src&&!look?.front?defaultStandeeLook(p).back:'')];
- const artWidth=artSources.reduce((max,src)=>{const image=src&&getArt(src);if(!image?.complete||!image.naturalWidth||!image.naturalHeight)return max;const fit=Math.min(baseWidth*standeeArtScale(p)/image.naturalWidth,height/image.naturalHeight);return Math.max(max,image.naturalWidth*fit*artPerspectiveWidth/baseWidth)},artPerspectiveWidth);
+ const defaults=defaultStandeeLook(p),front=look?.front||p.src||defaults.front;
+ const back=look?.back||(!p.src&&!look?.front?defaults.back:'');
+ const artSources=[standeeLookArt(look,'front',front),back&&standeeLookArt(look,'back',back)];
+ const artWidth=artSources.reduce((max,image)=>{const width=image?.naturalWidth||image?.width,imageHeight=image?.naturalHeight||image?.height;if((!image?.complete&&!image?.width)||!width||!imageHeight)return max;const fit=Math.min(baseWidth*standeeArtScale(p)/width,height/imageHeight);return Math.max(max,width*fit*artPerspectiveWidth/baseWidth)},artPerspectiveWidth);
  const projected=[[x-artWidth/2,y-height],[x+artWidth/2,y-height],[x+artWidth/2,y],[x-artWidth/2,y]];
  faces.push({projected,p,z:null,preview,depth:z+.22,standee:true,baseWidth,artPerspectiveWidth,facing,frontness,dead});
 }
@@ -1930,18 +1953,18 @@ function paintStandee(f){
  const defaults=defaultStandeeLook(p);
  const front=look?.front||p.src||defaults.front;
  const back=look?.back||(!p.src&&!look?.front?defaults.back:'');
- const frontArt=front&&getArt(front);
- const backArt=back&&!look?.sameImage?getArt(back):frontArt;
- const ready=image=>image?.complete&&image.naturalWidth;
+ const frontArt=front&&standeeLookArt(look,'front',front);
+ const backArt=back&&!look?.sameImage?standeeLookArt(look,'back',back):frontArt;
+ const ready=image=>image&&(image.naturalWidth||image.width);
  const useBackFill=f.frontness<0&&(!look?.back||look.sameImage)&&
   ['solid','gradient'].includes(look?.backFill)&&ready(frontArt);
  const facingArt=f.frontness>=0||useBackFill?frontArt:backArt;
  const fallbackArt=f.frontness>=0?backArt:frontArt;
  const art=ready(facingArt)?facingArt:ready(fallbackArt)?fallbackArt:null;
  if(art){
-  const h=c[1]-a[1];
-  const fit=Math.min(f.baseWidth*standeeArtScale(p)/art.naturalWidth,h/art.naturalHeight);
-  const aw=art.naturalWidth*fit*((f.artPerspectiveWidth??w)/f.baseWidth),ah=art.naturalHeight*fit;
+  const h=c[1]-a[1],[artWidth,artHeight]=standeeImageSize(art);
+  const fit=Math.min(f.baseWidth*standeeArtScale(p)/artWidth,h/artHeight);
+  const aw=artWidth*fit*((f.artPerspectiveWidth??w)/f.baseWidth),ah=artHeight*fit;
   f.artTop=y-ah;
   const sharedRear=f.frontness<0&&!useBackFill&&art===frontArt&&(look?.sameImage||!back||back===front);
   const surface=useBackFill?standeeBackSurface(art,look):sharedRear?standeeSharedRearSurface(art):art;
@@ -3071,6 +3094,21 @@ function scenePattern(kind,seed){
    if(kind==='planks')for(let i=0;i<10;i++){const x=rand()*128,y=rand()*128;g.globalAlpha=.35;g.fillStyle='#24190e';g.beginPath();g.ellipse(x,y,2+rand()*4,1+rand()*2,rand(),0,Math.PI*2);g.fill()}
    if(kind==='boardwalk')for(let y=9;y<128;y+=16)for(let x=8;x<128;x+=20){g.fillStyle='#21170f99';g.fillRect(x,y,2,2);g.fillRect(x+10,y,2,2)}
   }
+ }else if(kind==='vineBrick'){
+  g.globalAlpha=.62;g.lineWidth=2;
+  for(let y=0;y<128;y+=24)for(let x=-24;x<128;x+=48){const u=x+(Math.floor(y/24)%2)*24;g.strokeStyle='#282920';g.strokeRect(u,y,48,24)}
+  g.globalAlpha=1;g.strokeStyle='#374e32';g.fillStyle='#71804b';g.lineWidth=3;g.lineCap='round';
+  for(let x=12;x<128;x+=38){const sway=(rand()-.5)*28;g.beginPath();g.moveTo(x,132);g.bezierCurveTo(x-18,92,x+18+sway,62,x+sway,-4);g.stroke();for(let y=18;y<124;y+=24){const side=rand()>.5?1:-1,leafX=x+sway*(1-y/132)+side*9;g.beginPath();g.ellipse(leafX,y,4,8,side*.65,0,Math.PI*2);g.fill()}}
+ }else if(kind==='roots'){
+  // Interwoven, bark-ridged roots on a seamless tile for extruded root walls.
+  g.lineCap='round';g.lineJoin='round';
+  for(let row=-1;row<3;row++){
+   const y=row*64+rand()*18-9,x=rand()*30-15,lean=(rand()-.5)*48;
+   g.strokeStyle=row%2?'#241a14':'#76533a';g.lineWidth=8+rand()*7;g.beginPath();g.moveTo(x,y+64);g.bezierCurveTo(x+lean,y+38,x+lean*.35,y+22,x+64+lean,y-12);g.stroke();
+   g.strokeStyle='#b28a59';g.globalAlpha=.62;g.lineWidth=1.2+rand()*1.2;g.beginPath();g.moveTo(x-1,y+62);g.bezierCurveTo(x+lean-2,y+38,x+lean*.35-2,y+22,x+64+lean-1,y-10);g.stroke();g.globalAlpha=1;
+   for(const t of [.19,.49,.78]){const px=x+lean*(1-t)+64*t,py=y+64*(1-t)-12*t;g.strokeStyle='#33241a';g.lineWidth=3+rand()*3;g.beginPath();g.moveTo(px,py);g.bezierCurveTo(px+12,py-6,px+18,py+9,px+30,py+4);g.stroke()}
+  }
+  for(let i=0;i<52;i++){const x=rand()*128,y=rand()*128,n=rand();g.globalAlpha=.14+rand()*.22;g.fillStyle=i%2?'#211812':'#c19a65';g.beginPath();g.ellipse(x,y,1+n*3,1+n*1.7,rand(),0,Math.PI*2);g.fill()}g.globalAlpha=1;
  }else if(kind==='mesa'){
   // Broken horizontal strata and broad fractured plates, like an eroded
   // sandstone escarpment viewed from the path edge.
@@ -3189,6 +3227,13 @@ function paintFloorImage(image,clip,z){
  ctx.globalAlpha*=image.opacity??1;
  mapImage(image.layer,image.projections.get(z));
  ctx.restore();
+}
+function paintGroundImageOverlays(config){
+ for(const overlay of config?.groundImageOverlays??config?.floorImageOverlayVariants?.[config?.floorImageVariant]??[]){
+  const art=overlay?.image&&getArt(overlay.image);
+  if(!art?.naturalWidth||!Number.isFinite(overlay.x)||!Number.isFinite(overlay.y)||!Number.isFinite(overlay.width)||!Number.isFinite(overlay.depth)||overlay.width<=0||overlay.depth<=0)continue;
+  const image=prepareFloorImage(art,overlay);paintFloorImage(image,image.corners.map(([x,y])=>rawPoint(x,y,0)),0);
+ }
 }
 function paintFloorImageOnFace(image,face){
  if(!image||!face.world)return;
@@ -4401,7 +4446,7 @@ function wallPathValidationIssue(walls){
   if(!number(wall.opacity,0,1))return issue('opacity',wall.opacity,'0–1');
   if(!number(wall.light,0,1))return issue('light',wall.light,'0–1');
   if(!/^#[a-f\d]{6}$/i.test(wall.color))return issue('color',wall.color,'a six-digit hex color');
-  if(!['plain','brick','roughRock','planks','mesa'].includes(wall.texture))return issue('texture',wall.texture,'plain, brick, roughRock, planks, or mesa');
+  if(!['plain','brick','roughRock','roots','vineBrick','planks','mesa'].includes(wall.texture))return issue('texture',wall.texture,'plain, brick, roughRock, roots, vineBrick, planks, or mesa');
   if(wall.hideBack!==undefined&&typeof wall.hideBack!=='boolean')return issue('hideBack',wall.hideBack,'true or false');
   for(const [field,value] of Object.entries({mesaVariation:wall.mesaVariation??pathWallDefaults.mesaVariation,mesaJaggedness:wall.mesaJaggedness??pathWallDefaults.mesaJaggedness,mesaStrata:wall.mesaStrata??pathWallDefaults.mesaStrata}))
    if(!number(value,0,100))return issue(field,value,'0–100');
@@ -4427,7 +4472,7 @@ function validSceneWallPaths(walls){return wallPathValidationIssue(walls)===null
 
 let wallTool=null,wallDrag=null,wallPreview=null,wallOpeningIndex=-1;
 const wallSelection=new Set();
-const wallPatterns=['plain','brick','roughRock','planks','mesa'];
+const wallPatterns=['plain','brick','roughRock','roots','vineBrick','planks','mesa'];
 const wallPropertyFields={
  height:{label:'Height (ft)',min:.5,max:60,step:.05,scale:5},
  thickness:{label:'Thickness (ft)',min:.2,max:15,step:.05,scale:5},
@@ -6372,7 +6417,7 @@ function occludingFaceOrderSnapshot(list){
   snapshot.push([
    pieceIds.get(p),p?.type,p?.doorStyle,p?.x,p?.y,p?.z,p?.size,p?.r,
    shape?.componentKind,!!face.standee,!!face.shadow,face.shadowLevel,face.z,face.depth,
-   !!face.doorFace,!!face.portcullisBar,!!face.biomeShape,
+   !!face.doorFace,!!face.portcullisBar,!!face.biomeShape,!!face.columnEdge,!!face.volumeTop,
    playerAllyCameraVisible(p),projected
   ]);
  }
@@ -6404,11 +6449,10 @@ function orderOccludingFaces(list){
   if(!rugs.has(face.p))rugs.set(face.p,[]);
   rugs.get(face.p).push(index);
  }
- // Procedural tree trunks (and other raised biome meshes) are emitted as
- // column faces. Treat them like volumes so standee overlap uses local face
- // depth rather than whichever way the average face depth happens to sort.
+ // Raised columns and volumes need overlap-local depth ordering so their
+ // outlined faces are covered by nearer terrain instead of showing through it.
  const occluders=list.flatMap((f,i)=>f.p?.type==='volume'||f.doorFace||
-  f.p?.type==='column'&&f.biomeShape?[i]:[]);
+  f.p?.type==='column'&&(f.columnEdge||f.biomeShape)?[i]:[]);
  if(!occluders.length&&!rugs.size){
   if(snapshot)occludingFaceOrderCache={snapshot,indices:list.map((_,index)=>index)};
   return list;
@@ -8196,12 +8240,14 @@ el('performanceTextureTest').onclick=async()=>{
   draw('Test: Texture restore');
  }
 };
+function activeFloorImageSource(style){return style?.floorImageVariants?.[style.floorImageVariant]||style?.groundImage||style?.floorImageVariants?.light||''}
 let lightOrbitActive=false;
 let cameraDetailTimer=null,cameraPanPreview=false,paintedCamera=null,zoomTransformActive=false,zoomOffset=[0,0],zoomBackgroundBefore='';
-function updateGmLightingControls(){const panel=el("gmLightingControls");panel.hidden=!playing||roomProfile?.gm===false;const a=areas.find(a=>a.shape==="appearance")?.appearance?.ambient;const level=a?.enabled?Math.round((a.level??5)*20):100;if(document.activeElement!==el("gmLightLevel"))el("gmLightLevel").value=level;if(document.activeElement!==el("gmLightColor"))el("gmLightColor").value=a?.color||"#fff4da";el("gmLightReadout").textContent=level+"%";el("gmIgnoreLight").checked=gmIgnoreLighting;const observer=gmVisionObserver();el("gmVisionReadout").textContent=observer?"Viewing as: "+(observer.displayName||observer.name):gmIgnoreLighting?"DM view — unlit override":"Scene lighting preview";}
+function updateGmLightingControls(){const panel=el("gmLightingControls");panel.hidden=!playing||roomProfile?.gm===false;const a=areas.find(a=>a.shape==="appearance")?.appearance?.ambient;const level=a?.enabled?Math.round((a.level??5)*20):100;if(document.activeElement!==el("gmLightLevel"))el("gmLightLevel").value=level;if(document.activeElement!==el("gmLightColor"))el("gmLightColor").value=a?.color||"#fff4da";el("gmLightReadout").textContent=level+"%";el("gmIgnoreLight").checked=gmIgnoreLighting;const observer=gmVisionObserver();el("gmVisionReadout").textContent=observer?"Viewing as: "+(observer.displayName||observer.name):gmIgnoreLighting?"DM view — unlit override":"Scene lighting preview";const floorControl=el("gmFloorVariantControls"),style=areas.find(a=>a.shape==="appearance")?.appearance,variants=style?.floorImageVariants;floorControl.hidden=roomProfile?.gm===false||!(variants?.light||style?.groundImage)||!variants?.dark;if(!floorControl.hidden&&document.activeElement!==el("gmFloorVariant"))el("gmFloorVariant").value=style.floorImageVariant||"light";}
 let gmAmbientPending=null;
 function setGmAmbient(){if(!playing||roomProfile?.gm===false)return;let area=areas.find(a=>a.shape==="appearance");if(!area){area={shape:"appearance",origin:[0,0,0],angle:0,size:1,appearance:{}};areas.push(area)}area.appearance??={};const color=el("gmLightColor").value,rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255),[r,g,b]=rgb,max=Math.max(...rgb),min=Math.min(...rgb),d=max-min;let hue=d?(max===r?(g-b)/d:max===g?2+(b-r)/d:4+(r-g)/d)*60:0;area.appearance.ambient={enabled:true,level:Number(el("gmLightLevel").value)/20,color,hue:(hue+360)%360,saturation:d?100*d/(1-Math.abs(max+min-1)):0};gmAmbientPending=structuredClone(area.appearance.ambient);draw("GM lighting");scheduleRoomPatch(40);queueRecovery();}
 function finishGmAmbient(){if(!roomProfile?.gm)return;if(!roomDraftAttached||!roomBaseline){message("Lighting is local only: activate or test this scene before sharing changes.");return}clearTimeout(roomPatchTimer);void flushRoomPatch();}
+el("gmFloorVariant").onchange=()=>{if(roomProfile?.gm===false)return;const area=areas.find(a=>a.shape==="appearance"),style=area?.appearance,variant=el("gmFloorVariant").value;if(!area||!activeFloorImageSource({...style,floorImageVariant:variant}))return;remember();style.floorImageVariant=variant;for(const token of tokens)if(['Nitidian Prince','Bodak Assistant'].includes(token.name))token.incognito=variant==='light';movementRenderCache=null;refresh("Ruins floor changed to "+variant);scheduleRoomPatch(40);queueRecovery()};
 el("gmLightLevel").onchange=finishGmAmbient;el("gmLightColor").onchange=finishGmAmbient;
 el("gmLightLevel").oninput=setGmAmbient;el("gmLightColor").oninput=setGmAmbient;el("gmIgnoreLight").onchange=()=>{gmIgnoreLighting=el("gmIgnoreLight").checked;gmVisionStandee=null;draw("GM lighting override")};
 let loadedHomeScene=null;
@@ -9628,7 +9674,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   ctx.drawImage(cached.painted,0,0);
   ctx.restore();
  }else drawSceneBackdrop(showTerrainTextures||appearance?.backdrop==='image'?appearance:{outsideColor:appearance?.outsideColor});
- const groundArt=appearance?.ground==='image'&&appearance.groundImage&&!sceneStyle?.floorImageHidden?getArt(appearance.groundImage):null;
+ const floorSource=activeFloorImageSource(appearance);
+ const groundArt=appearance?.ground==='image'&&floorSource&&!sceneStyle?.floorImageHidden?getArt(floorSource):null;
  const floorImage=!cached?.painted&&groundArt?.naturalWidth&&appearance.floorImage?prepareFloorImage(groundArt,appearance.floorImage):null;
  let paintedGround=false;
  if(!cached?.painted&&(showTerrainTextures||groundArt)){
@@ -9645,6 +9692,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   ctx.save();
   if(floorImage)floorImage.opacity=sceneStyle?.floorImageOpacity??1;
   paintedGround=drawSceneGround(groundAppearance,flatTerrainTextures,floorImage);
+  if(groundArt)paintGroundImageOverlays(appearance);
   // Map Composer pieces use fixed world coordinates and the existing projector.
   // This optional scene field leaves legacy scenes and their grid unchanged.
   if(window.BattlemapMapComposerRenderer&&Array.isArray(appearance?.mapComposerPieces)){
@@ -11351,6 +11399,25 @@ function alignFoldedViews(originals,trims){
   return tile;
  });
 }
+function foldedCropMetadata(index){
+ const half=foldedDraft?.halves?.[index],region=foldedDraft?.regions?.[index];
+ if(!half||!region)return null;
+ const readTrims=i=>foldedTrimGroups[i].map(id=>Math.max(0,Math.trunc(Number(el(id).value)||0)));
+ const [trimLeft,trimRight,trimTop,trimBottom]=readTrims(index);
+ const left=Math.min(trimLeft,half.width-1),top=Math.min(trimTop,half.height-1);
+ const width=Math.max(1,half.width-left-trimRight),height=Math.max(1,half.height-top-trimBottom);
+ const sizes=foldedDraft.halves.map((item,i)=>{
+  const [l,r,t,b]=readTrims(i);
+  return [Math.max(1,item.width-Math.min(l,item.width-1)-r),Math.max(1,item.height-Math.min(t,item.height-1)-b)];
+ });
+ const scale=Math.min(1,576/Math.max(...sizes.flat()));
+ const canvasWidth=Math.ceil(Math.max(...sizes.map(size=>size[0]))*scale);
+ const canvasHeight=Math.ceil(Math.max(...sizes.map(size=>size[1]))*scale);
+ const drawWidth=width*scale,drawHeight=height*scale;
+ return {region:[region.x,region.y,region.width,region.height,region.turns%4],
+  crop:[half.left+left,half.top+top,width,height],canvas:[canvasWidth,canvasHeight],
+  placement:[(canvasWidth-drawWidth)/2,canvasHeight-drawHeight,drawWidth,drawHeight]};
+}
 let foldedDraft=null,foldedLook=null,foldedUploading=false;
 el('foldedDialog').querySelector('p').textContent='Drag a gold crop edge or enter pixels to trim. The shaded area is removed; the lower gold edge is the shared baseline.';
 const foldedTrimGroups=['Front','Back'].map(side=>['Left','Right','Top','Bottom'].map(edge=>'folded'+side+edge));
@@ -11419,7 +11486,7 @@ el('foldedFile').onchange=e=>{
  const file=e.target.files[0];e.target.value='';
  return openFoldedImage(file,foldedLook);
 };
-async function openFoldedImage(file,lookDraft){
+async function openFoldedImage(file,lookDraft,sourceUrl=''){
  if(el('foldedDialog').open||foldedUploading)return;
  if(!file)return;
  let image;
@@ -11428,7 +11495,7 @@ async function openFoldedImage(file,lookDraft){
   image=await createImageBitmap(file);
   if(image.width>6000||image.height>6000)throw new Error('Choose an image up to 6,000 pixels per side.');
   if(el('foldedDialog').open||lookDraft&&(artDraft!==lookDraft||artDraft.index!==0))return;
-  foldedDraft={name:file.name.replace(/\.[^.]+$/,''),image,lookDraft};
+  foldedDraft={name:file.name.replace(/\.[^.]+$/,''),image,lookDraft,sourceUrl};
   image=null;
   el('foldedLayout').value=foldedDraft.image.width>foldedDraft.image.height?'side-by-side':'stacked';
   el('foldedLayout').onchange();
@@ -11505,22 +11572,27 @@ async function hostStandeeImages(images, button, status=button){
 el('foldedUse').onclick=async()=>{
  const draft=foldedDraft;
  if(!draft?.front||!draft.back||draft.uploading)return;
- const {name,front,back,lookDraft}=draft;
- const look={name:'Default',front:front.toDataURL('image/webp',.88),back:back.toDataURL('image/webp',.88)};
- if(!uploadedStandeeImage(look.front)||!uploadedStandeeImage(look.back))return;
- const editorIds=['foldedLayout','foldedSwap','foldedRotateFront','foldedRotateBack',...foldedTrimIds];
- foldedUploading=draft.uploading=true;
- for(const id of editorIds)el(id).disabled=true;
- try{[look.front,look.back]=await hostStandeeImages([look.front,look.back],el('foldedUse'),el('foldedStatus'))}
- catch(error){if(foldedDraft===draft)el('foldedStatus').textContent=error.message;return}
- finally{
-  foldedUploading=draft.uploading=false;
-  for(const id of editorIds)el(id).disabled=false;
+ const {name,front,back,lookDraft,sourceUrl}=draft;
+ const look=sourceUrl?{name:'Default',front:sourceUrl,back:sourceUrl,
+  frontCrop:foldedCropMetadata(0),backCrop:foldedCropMetadata(1),sameImage:false}:
+  {name:'Default',front:front.toDataURL('image/webp',.88),back:back.toDataURL('image/webp',.88)};
+ if(!sourceUrl){
+  if(!uploadedStandeeImage(look.front)||!uploadedStandeeImage(look.back))return;
+  const editorIds=['foldedLayout','foldedSwap','foldedRotateFront','foldedRotateBack',...foldedTrimIds];
+  foldedUploading=draft.uploading=true;
+  for(const id of editorIds)el(id).disabled=true;
+  try{[look.front,look.back]=await hostStandeeImages([look.front,look.back],el('foldedUse'),el('foldedStatus'))}
+  catch(error){if(foldedDraft===draft)el('foldedStatus').textContent=error.message;return}
+  finally{
+   foldedUploading=draft.uploading=false;
+   for(const id of editorIds)el(id).disabled=false;
+  }
  }
  if(foldedDraft!==draft||lookDraft&&artDraft!==lookDraft)return;
  el('foldedDialog').close();
  if(lookDraft){
-  Object.assign(lookDraft.looks[0],{front:look.front,back:look.back,sameImage:false});
+  Object.assign(lookDraft.looks[0],{front:look.front,back:look.back,sameImage:false,
+   ...(look.frontCrop?{frontCrop:look.frontCrop}:{}),...(look.backCrop?{backCrop:look.backCrop}:{})});
   showLook();draw();
  }else placeToken({name,icon:'◆',color:'#dbb66d',looks:[look],activeLook:0});
 };
@@ -16143,6 +16215,21 @@ function hostedImage(value){
  if(url.protocol!=='https:'||url.username||url.password)throw Error();
  return url.href;
 }
+function validFoldedCrop(value){
+ if(!value||typeof value!=='object'||!Array.isArray(value.region)||value.region.length!==5||
+  !Array.isArray(value.crop)||value.crop.length!==4||!Array.isArray(value.canvas)||value.canvas.length!==2||
+  !Array.isArray(value.placement)||value.placement.length!==4)return false;
+ const [x,y,width,height,turns]=value.region,[left,top,cropWidth,cropHeight]=value.crop;
+ const [canvasWidth,canvasHeight]=value.canvas,[placeX,placeY,drawWidth,drawHeight]=value.placement;
+ if(![x,y,width,height,turns,left,top,cropWidth,cropHeight,canvasWidth,canvasHeight,placeX,placeY,drawWidth,drawHeight].every(Number.isFinite))return false;
+ const turnedWidth=turns%2?height:width,turnedHeight=turns%2?width:height;
+ return Number.isInteger(x)&&x>=0&&Number.isInteger(y)&&y>=0&&Number.isInteger(width)&&width>0&&width<=6000&&
+  Number.isInteger(height)&&height>0&&height<=6000&&Number.isInteger(turns)&&turns>=0&&turns<4&&
+  Number.isInteger(left)&&left>=0&&Number.isInteger(top)&&top>=0&&Number.isInteger(cropWidth)&&cropWidth>0&&
+  Number.isInteger(cropHeight)&&cropHeight>0&&left+cropWidth<=turnedWidth&&top+cropHeight<=turnedHeight&&
+  Number.isInteger(canvasWidth)&&canvasWidth>0&&canvasWidth<=576&&Number.isInteger(canvasHeight)&&canvasHeight>0&&canvasHeight<=576&&
+  placeX>=0&&placeY>=0&&drawWidth>0&&drawHeight>0&&placeX+drawWidth<=canvasWidth+1&&placeY+drawHeight<=canvasHeight+1;
+}
 function validLooks(t){
  if(t.looks===undefined)return t.activeLook===undefined;
  return Array.isArray(t.looks)&&t.looks.length>0&&t.looks.length<=40&&Number.isInteger(t.activeLook)&&t.activeLook>=0&&t.activeLook<t.looks.length&&t.looks.every(look=>{
@@ -16151,6 +16238,7 @@ function validLooks(t){
   if(look.artScale!==undefined&&(!Number.isFinite(look.artScale)||look.artScale<.25||look.artScale>3))return false;
   if(look.backFill!==undefined&&!['front','solid','gradient'].includes(look.backFill))return false;
   if(['backColor','backEnd'].some(key=>look[key]!==undefined&&!/^#[0-9a-f]{6}$/i.test(look[key])))return false;
+  if(['frontCrop','backCrop'].some(key=>look[key]!==undefined&&!validFoldedCrop(look[key])))return false;
   return ['front','back'].every(side=>{
    if(typeof look[side]!=='string')return false;
    if(look===t.looks[0]&&uploadedStandeeImage(look[side]))return true;
@@ -16282,7 +16370,10 @@ function readLook(){
   const controls=standeeLookControlState(),baseline=artDraft.originalLookControls?.get(artDraft.index);
   if(baseline&&JSON.stringify(controls)!==JSON.stringify(baseline)){artDraft.lookControlEdited??=new Set();artDraft.lookControlEdited.add(artDraft.index)}
   const previous=artDraft.looks[artDraft.index],artScale=Number(el('miniatureArtScale').value)/100;
- artDraft.looks[artDraft.index]={...(previous.base?{base:previous.base}:{}),...(artScale!==1?{artScale}:{}),name,front,back,sameImage:el('sameStandeeImage').checked,backFill,
+  artDraft.looks[artDraft.index]={...(previous.base?{base:previous.base}:{}),...(artScale!==1?{artScale}:{}),name,front,back,
+   ...(front===previous.front&&previous.frontCrop?{frontCrop:previous.frontCrop}:{}),
+   ...(back===previous.back&&previous.backCrop?{backCrop:previous.backCrop}:{}),
+   sameImage:el('sameStandeeImage').checked,backFill,
   backColor:el('standeeBackColor').value,backEnd:el('standeeBackEnd').value,
   ...(sideThickness?{sideThickness}:{})};
   el('artError').textContent='';return true;
@@ -16319,6 +16410,7 @@ function showLook(){
  el('sameStandeeImage').checked=!!sameImage;
  updateSameStandeeImage();
  el('defaultUploads').hidden=artDraft.index!==0;
+ el('managedLookFolded').hidden=artDraft.index!==0;
  el('artLookName').value=name;el('artFront').value=uploadedStandeeImage(front)?'':front;el('artBack').value=uploadedStandeeImage(back)?'':back;
  el('artFront').placeholder=uploadedStandeeImage(front)?'Uploaded front image':artDraft.index===0?'art/standee-front.png':'https://…';
  el('artBack').placeholder=uploadedStandeeImage(back)?'Uploaded back image':artDraft.index===0?'art/standee-back.png':'https://…';

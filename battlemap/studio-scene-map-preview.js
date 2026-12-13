@@ -28,8 +28,9 @@ function sceneMapPreviewPieces(map){
   outlines.push({points:flattenWallPath(wall).samples.map(sample=>sample.p.slice(0,2)),color:wall.color,
    z:(wall.z??0)+(wall.height??2),closed:!!wall.closed,stroke:wall.thickness??.15});
  }
- const floor=appearance?.ground==='image'&&typeof appearance.groundImage==='string'&&appearance.groundImage&&!style.floorImageHidden?{
-  src:appearance.groundImage,
+ const floorSource=appearance?.floorImageVariants?.[appearance.floorImageVariant]||appearance?.groundImage||appearance?.floorImageVariants?.light||'';
+ const floor=appearance?.ground==='image'&&typeof floorSource==='string'&&floorSource&&!style.floorImageHidden?{
+  src:floorSource,
   x:(appearance.floorImage?.x??grid.width*2.5)/5,
   y:(appearance.floorImage?.y??grid.depth*2.5)/5,
   width:(appearance.floorImage?.width??grid.width*5)/5,

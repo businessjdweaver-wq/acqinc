@@ -4,6 +4,40 @@
   const catalog = root.RQCharacterCatalog;
   const { planRegistry, loadRegistry, approvedSpritePaths, creatureSizeMetadata } = root.RQContentRegistry;
 
+  const threeStarPresets = ['three-star-siege','three-star-hunt','three-star-storm'];
+  const presetSources = ['sandbox-iron-brood','sandbox-drowned-hunt','sandbox-fallen-constellation'];
+  const presetTitles = ['Three-star · Siege Line','Three-star · Veiled Hunt','Three-star · Thunder Court'];
+
+  function threeStarHeroes() {
+    return new Map(root.RQThreeStar.roster.map(record =>
+      [record.id, root.RQThreeStar.character(record,catalog.tileColorNames)]));
+  }
+
+  function describeThreeStar(power,level,mastery) {
+    const numeric = power[5].effects.find(([kind,base]) =>
+      typeof base === 'number' && ['hit','splash','split','heal','phantom','ward','intercept','mark','dazzle','ash','defense','repair'].includes(kind));
+    if (power[5].effects[0][0] === 'phantom') {
+      const hp = root.RQThreeStar.output(power[5].effects[0][1],level,mastery);
+      const counter = root.RQThreeStar.output([0,10,20,30][mastery-1],level,1);
+      return 'Summon a shared Steel Badger barrier with ' + hp + ' HP. ' +
+        (counter ? 'Retaliates for ' + counter + ' damage each time it absorbs damage.' : 'Retaliation unlocks at mastery 2.');
+    }
+    return power[3] + (numeric ? ' Scaled primary value: ' + root.RQThreeStar.output(numeric[1],level,mastery) + '.' : '');
+  }
+
+  function threeStarEnemyPower(power) {
+    if (!power) return power;
+    const damageKeys = ['damage','impactDamage','retaliation','heal','baseDamage','bonusDamage','finish','startDamage'];
+    const correction = value => Math.round(value * 1.5);
+    const copy = { ...power };
+    for (const key of damageKeys) if (typeof copy[key] === 'number') copy[key] = correction(copy[key]);
+    if (['damage','heal','damage-all','heal-all','countdown','ranked-strike','shove-strike','radiant-strike','psychic-blade','siphon','salvage-special','corvin-traps','chowmp','constellation'].includes(copy.effect) &&
+        typeof copy.amount === 'number') copy.amount = correction(copy.amount);
+    if (copy.effects) copy.effects = copy.effects.map(threeStarEnemyPower);
+    if (copy.levels) copy.levels = copy.levels.map(level => threeStarEnemyPower({ ...level, effect: copy.effect }));
+    return copy;
+  }
+
   async function readJson(path) {
     const response = await fetch(root.RQRelease.url(path), { redirect: 'error' });
     if (!response.ok) throw new Error(path + ' returned HTTP ' + response.status);
@@ -38,6 +72,21 @@
             ...creatureSizeMetadata(enemy),
             name: enemy.name, max: enemy.hp, icon: record.ai === 'monster' ? '⚔️' : '🪙',
             sandboxSprite: sprites.get(enemy.spriteId), sandboxPower: enemy.power, sandboxPowers: enemy.powers || (record.ai === 'monster' ? [enemy.power] : undefined)
+          }))
+        });
+      }
+    }
+    if (root.RQThreeStar) {
+      for (const [id,hero] of threeStarHeroes()) heroes.set(id,hero);
+      for (const [index,id] of threeStarPresets.entries()) {
+        const source = enemyParties.get(presetSources[index]);
+        if (!source) continue;
+        enemyParties.set(id, {
+          ...source,id,name:presetTitles[index],foes:source.foes.map(foe => ({
+            ...foe,max:Math.round(foe.max*1.45),sandboxPower:threeStarEnemyPower(foe.sandboxPower),
+            sandboxPowers:[...foe.sandboxPowers?.map(threeStarEnemyPower)||[],
+              ...(index===0&&foe===source.foes[0]?[{name:'Siege Charge',effect:'countdown',color:4,cost:6,duration:2,amount:55}]:[]),
+              ...(index===2&&foe===source.foes[1]?[{name:'Thunderclap',effect:'damage-all',color:1,cost:6,amount:27}]:[])]
           }))
         });
       }
@@ -106,5 +155,5 @@
     }) };
   }
 
-  root.RQSandboxCharacters = Object.freeze({ load, pattern, describe, seededRandom, resolveMonsterPower, resolveMonsterParty });
+  root.RQSandboxCharacters = Object.freeze({ load, pattern, describe, seededRandom, resolveMonsterPower, resolveMonsterParty, threeStarHeroes, describeThreeStar, threeStarPresets });
 })(window);
