@@ -1986,10 +1986,11 @@ function layoutPixelSpriteStage(){
   encounterSpriteCamera=Math.min(candidateCamera,118/tallest);
  }
  const camera=adaptive?(spriteLab.enabled?candidateCamera:encounterSpriteCamera??candidateCamera):1;
- const visibleSpan=group=>group.reduce((sum,f)=>sum+f.w*(f.down?camera:Math.max(camera,minimumVisibleHeight/f.h)),0);
+ const visibleSpan=group=>span(group.map(f=>({...f,w:f.w*(f.down?camera:Math.max(camera,minimumVisibleHeight/f.h))})));
  const allySpan=visibleSpan(measured[0]),enemySpan=visibleSpan(measured[1]);
- const free=Math.max(0,width-20-allySpan-enemySpan);
- const candidateAnchors={seam:10+allySpan+free/2,gap:Math.min(8,free/Math.max(1,2*(factions[0].nodes.length+factions[1].nodes.length-2)))};
+ const available=Math.max(1,width-28);
+ const seam=14+available*(allySpan+enemySpan>0?allySpan/(allySpan+enemySpan):.5);
+ const candidateAnchors={seam:Math.max(width*.30,Math.min(width*.60,seam))};
  if(adaptive&&!spriteLab.enabled&&encounterSpriteCamera!==null&&encounterSpriteAnchors===null)encounterSpriteAnchors=candidateAnchors;
  const anchors=adaptive&&!spriteLab.enabled?encounterSpriteAnchors??candidateAnchors:candidateAnchors;
  const extraHeight=0;
@@ -2099,24 +2100,30 @@ function layoutPixelSpriteStage(){
     f.height=Math.max(minimumVisibleHeight,mediumHeight*sizeOf(f.node)*depthAt(count,i)*camera)/opaqueFraction(f.img);
     f.width=f.height*ratio;
    }
-   const front=figures[count-1];
-   const {seam,gap}=anchors;
-   // Keep the encounter seam fixed; use each faction's own space for rank spacing.
-   const clearance=10, edge=4;
-   const inner=forward===1?seam-clearance:seam+clearance;
-   const capacity=Math.max(1,forward===1?inner-edge:width-edge-inner);
-   const total=figures.reduce((sum,f)=>sum+f.width,0);
-   const rankGap=count>1?Math.min(18,Math.max(-Math.min(...figures.map(f=>f.width))*.35,(capacity-total)/(count-1))):0;
-   // Center a lone enemy within its reserved side, without moving allies or changing scale.
-   positions[count-1]=forward===1?inner-front.width:inner+(count===1?Math.max(0,(capacity-front.width)/2):0);
-   for(let i=count-2;i>=0;i--){
-    positions[i]=forward===1?positions[i+1]-figures[i].width-rankGap:positions[i+1]+figures[i+1].width+rankGap;
+   // Fit painted bounds, not transparent canvases. Keep the front rank on
+   // the inner edge and distribute rear ranks toward the outer edge.
+   const edge=4, clearance=6;
+   const seam=Math.max(width*.30,Math.min(width*.60,anchors.seam));
+   const lo=forward===1?edge:seam+clearance;
+   const hi=forward===1?seam-clearance:width-edge;
+   const capacity=Math.max(1,hi-lo);
+   const bounds=figures.map(f=>{
+    const shape=silhouette(f.img),rows=shape?.rows.filter(Boolean)||[];
+    const left=rows.length?Math.min(...rows.map(row=>row[0]))*f.width/shape.w:0;
+    const right=rows.length?(Math.max(...rows.map(row=>row[1]))+1)*f.width/shape.w:f.width;
+    return {left,right,w:right-left};
+   });
+   const total=bounds.reduce((sum,f)=>sum+f.w,0);
+   const gap=count>1?Math.min(12,(capacity-total)/(count-1)):0;
+   let cursor=forward===1?hi:lo;
+   for(let i=count-1;i>=0;i--){
+    const f=bounds[i];
+    const desired=forward===1?cursor-f.w:cursor;
+    const paintedLeft=Math.max(lo,Math.min(Math.max(lo,hi-f.w),desired));
+    positions[i]=paintedLeft-f.left;
+    cursor=forward===1?paintedLeft-gap:paintedLeft+f.w+gap;
    }
-   // If the formation is exceptionally wide, compress spacing only, never sprite dimensions.
-   if(count>1&&total+rankGap*(count-1)>capacity){
-    const compressed=(capacity-total)/(count-1);
-    for(let i=count-2;i>=0;i--)positions[i]=forward===1?positions[i+1]-Math.max(0,figures[i].width+compressed):positions[i+1]+Math.max(0,figures[i+1].width+compressed);
-   }
+   if(count===1&&forward===-1)positions[0]=lo+Math.max(0,(capacity-bounds[0].w)/2)-bounds[0].left;
   }else if(!receding){
    // Wide-enemy contingency: prioritize three readable silhouettes over
    // matching the height of upright heroes. All scaling preserves aspect ratio.
