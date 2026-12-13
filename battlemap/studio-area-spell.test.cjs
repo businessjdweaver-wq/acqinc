@@ -211,7 +211,10 @@ test('area eligibility rejects defeated enemies in preview, capture and apply', 
 test('AoE targeting uses amber outlines and does not tint standees as manually targeted', () => {
   const targeted = extract(engine, 'function standeeIsTargeted(', 'function shadowLevel(');
   assert.doesNotMatch(targeted, /areas\.some|areaPreview|isPendingAreaTarget/);
+  assert.doesNotMatch(targeted, /manualTarget/);
+  assert.match(targeted, /visibleStandeeAura\(token\)/);
   assert.match(engine, /const areaTarget=isPendingAreaTarget\(p\)/);
+  assert.match(engine, /p\.manualTarget&&!p\.incognito&&!p\.conditions\?\.includes\('invisible'\)/);
   assert.match(engine, /ctx\.strokeStyle='#ffc04d';ctx\.lineWidth=2\.5\*scale;ctx\.setLineDash/);
   const webgl = fs.readFileSync(path.join(__dirname, 'studio-webgl.js'), 'utf8');
   assert.match(webgl, /const targeted=standeeIsTargeted\(token\)/);

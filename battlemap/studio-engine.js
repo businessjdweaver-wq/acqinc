@@ -959,8 +959,7 @@ function visibleStandeeAura(token){
  return {shape:'sphere',size:token.aura.radius/5,origin,angle:0,auraColor:token.aura.color};
 }
 function standeeIsTargeted(p){
- return !!p.manualTarget||
-  tokens.some(token=>{
+ return tokens.some(token=>{
    if(token===p||!token.aura||movementSide(token)===movementSide(p))return false;
    const aura=visibleStandeeAura(token);
    return aura!==null&&areaCoversStandee(aura,p);
