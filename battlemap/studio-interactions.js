@@ -3456,7 +3456,6 @@ function standeeVision(token){
  return token.conditions?.includes('blinded')?'blind':token.darkvision>0?'dark':'regular';
 }
 let hudConditionToken=null,hudHoverFloor=0,hudHoverTouched=false;
-const playerStatusConditions=new Set('prone grappled restrained stunned paralyzed petrified incapacitated poisoned blinded deafened invisible obscured exhaustion unconscious dead concentrating charmed frightened blue green yellow'.split(' '));
 function updateHudHoverAltitude(){
  el('hudHoverAltitudeRow').hidden=!el('hudHover').checked;
  el('hudHoverAltitudeValue').value=el('hudHoverAltitude').value+' ft';
@@ -3473,11 +3472,10 @@ el('hudConditions').onclick=()=>{
   const group=source.cloneNode(true);
   for(const label of group.querySelectorAll('label')){
    const input=label.querySelector('input[data-condition]');
-   if(!input||['red','violet'].includes(input.value)){label.remove();continue}
+   if(!input){label.remove();continue}
    label.removeAttribute('id');
-   input.checked=token.conditions?.includes(input.value)||false;
-   input.disabled=readOnly||player&&!playerStatusConditions.has(input.value);
-   if(player&&!playerStatusConditions.has(input.value))label.title='Managed by the DM or spell controls';
+   input.checked=hasMarker(token,input);
+   input.disabled=readOnly;
   }
   list.append(group);
  }
