@@ -16345,6 +16345,7 @@ function showLook(){
  el('sameStandeeImage').checked=!!sameImage;
  updateSameStandeeImage();
  el('defaultUploads').hidden=artDraft.index!==0;
+ el('managedLookFolded').hidden=artDraft.index!==0;
  el('artLookName').value=name;el('artFront').value=uploadedStandeeImage(front)?'':front;el('artBack').value=uploadedStandeeImage(back)?'':back;
  el('artFront').placeholder=uploadedStandeeImage(front)?'Uploaded front image':artDraft.index===0?'art/standee-front.png':'https://…';
  el('artBack').placeholder=uploadedStandeeImage(back)?'Uploaded back image':artDraft.index===0?'art/standee-back.png':'https://…';

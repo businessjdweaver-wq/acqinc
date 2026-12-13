@@ -5871,6 +5871,27 @@ function chooseManagedLook(side){
   el('artError').textContent='Image selected. Apply the standee changes to save it.';
  });
 }
+el('managedLookFolded').onclick=()=>{
+ if(!artDraft||artDraft.index!==0||!readLook())return;
+ const draft=artDraft,index=draft.index;
+ showManagedImages(async url=>{
+  if(artDraft!==draft||!el('standeeArtDialog').open||draft.index!==index)return;
+  el('artError').textContent='Loading folded sheet…';
+  try{
+   const response=await fetch(url,{credentials:'same-origin',signal:AbortSignal.timeout(20000)});
+   if(!response.ok)throw Error('Could not load that image from Image Manager.');
+   const blob=await response.blob(),path=new URL(url,location.href).pathname;
+   const type=blob.type||(/\.png$/i.test(path)?'image/png':'image/webp');
+   if(blob.size>8000000||!['image/png','image/webp'].includes(type))throw Error('Choose a PNG or WebP under 8 MB.');
+   const file=new File([blob],path.split('/').pop()||'folded-sheet.webp',{type});
+   if(artDraft!==draft||!el('standeeArtDialog').open||draft.index!==index)return;
+   el('artError').textContent='';
+   await openFoldedImage(file,draft);
+  }catch(error){
+   if(artDraft===draft&&el('standeeArtDialog').open)el('artError').textContent=error.message||'Could not load the selected folded sheet.';
+  }
+ });
+};
 function renderManagedPin(){
  const image=el('journalManagedPreview');
  image.hidden=!journalDraft?.image;
