@@ -263,14 +263,15 @@ test('area eligibility rejects defeated enemies in preview, capture and apply', 
   assert.match(interactions, /token=resolve\(row\.id\);return \{\.\.\.row,token:areaSpellEligible\(token,healing\)\?token:null\}/);
 });
 
-test('AoE targeting uses amber outlines and does not tint standees as manually targeted', () => {
+test('AoE targeting uses a separate red outline and does not tint standees as manually targeted', () => {
   const targeted = extract(engine, 'function standeeIsTargeted(', 'function shadowLevel(');
   assert.doesNotMatch(targeted, /areas\.some|areaPreview|isPendingAreaTarget/);
   assert.doesNotMatch(targeted, /manualTarget/);
   assert.match(targeted, /visibleStandeeAura\(token\)/);
   assert.match(engine, /const areaTarget=isPendingAreaTarget\(p\)/);
   assert.match(engine, /p\.manualTarget&&!p\.incognito&&!p\.conditions\?\.includes\('invisible'\)/);
-  assert.match(engine, /ctx\.strokeStyle='#ffc04d';ctx\.lineWidth=2\.5\*scale;ctx\.setLineDash/);
+  assert.match(engine, /areaTargetStationaryFaces=.*areaTargetMovingFaces/);
+  assert.match(engine, /function paintAreaTargetMarks\(\)[\s\S]*?strokeStyle='#e3363f'/);
   const webgl = fs.readFileSync(path.join(__dirname, 'studio-webgl.js'), 'utf8');
   assert.match(webgl, /const targeted=standeeIsTargeted\(token\)/);
 });
@@ -293,9 +294,9 @@ test('ordinary clone paths clear pool IDs; linked-life duplication preserves its
   assert.match(interactions, /if\(mode==='life'\)\{source\.hpPoolId\?\?=crypto\.randomUUID\(\);clone\.hpPoolId=source\.hpPoolId\}/);
 });
 
-test('visible build marker and cache-busting references share v1.850', () => {
-  assert.match(index, /id="battlemapBuild">v1\.850<\/span>/);
-  assert.match(index, /studio\.css\?build=1\.850/);
-  assert.match(index, /studio-bootstrap\.js\?build=1\.850/);
-  assert.doesNotMatch(index, /build=1\.849|id="battlemapBuild">v1\.849/);
+test('visible build marker and cache-busting references share v1.851', () => {
+  assert.match(index, /id="battlemapBuild">v1\.851<\/span>/);
+  assert.match(index, /studio\.css\?build=1\.851/);
+  assert.match(index, /studio-bootstrap\.js\?build=1\.851/);
+  assert.doesNotMatch(index, /build=1\.850|id="battlemapBuild">v1\.850/);
 });

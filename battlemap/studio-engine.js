@@ -722,6 +722,60 @@ const squadBadges={
 function standeeBloodLevel(p){const hp=Number(p.hp),max=Number(p.maxHp);if(p.hp!=null&&p.maxHp!=null&&Number.isFinite(hp)&&Number.isFinite(max)&&max>0)return hp<=0?0:hp/max<=.1?3:hp/max<=.25?2:hp/max<=.5?1:0;if(roomProfile?.gm===false&&Number.isInteger(p.woundSeverity)&&p.woundSeverity>=0&&p.woundSeverity<=3)return p.woundSeverity;return 0}
 const statusMarks=[];
 let pinnedStatus=null;
+let areaTargetStationaryFaces=[],areaTargetMovingFaces=[];
+let areaTargetMarkFrame=null;
+function areaTargetOverlay(){
+ let overlay=el('areaTargetOverlay');
+ if(!overlay){
+  overlay=document.createElement('canvas');overlay.id='areaTargetOverlay';overlay.setAttribute('aria-hidden','true');
+  overlay.style.cssText='position:absolute;inset:0;pointer-events:none;background:transparent;border:0;z-index:1';
+  canvas.after(overlay);
+ }
+ return overlay;
+}
+function clearAreaTargetMarks(){
+ areaTargetStationaryFaces=[];areaTargetMovingFaces=[];
+ const overlay=el('areaTargetOverlay');
+ if(overlay){overlay.getContext('2d')?.clearRect(0,0,overlay.width,overlay.height);overlay.hidden=true}
+ if(areaTargetMarkFrame!==null){cancelAnimationFrame(areaTargetMarkFrame);areaTargetMarkFrame=null}
+}
+function paintAreaTargetMarks(){
+ areaTargetMarkFrame=null;
+ const areaTargetMarkFaces=areaTargetStationaryFaces.concat(areaTargetMovingFaces);
+ const overlay=areaTargetOverlay();
+ if(!areaTargetMarkFaces.length||document.hidden){
+  const active=overlay.getContext('2d');
+  active?.clearRect(0,0,overlay.width,overlay.height);
+  overlay.hidden=true;
+  return;
+ }
+ const width=canvas.width,height=canvas.height;
+ if(overlay.width!==width)overlay.width=width;
+ if(overlay.height!==height)overlay.height=height;
+ overlay.hidden=false;
+ overlay.style.transform=canvas.style.transform;
+ overlay.style.transformOrigin=canvas.style.transformOrigin;
+ const mark=overlay.getContext('2d'),scaleX=width/W,scaleY=height/H,scale=markerScale(S);
+ mark.setTransform(scaleX,0,0,scaleY,0,0);mark.clearRect(0,0,W,H);
+ const phase=-(performance.now()/90)*scale;
+ for(const face of areaTargetMarkFaces){
+  const points=face.flat?null:face.projected;
+  mark.save();mark.beginPath();
+  if(face.flat){mark.ellipse(face.flat[0],face.flat[1],face.flat[2]+3*scale,face.flat[2]+3*scale,0,0,Math.PI*2)}
+  else if(points?.length){points.forEach(([x,y],index)=>index?mark.lineTo(x,y):mark.moveTo(x,y));mark.closePath()}
+  else{mark.restore();continue}
+  mark.lineWidth=4.5*scale;mark.strokeStyle='#591a20';mark.setLineDash([4*scale,2.5*scale]);mark.lineDashOffset=phase;mark.stroke();
+  mark.lineWidth=2.5*scale;mark.strokeStyle='#e3363f';mark.stroke();mark.restore();
+ }
+ areaTargetMarkFrame=requestAnimationFrame(paintAreaTargetMarks);
+}
+function scheduleAreaTargetMarks(){
+ if(areaTargetMarkFrame===null)areaTargetMarkFrame=requestAnimationFrame(paintAreaTargetMarks);
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&areaTargetMarkFrame!==null){cancelAnimationFrame(areaTargetMarkFrame);areaTargetMarkFrame=null}
+ else if(!document.hidden&&(areaTargetStationaryFaces.length||areaTargetMovingFaces.length))scheduleAreaTargetMarks();
+});
 function statusAt(e){
  const [x,y]=coords(e);
  return statusMarks.findLast(mark=>Math.hypot(x-mark.x,y-mark.y)<=mark.radius);
@@ -738,7 +792,7 @@ function statusTooltip(mark){
 function drawStandeeMarks(source=faces,reset=true){
  const timing=performanceDraw?(performanceDraw.standeeMarkParts??={targetLinksMs:0,preparationMs:0,paintMs:0}):null;
  let linksByStandee;
- if(reset)statusMarks.length=0;
+ if(reset){statusMarks.length=0;areaTargetStationaryFaces=[];areaTargetMovingFaces=[]}
  for(const f of source){
   if(!f.standee||f.dead||dimensionDoorHidden.has(f.p.roomId)||standeeObscured(f.p))continue;
   if(!linksByStandee){
@@ -753,19 +807,13 @@ function drawStandeeMarks(source=faces,reset=true){
   const blood=standeeBloodLevel(p);
   const manual=p.manualTarget&&!p.incognito&&!p.conditions?.includes('invisible');
   const areaTarget=isPendingAreaTarget(p);
+  if(areaTarget)(reset?areaTargetStationaryFaces:areaTargetMovingFaces).push(f.flat?{flat:[...f.flat]}:{projected:f.projected.map(point=>[...point])});
   if(!manual&&!areaTarget&&!links.length&&!marks.length&&!squad&&!blood&&!p.torch){
    if(timing)timing.preparationMs+=performance.now()-prepareStart;
    continue;
   }
   const [left,right]=f.projected,center=f.miniatureMarkX??(left[0]+right[0])/2;
   const scale=markerScale(f.baseWidth),y=(f.artTop??left[1])-10*scale;
-  if(areaTarget){
-   const baseY=f.flat?f.flat[1]:f.projected[2][1]+f.baseWidth*.1;
-   ctx.save();ctx.beginPath();
-   if(f.flat)ctx.ellipse(f.flat[0],f.flat[1],f.flat[2]+2*scale,f.flat[2]*.72+2*scale,0,0,Math.PI*2);
-   else ctx.ellipse(center,baseY,f.baseWidth*.58,f.baseWidth*.24,0,0,Math.PI*2);
-   ctx.strokeStyle='#ffc04d';ctx.lineWidth=2.5*scale;ctx.setLineDash([4*scale,2.5*scale]);ctx.stroke();ctx.restore();
-  }
   const icons=[...(manual?[{color:'#d83336',bullseye:true}]:[]),...links,...marks.map(id=>({id,icon:standeeConditions[id],color:conditionColors[id]})),...(squad?[{...squad,squad:true}]:[]),...(blood?[{icon:'♦'.repeat(blood),color:'#9e171b',blood:true}]:[]),...(p.torch?[{torch:true}]:[])];
   if(timing)timing.preparationMs+=performance.now()-prepareStart;
   const paintStart=timing?performance.now():0;
@@ -8780,7 +8828,7 @@ function paintRaisedPlatformOutline(face){
 }
 function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=null){
  const {width,height}=canvas.getBoundingClientRect();
- if(!width||!height)return;
+ if(!width||!height){clearAreaTargetMarks();return}
  const quality=preferences.graphicsQuality;
  const showTerrainTextures=preferences.graphicsTextures;
  const preserveCameraTextures=cameraPreview&&cameraPanPreview||action==='Test: Pan preview'||action==='Test: Orbit preview';
@@ -9881,6 +9929,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   playerStandeeFrame={view:standeeLayerViewKey(),faces:playerStandeeFaces,cover,lighting:showLighting,blockers};
   paintPlayerStandees(topDownStandeePreview);
  }else if(!useStandeeLayer)playerStandeeFrame=null;
+ if(areaTargetStationaryFaces.length||areaTargetMovingFaces.length)scheduleAreaTargetMarks();
+ else clearAreaTargetMarks();
  if(pinnedStatus)pinnedStatus=statusMarks.find(mark=>mark.token===pinnedStatus.token&&mark.id===pinnedStatus.id);
  statusTooltip(pinnedStatus);
  const standeeReadouts=drawStandeeNames();
