@@ -52,6 +52,13 @@ test('physical projection keeps walls, rooms and floor artwork and ignores gamep
  assert.notDeepEqual(project({...map,areas:[{...style,floorImageHidden:true},room]}),model);
 });
 
+test('physical previews use the selected floor image variant',()=>{
+ const {project}=previewFixture();
+ const model=project({areas:[{shape:'appearance',appearance:{ground:'image',groundImage:'light.jpg',
+  floorImageVariants:{light:'light.jpg',dark:'dark.jpg'},floorImageVariant:'dark'}}]});
+ assert.equal(model.floor.src,'dark.jpg');
+});
+
 test('raster previews are bounded and draw a floor image before terrain',async()=>{
  const {draws,project,render}=previewFixture();
  const model=project({
