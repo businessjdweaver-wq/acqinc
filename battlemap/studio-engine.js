@@ -14984,7 +14984,7 @@ function createMapHandle(){
 let mapHandlePointer=null,hoveredMapHandle=null;
 function objectHandlesBlocked(){return !!(carry||moveConfirmPending)}
 
-let standeeAltitudeHandles=null,standeeHoverPaint=null;
+let standeeAltitudeHandles=null,standeeAltitudeDrag=null,standeeHoverPaint=null;
 function setHoveredStandee(next){
  const previous=hoveredStandee;
  if(previous===next)return;
@@ -15012,11 +15012,17 @@ function standeeAltitudeBridgeAt(x,y){
  return x>=left&&x<=right&&y>=top&&y<=bottom?group.token:null;
 }
 function clearStandeeAltitudeHandles(){
+ finishStandeeAltitudeDrag();
  if(!standeeAltitudeHandles)return;
  for(const button of standeeAltitudeHandles.buttons)button.remove();
  standeeAltitudeHandles=null;
 }
 function updateStandeeAltitudeHandles(){
+ if(standeeAltitudeDrag){
+  const {token,scene,origin}=standeeAltitudeDrag;
+  if(scene===currentSceneId&&token.z===origin&&!altitudeControlsBlocked()&&canAdjustStandeeAltitude(token))return;
+  clearStandeeAltitudeHandles();
+ }
  if(!mapHandlePointer||altitudeControlsBlocked()){
   clearStandeeAltitudeHandles();return;
  }
@@ -15047,9 +15053,15 @@ function updateStandeeAltitudeHandles(){
    const button=createMapHandle(),label=direction>0?'Ascend':'Descend';
    button.dataset.standeeAltitude=String(direction);
    button.textContent=direction>0?'↑':'↓';
-   button.setAttribute('aria-label',label+' 5 feet. Shift-click for 1 foot.');
-   button.title=label+' 5 ft · Shift-click for 1 ft';
-   button.onclick=event=>{void adjustStandeeAltitude(token,direction*(event.shiftKey?0.2:1))};
+   button.setAttribute('aria-label',label+' · Drag vertically to adjust altitude');
+   button.title='Drag vertically to adjust altitude';
+   button.onpointerdown=event=>beginStandeeAltitudeDrag(event,button,token);
+   button.onkeydown=event=>{
+    const step=event.key==='ArrowUp'?.2:event.key==='ArrowDown'?-.2:0;
+    if(!step)return;
+    event.preventDefault();event.stopPropagation();
+    void adjustStandeeAltitude(token,Number((token.z+step).toFixed(8)));
+   };
    return button;
   });
   standeeAltitudeHandles={token,scene:currentSceneId,buttons};
@@ -15060,6 +15072,67 @@ function updateStandeeAltitudeHandles(){
   button.style.top=centerY+(index?span:-span)+'px';
  }
 }
+
+function beginStandeeAltitudeDrag(event,button,token){
+ if(event.button!==0||standeeAltitudeDrag||roomMoving||altitudeControlsBlocked()||!canAdjustStandeeAltitude(token))return;
+ event.preventDefault();
+ visionMarkers.setPointerCapture(event.pointerId);
+ const readout=document.createElement('output');
+ readout.className='standee-altitude-preview';
+ readout.hidden=true;
+ visionMarkers.append(readout);
+ standeeAltitudeDrag={button,token,scene:currentSceneId,origin:token.z,
+  pointerId:event.pointerId,startY:event.clientY,pixelsPerUnit:Math.max(12,S*(topDown?1:Math.cos(tilt))),readout};
+ button.setAttribute('data-dragging','');
+}
+function previewStandeeAltitudeDrag(event){
+ const gesture=standeeAltitudeDrag;
+ if(!gesture||gesture.pointerId!==event.pointerId)return;
+ const {button,token,origin,startY,pixelsPerUnit,readout}=gesture;
+ const pixels=startY-event.clientY;
+ const z=Math.abs(pixels)<4?origin:Math.min(maxHeight-1,Math.max(0,Math.round((origin+pixels/pixelsPerUnit)*50)/50));
+ if(z===gesture.z)return;
+ gesture.z=z;
+ button.style.translate=z===origin?'':'0 '+((origin-z)*pixelsPerUnit)+'px';
+ if(z===origin){readout.hidden=true;return}
+ const destination={...token,z};
+ const allowed=!!standeeAltitudeSegment(token,destination);
+ const [x,y]=point(...basePoint(destination));
+ readout.style.left=Math.max(55,Math.min(W-55,x))+'px';
+ readout.style.top=Math.max(24,Math.min(H-5,y-10))+'px';
+ readout.textContent=(Math.round(z*50)/10)+' ft'+(allowed?'':' · Blocked');
+ readout.toggleAttribute('data-blocked',!allowed);
+ readout.hidden=false;
+}
+function finishStandeeAltitudeDrag(event=null,commit=false){
+ const gesture=standeeAltitudeDrag;
+ if(!gesture||event&&gesture.pointerId!==event.pointerId)return;
+ if(commit)previewStandeeAltitudeDrag(event);
+ standeeAltitudeDrag=null;
+ gesture.readout.remove();
+ gesture.button.removeAttribute('data-dragging');
+ gesture.button.style.translate='';
+ if(visionMarkers.hasPointerCapture(gesture.pointerId))visionMarkers.releasePointerCapture(gesture.pointerId);
+ if(event){
+  const target=document.elementFromPoint(event.clientX,event.clientY);
+  mapHandlePointer=target&&canvas.parentElement.contains(target)?event:null;
+ }
+ if(commit&&gesture.scene===currentSceneId&&gesture.token.z===gesture.origin&&gesture.z!==gesture.origin)
+  void adjustStandeeAltitude(gesture.token,gesture.z);
+ if(event)updateStandeeAltitudeHandles();
+}
+
+for(const type of ['pointermove','pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,event=>{
+ if(standeeAltitudeDrag?.pointerId!==event.pointerId)return;
+ event.stopPropagation();
+ if(type==='pointermove')previewStandeeAltitudeDrag(event);
+ else finishStandeeAltitudeDrag(event,type==='pointerup');
+},true);
+window.addEventListener('keydown',event=>{
+ if(!standeeAltitudeDrag||event.key!=='Escape')return;
+ event.preventDefault();event.stopPropagation();
+ finishStandeeAltitudeDrag();
+},true);
 
 function standeeAltitudeSegment(token,destination){
  if(!canAdjustStandeeAltitude(token)||destination.z+1>maxHeight||
@@ -15082,15 +15155,18 @@ function standeeAltitudeSegment(token,destination){
      (end[2]>start[2]?start[2]>=bottom:start[2]+height<=top))return false;
   return footprintsOverlap(footprint,terrainFootprint(piece));
  });
- return blocked?null:segment;
+ if(blocked||tokens.some(other=>other!==token&&!other.conditions?.includes('dead')&&
+    other.z+dimensions(other)[2]>low+1e-7&&other.z<high-1e-7&&footprintsOverlap(footprint,terrainFootprint(other))))return null;
+ return segment;
 }
-async function adjustStandeeAltitude(token,step){
+async function adjustStandeeAltitude(token,z){
  if(standeeAltitudeHandles?.token!==token||standeeAltitudeHandles.scene!==currentSceneId||
     altitudeControlsBlocked()||roomMoving||!canAdjustStandeeAltitude(token))return;
- const destination={...token,z:Number((token.z+step).toFixed(8))};
+ if(!Number.isFinite(z)||z===token.z)return;
+ const destination={...token,z};
  const segment=standeeAltitudeSegment(token,destination);
  if(!segment){message('That altitude is blocked or outside the map.');return}
- const messageForMove=(Number(segment.cost.toFixed(2)))+' ft '+(step>0?'ascended.':'descended.');
+ const messageForMove=(Number(segment.cost.toFixed(2)))+' ft '+(z>token.z?'ascended.':'descended.');
  if(roomProfile?.gm!==false){
   remember();token.z=destination.z;
   message(messageForMove);refresh('Standee altitude');
