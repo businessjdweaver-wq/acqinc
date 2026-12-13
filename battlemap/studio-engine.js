@@ -253,13 +253,13 @@ function wallVolume(p){
 function canOverlapWall(p,q){
  return wallVolume(p)&&(wallVolume(q)||q.type==='wall');
 }
-function valid(p,others=[...pieces,...tokens],ignore=selected,sceneAreas=areas,allowFurnitureOverlap=false,gmMovementOverride=false,wallOverlap=false){
+function valid(p,others=[...pieces,...tokens],ignore=selected,sceneAreas=areas,allowFurnitureOverlap=false,gmMovementOverride=false,wallOverlap=false,useMovementFloor=false){
  const [w,d,h]=dimensions(p,sceneAreas),onStair=stairSupportsStandee(p,others);
  if(p.type==='standee'&&!gmMovementOverride){
   const center=[p.x+w/2,p.y+d/2,p.z];
   if(pathWallSolids(sceneAreas).some(solid=>wallStopsMovement(solid)&&wallPrismInterval(solid,center,center,0,h)))return false;
  }
- const onMap=terrainFootprint(p,sceneAreas).every(([x,y])=>x>=-1e-8&&y>=-1e-8&&x<=sceneGrid(sceneAreas).width+1e-8&&y<=sceneGrid(sceneAreas).depth+1e-8);
+ const onMap=useMovementFloor?floorAcceptsDestination(p.x,p.y,w,d):terrainFootprint(p,sceneAreas).every(([x,y])=>x>=-1e-8&&y>=-1e-8&&x<=sceneGrid(sceneAreas).width+1e-8&&y<=sceneGrid(sceneAreas).depth+1e-8);
  const source=ignore?.type==='standee'?ignore:carry?.members?.find(t=>t.roomId===p.roomId)||carry?.piece;
  const centerLanding=onStair||p.type==='standee'&&!p.flying&&source?.type==='standee'&&p.z!==source.z&&Math.abs(p.z-source.z)<=1+1e-7&&flatCenterSupportsStandee(p,others);
  return onMap&&p.z>=0&&p.z+h<=maxHeight&&(gmMovementOverride||(centerLanding||supported(p,others,sceneAreas))&&((allowFurnitureOverlap&&isFurniture(p))||others.every(q=>{
@@ -10899,7 +10899,7 @@ async function commitCarry(confirmedAt=performance.now()){
  }
  route=null;carry=null;ghost=null;message('Move confirmed.');refresh();
 }
-async function moveRoomStandee(piece,destination){
+async function moveRoomStandee(piece,destination,recheck=null){
  const profile=roomProfile,sceneId=roomState.sceneId,testing=roomState.testing,origin=[piece.x,piece.y,piece.z];
  const payload={ticket:profile.token,token_id:piece.roomId,px:destination.x,py:destination.y,pz:destination.z};
  for(let attempt=0;;attempt++){
@@ -10911,7 +10911,7 @@ async function moveRoomStandee(piece,destination){
    const current=tokens.find(token=>token.roomId===piece.roomId);
    if(!current||!ownsRoomStandee(current)||roomState.paused)throw error;
    if(current.x===payload.px&&current.y===payload.py&&current.z===payload.pz)return {ok:true};
-   if([current.x,current.y,current.z].some((value,i)=>value!==origin[i]))throw error;
+   if([current.x,current.y,current.z].some((value,i)=>value!==origin[i])||recheck&&!recheck(current,destination))throw error;
   }
  }
 }
@@ -12302,11 +12302,7 @@ canvas.onpointermove=e=>{
  if(!drag&&!carry){
   const hover=hit(x,y)?.p;
   const nextHover=hover?.type==='standee'?hover:null;
-  if(nextHover!==hoveredStandee){
-   if(nextHover&&moveReadoutKey(nextHover)!==moveReadoutKey(hoveredStandee))
-    currentMoveReadouts().delete(moveReadoutKey(nextHover));
-   hoveredStandee=nextHover;drawStandeeNames();
-  }
+  setHoveredStandee(nextHover||standeeAltitudeBridgeAt(x,y));
  }
  if(repeatSource&&(!drag||drag.repeat)){updateRepeat(x,y);draw();return}
  if(drag?.moveCutter&&cutter){
@@ -12568,14 +12564,11 @@ canvas.onpointerup=e=>{
  ghost=null;drag=null;refresh();
  if(pendingDungeonEntry){const entry=pendingDungeonEntry;pendingDungeonEntry=null;void window.applyDungeonEntry?.(entry.token,entry.mode)}
 };
-canvas.onpointerleave=()=>{
+canvas.onpointerleave=event=>{
  if(!pinnedStatus)statusTooltip(null);
  pointer=null;
- const hadHover=!!hoveredStandee;
- hoveredStandee=null;
- if(drag||carry)return;
- if(ghost){ghost=null;draw()}
- else if(hadHover)drawStandeeNames();
+ if(!standeeAltitudeHandles?.buttons.includes(event.relatedTarget))setHoveredStandee(null);
+ if(!drag&&!carry&&ghost){ghost=null;draw()}
 };
 canvas.onpointercancel=()=>{
  if(drag?.pan&&!carry){finishCameraPan();return}
@@ -14990,8 +14983,134 @@ function createMapHandle(){
 }
 let mapHandlePointer=null,hoveredMapHandle=null;
 function objectHandlesBlocked(){return !!(carry||moveConfirmPending)}
+
+let standeeAltitudeHandles=null,standeeHoverPaint=null;
+function setHoveredStandee(next){
+ const previous=hoveredStandee;
+ if(previous===next)return;
+ if(next&&moveReadoutKey(next)!==moveReadoutKey(previous))currentMoveReadouts().delete(moveReadoutKey(next));
+ hoveredStandee=next;
+ drawStandeeNames();
+ if(!standeeHoverPaint&&[previous,next].some(token=>token?.flying&&[3,4].includes(token.nameVisibility||preferences.standeeNameDefault))){
+  standeeHoverPaint=requestAnimationFrame(()=>{standeeHoverPaint=null;draw('Standee hover label')});
+ }
+}
+function canAdjustStandeeAltitude(token){
+ if(!token?.flying||!Number.isFinite(token.z)||token.z<=0||!tokens.includes(token)||
+    token.conditions?.includes('dead')||dimensionDoorHidden.has(token.roomId)||hiddenByCutaway(token)||
+    standeeHidden(token)||standeeObscured(token))return false;
+ if(roomProfile?.gm===false&&(!token.roomId||roomState.paused||token.incognito||!ownsRoomStandee(token)))return false;
+ return shadowLevel(token)<token.z-1e-7;
+}
+function altitudeControlsBlocked(){
+ return objectHandlesBlocked()||drag||zoomTransformActive||measuring||areaMode||facingTarget||visionTool||spellPlacement||floorEdit||wallTool;
+}
+function standeeAltitudeBridgeAt(x,y){
+ const group=standeeAltitudeHandles;
+ if(!group||group.scene!==currentSceneId)return null;
+ const [left,top,right,bottom]=group.bridge;
+ return x>=left&&x<=right&&y>=top&&y<=bottom?group.token:null;
+}
+function clearStandeeAltitudeHandles(){
+ if(!standeeAltitudeHandles)return;
+ for(const button of standeeAltitudeHandles.buttons)button.remove();
+ standeeAltitudeHandles=null;
+}
+function updateStandeeAltitudeHandles(){
+ if(!mapHandlePointer||altitudeControlsBlocked()){
+  clearStandeeAltitudeHandles();return;
+ }
+ const [x,y]=coords(mapHandlePointer),face=hit(x,y);
+ const hovered=face?.standee||face?.shadow?face.p:null;
+ const token=hovered||standeeAltitudeBridgeAt(x,y);
+ if(!canAdjustStandeeAltitude(token)){
+  clearStandeeAltitudeHandles();return;
+ }
+ const group=standeeAltitudeHandles;
+ const shadow=hovered?!!face.shadow:group?.shadow;
+ const anchor=hovered?face:faces.find(item=>item.p===token&&!item.preview&&!item.fogRemembered&&(shadow?item.shadow:item.standee));
+ if(!anchor){clearStandeeAltitudeHandles();return}
+ const [left,top,right,bottom]=projectedBounds(anchor.projected);
+ const size=28,gap=4;
+ const fromRight=right+size+gap<=W||left-size-gap<0;
+ const centerX=Math.max(size/2,Math.min(W-size/2,fromRight?right+size/2+gap:left-size/2-gap));
+ const centerY=Math.max(size+gap/2,Math.min(H-size-gap/2,(top+bottom)/2));
+ const span=(size+gap)/2;
+ const bridge=[Math.min(left,centerX-size/2),Math.min(top,centerY-span-size/2),
+  Math.max(right,centerX+size/2),Math.max(bottom,centerY+span+size/2)];
+ if(!hovered&&(x<bridge[0]||y<bridge[1]||x>bridge[2]||y>bridge[3])){
+  clearStandeeAltitudeHandles();return;
+ }
+ if(!group||group.token!==token||group.scene!==currentSceneId){
+  clearStandeeAltitudeHandles();
+  const buttons=[1,-1].map(direction=>{
+   const button=createMapHandle(),label=direction>0?'Ascend':'Descend';
+   button.dataset.standeeAltitude=String(direction);
+   button.textContent=direction>0?'↑':'↓';
+   button.setAttribute('aria-label',label+' 5 feet. Shift-click for 1 foot.');
+   button.title=label+' 5 ft · Shift-click for 1 ft';
+   button.onclick=event=>{void adjustStandeeAltitude(token,direction*(event.shiftKey?0.2:1))};
+   return button;
+  });
+  standeeAltitudeHandles={token,scene:currentSceneId,buttons};
+ }
+ Object.assign(standeeAltitudeHandles,{shadow,bridge});
+ for(const [index,button] of standeeAltitudeHandles.buttons.entries()){
+  button.style.left=centerX+'px';
+  button.style.top=centerY+(index?span:-span)+'px';
+ }
+}
+
+function standeeAltitudeSegment(token,destination){
+ if(!canAdjustStandeeAltitude(token)||destination.z+1>maxHeight||
+    !valid(destination,undefined,token,areas,false,false,false,true))return null;
+ const start=basePoint(token),end=basePoint(destination);
+ const segment=movementSegment(start,end,token);
+ if(segment.blocked)return null;
+ // Ordinary flying routes are horizontal. A vertical route sweeps the base
+ // footprint and the standee's full height, including thin terrain.
+ const footprint=terrainFootprint(token),height=dimensions(token)[2];
+ const low=Math.min(start[2],end[2]),high=Math.max(start[2],end[2])+height;
+ const blocked=windowApertureTerrain().some(piece=>{
+  if(!movementTerrainBlock(piece)||piece.type==='ropeBridge')return false;
+  const [, , , ,bottom,top]=terrainBounds(piece);
+  if(top<=bottom||top<=low+1e-7||bottom>=high-1e-7)return false;
+  // A standee already intersecting a solid may move vertically out of it.
+  const overlapping=Math.min(start[2]+height,top)-Math.max(start[2],bottom);
+  const nextOverlap=Math.min(end[2]+height,top)-Math.max(end[2],bottom);
+  if(overlapping>1e-7&&nextOverlap<=1e-7&&
+     (end[2]>start[2]?start[2]>=bottom:start[2]+height<=top))return false;
+  return footprintsOverlap(footprint,terrainFootprint(piece));
+ });
+ return blocked?null:segment;
+}
+async function adjustStandeeAltitude(token,step){
+ if(standeeAltitudeHandles?.token!==token||standeeAltitudeHandles.scene!==currentSceneId||
+    altitudeControlsBlocked()||roomMoving||!canAdjustStandeeAltitude(token))return;
+ const destination={...token,z:Number((token.z+step).toFixed(8))};
+ const segment=standeeAltitudeSegment(token,destination);
+ if(!segment){message('That altitude is blocked or outside the map.');return}
+ const messageForMove=(Number(segment.cost.toFixed(2)))+' ft '+(step>0?'ascended.':'descended.');
+ if(roomProfile?.gm!==false){
+  remember();token.z=destination.z;
+  message(messageForMove);refresh('Standee altitude');
+  return;
+ }
+ const profile=roomProfile,scene=currentSceneId;
+ roomMoving=true;
+ try{
+  await moveRoomStandee(token,destination,(current,next)=>!altitudeControlsBlocked()&&!!standeeAltitudeSegment(current,next));
+  if(roomProfile!==profile||currentSceneId!==scene)return;
+  rememberFogTravel([basePoint(token),basePoint(destination)],token);
+  await pollRoom();
+  if(roomProfile===profile&&currentSceneId===scene){message(messageForMove);refresh('Standee altitude')}
+ }catch(error){
+  if(roomProfile===profile&&currentSceneId===scene){message(error.message);await pollRoom()}
+ }finally{roomMoving=false}
+}
 function updateObjectHandleHover(){
  visionMarkers.toggleAttribute('data-handles-blocked',objectHandlesBlocked());
+ updateStandeeAltitudeHandles();
  let next=null;
  if(mapHandlePointer&&!objectHandlesBlocked()&&!drag&&!zoomTransformActive){
   const [x,y]=coords(mapHandlePointer);
@@ -15028,7 +15147,7 @@ for(const type of ['pointerover','pointermove','pointerdown','pointerup'])canvas
  mapHandlePointer=event;updateObjectHandleHover();
 });
 canvas.parentElement.addEventListener('pointerleave',()=>{
- mapHandlePointer=null;updateObjectHandleHover();
+ mapHandlePointer=null;setHoveredStandee(null);updateObjectHandleHover();
 });
 function drawPathObjectHandles(standeeReadouts,cameraVisible){
  const existing=new Map([...visionMarkers.children].filter(node=>node.dataset.pathHandle).map(node=>[node.dataset.pathHandle,node]));
