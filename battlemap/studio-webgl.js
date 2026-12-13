@@ -699,7 +699,8 @@ function studioWebGLDrawTerrain(appearance,{origin,axes},miniatures){
 }
 let studioWebGLFloorSource=null;
 function webGLFloorImage(appearance){
- const src=appearance?.ground==='image'&&appearance.groundImage;
+ const src=appearance?.floorImageVariants?.[appearance.floorImageVariant]||appearance?.groundImage||appearance?.floorImageVariants?.light||'';
+ if(appearance?.ground!=='image')return null;
  if(!src||areas.find(a=>a.shape==='appearance')?.floorImageHidden)return null;
  if(studioWebGLFloorSource?.src!==src){
   const image=new Image();

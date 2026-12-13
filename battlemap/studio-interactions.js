@@ -5878,6 +5878,7 @@ el('managedLookFolded').onclick=()=>{
   if(artDraft!==draft||!el('standeeArtDialog').open||draft.index!==index)return;
   el('artError').textContent='Loading folded sheet…';
   try{
+   if(new URL(url,location.href).origin!==location.origin)throw Error('Choose an Image Manager image hosted by this Battlemap site so every player can load it.');
    const response=await fetch(url,{credentials:'same-origin',signal:AbortSignal.timeout(20000)});
    if(!response.ok)throw Error('Could not load that image from Image Manager.');
    const blob=await response.blob(),path=new URL(url,location.href).pathname;
@@ -5886,7 +5887,7 @@ el('managedLookFolded').onclick=()=>{
    const file=new File([blob],path.split('/').pop()||'folded-sheet.webp',{type});
    if(artDraft!==draft||!el('standeeArtDialog').open||draft.index!==index)return;
    el('artError').textContent='';
-   await openFoldedImage(file,draft);
+   await openFoldedImage(file,draft,new URL(url,location.href).href);
   }catch(error){
    if(artDraft===draft&&el('standeeArtDialog').open)el('artError').textContent=error.message||'Could not load the selected folded sheet.';
   }
