@@ -1094,21 +1094,52 @@ function drawFloorElevationLabels(visibilityChecked=false){
  }
  ctx.restore();
 }
+function paintStandeeShadowSpiral(face,cx,cy,x,y){
+ const standee=face.p,[baseX,baseY]=point(...basePoint(standee));
+ const length=Math.hypot(x-baseX,y-baseY);
+ if(length<12)return;
+ const turns=Math.max(.75,Math.min(8,length/34));
+ const steps=Math.ceil(turns*20);
+ const radius=Math.min(standee.size*.23,16/S,length/(5*S));
+ ctx.save();
+ ctx.beginPath();ctx.moveTo(baseX,baseY);
+ for(let i=1;i<steps;i++){
+  const t=i/steps,a=t*turns*2*Math.PI,r=radius*Math.sin(Math.PI*t);
+  const z=standee.z+(face.shadowLevel-standee.z)*t;
+  const [u,v]=point(cx+r*Math.sin(a),cy+r*Math.cos(a),z);
+  ctx.lineTo(u,v);
+ }
+ ctx.lineTo(x,y);
+ ctx.strokeStyle='#e9d6ac66';ctx.lineWidth=1.5;ctx.lineCap='round';
+ ctx.stroke();ctx.restore();
+}
 function paintStandeeShadow(face){
- polygon(face.projected,'#33281f54','#33281f45');
- if(standeeObscured(face.p))return;
+ const obscured=standeeObscured(face.p),hidden=dimensionDoorHidden.has(face.p.roomId);
  const [cx,cy]=basePoint(face.p),[x,y]=point(cx,cy,face.shadowLevel);
+ if(!obscured&&!hidden)paintStandeeShadowSpiral(face,cx,cy,x,y);
+ polygon(face.projected,'#33281f54','#33281f45');
+ if(obscured)return;
  const elevation=Math.round(face.p.z*50)/10;
  const clearance=Math.round(Math.max(0,face.p.z-face.shadowLevel)*50)/10;
- const elevationText='↑'+elevation+'′ / Δ'+clearance+'′';
+ const name=hidden?'':standeeName(face.p);
+ const rows=name?[name,'↑'+elevation+'′','Δ'+clearance+'′']:['↑'+elevation+'′','Δ'+clearance+'′'];
+ const rowHeight=14,radiusY=rows.length*rowHeight/2+7;
+ const offsets=rows.map((_,i)=>(i-(rows.length-1)/2)*rowHeight);
+ // Fit each row within the narrower part of the ellipse at its baseline.
+ const chords=offsets.map(offset=>Math.sqrt(1-((Math.abs(offset)+5)/radiusY)**2));
  ctx.save();
  ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
- const name=dimensionDoorHidden.has(face.p.roomId)?'':standeeName(face.p);
- const width=Math.max(ctx.measureText(elevationText).width,Math.min(230,ctx.measureText(name).width))+10;
- ctx.fillStyle='#24201a';ctx.fillRect(x-width/2,y-(name?24:8),width,name?32:16);
+ const widths=rows.map(row=>Math.min(230,ctx.measureText(row).width));
+ const radiusX=Math.max(26,...widths.map((width,i)=>(width/2+7)/chords[i]));
+ const [,shadowTop,,shadowBottom]=projectedBounds(face.projected);
+ const centerX=Math.max(radiusX,Math.min(W-radiusX,x));
+ const gap=5,below=shadowBottom+gap+radiusY;
+ const centerY=below+radiusY<=H?below:Math.max(radiusY,shadowTop-gap-radiusY);
+ ctx.beginPath();ctx.ellipse(centerX,centerY,radiusX,radiusY,0,0,2*Math.PI);
+ ctx.fillStyle='#24201a';ctx.fill();
+ ctx.strokeStyle='#c9ad80';ctx.lineWidth=1;ctx.stroke();
  ctx.fillStyle='#fff3d9';
- if(name)ctx.fillText(name,x,y-16,width-10);
- ctx.fillText(elevationText,x,y);
+ for(const [index,row] of rows.entries())ctx.fillText(row,centerX,centerY+offsets[index],widths[index]);
  ctx.restore();
 }
 const standeeSizes=[
