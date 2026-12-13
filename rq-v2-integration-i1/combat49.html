@@ -1958,7 +1958,7 @@ function layoutPixelSpriteStage(){
  const opaqueFraction=img=>{const a=silhouette(img);if(!a)return 1;const first=a.rows.findIndex(row=>row!==null),last=a.rows.findLastIndex(row=>row!==null);return first>=0&&last>=first?(last-first+1)/a.h:1;};
  const sizedEnemies=factions[1].nodes.some(node=>enemies[Number(node.dataset.spriteEnemy)]?.creatureSize||/\/(?:village_crisis|scavengers_in_the_smoke|the_signal_tower|the_ashen_captain)_/.test(node.querySelector('img')?.src||''))||sandboxEnemyParty?.ai==='monster';
  // Fixed stage; one camera scale for both factions, based on actual rank heights and layered widths.
- const adaptive=sizedEnemies&&(!storeMode||sandboxEnemyParty?.ai==='monster');
+ const adaptive=(sizedEnemies||encounterSpriteCamera!==null)&&(!storeMode||sandboxEnemyParty?.ai==='monster');
  const minimumVisibleHeight=32;
  const depthAt=(count,i)=>[1,.68,.50][Math.min(2,count-1-i)];
  const measure=({nodes,forward})=>{
@@ -1968,12 +1968,16 @@ function layoutPixelSpriteStage(){
    const down=node.classList.contains('sprite-down');
    const h=mediumHeight*sizeOf(node)*(down?.85:1)*depthAt(ordered.length,i);
    const ratio=img?.naturalWidth&&img?.naturalHeight?img.naturalWidth/img.naturalHeight:.75;
-   return {h,w:h*ratio/opaqueFraction(img),rank:ordered.length-1-i,down};
+   const shape=silhouette(img);
+   const rows=shape?.rows.filter(Boolean)||[];
+   const paintedWidth=rows.length?(Math.max(...rows.map(row=>row[1]))-Math.min(...rows.map(row=>row[0]))+1)/shape.w:1;
+   return {h,w:h*ratio/opaqueFraction(img),paintedWidth,rank:ordered.length-1-i,down};
   });
  };
  const measured=factions.map(measure);
  const maxHeight=Math.max(1,...measured.flatMap(group=>group.map(f=>f.h+f.rank*14)));
- const span=group=>group.reduce((sum,f)=>sum+f.w,0);
+ // Budget painted widths with the same 35% overlap allowed by formation spacing.
+ const span=group=>group.reduce((sum,f)=>sum+f.w*f.paintedWidth,0)-Math.max(0,group.length-1)*.35*Math.min(...group.map(f=>f.w*f.paintedWidth),0x7fffffff);
  const candidateCamera=adaptive?Math.min(1,118/maxHeight,(width-20)/Math.max(1,measured.reduce((sum,g)=>sum+span(g),0))):1;
  const imagesReady=factions.every(f=>f.nodes.every(node=>{const img=node.querySelector('img:not(.merrix-plant-overlay)');return !img||img.complete;}));
  if(!spriteLab.enabled&&adaptive&&encounterSpriteCamera===null&&imagesReady){
