@@ -10149,6 +10149,10 @@ function standeeLocalFloor(p,ceiling=p.z){
  const [x,y]=basePoint(p);
  return Math.max(0,...pieces.filter(q=>(q.groundSurface||legacyFloorSlab(q))&&!q.openingCut&&q.z+dimensions(q)[2]<=ceiling+1e-7&&floorContainsStandeeCenter(q,x,y)).map(q=>q.z+dimensions(q)[2]));
 }
+function standeeLandingPosition(token,position,others){
+ const levels=[...new Set([0,...pieces.map(piece=>piece.z+dimensions(piece)[2])])].filter(z=>z<=token.z).sort((a,b)=>b-a);
+ return levels.map(z=>({...position,z})).find(candidate=>supported(candidate,others)&&valid(candidate,others,token));
+}
 function floorContainsStandeeCenter(floor,x,y){
  if(floor.form==='cylinder')return cylinderContainsPoint(floor,x,y);
  if(!floor.form&&!floor.terrainYaw){
@@ -15208,7 +15212,7 @@ for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
 },true);
 
 function standeeAltitudeSegment(token,destination){
- if(!canAdjustStandeeAltitude(token)||destination.z+1>maxHeight||
+ if(destination.z+1>maxHeight||
     !valid(destination,undefined,token,areas,false,false,false,true))return null;
  const start=basePoint(token),end=basePoint(destination);
  const segment=movementSegment(start,end,token);
@@ -15248,7 +15252,7 @@ async function adjustStandeeAltitude(token,z){
  const profile=roomProfile,scene=currentSceneId;
  roomMoving=true;
  try{
-  await moveRoomStandee(token,destination,(current,next)=>!altitudeControlsBlocked()&&!!standeeAltitudeSegment(current,next));
+  await moveRoomStandee(token,destination,(current,next)=>!altitudeControlsBlocked()&&canAdjustStandeeAltitude(current)&&!!standeeAltitudeSegment(current,next));
   if(roomProfile!==profile||currentSceneId!==scene)return;
   rememberFogTravel([basePoint(token),basePoint(destination)],token);
   await pollRoom();
@@ -16603,8 +16607,7 @@ el('standeeArtForm').onsubmit=async e=>{
  const otherPieces=[...pieces,...tokens.filter(t=>t!==token)];
  let position={...token,size:artDraft.size,flying,z:altitude};
  if(!flying&&token.flying){
-  const levels=[...new Set([0,...pieces.map(p=>p.z+dimensions(p)[2])])].filter(z=>z<=token.z).sort((a,b)=>b-a);
-  const landing=levels.map(z=>({...position,z})).find(p=>supported(p,otherPieces)&&valid(p,otherPieces,token));
+  const landing=standeeLandingPosition(token,position,otherPieces);
   if(landing)position=landing;
  }
  if(position.size!==token.size)position=resizedStandeePosition(token,position,otherPieces);
