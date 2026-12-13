@@ -6394,7 +6394,7 @@ function occludingFaceOrderSnapshot(list){
   snapshot.push([
    pieceIds.get(p),p?.type,p?.doorStyle,p?.x,p?.y,p?.z,p?.size,p?.r,
    shape?.componentKind,!!face.standee,!!face.shadow,face.shadowLevel,face.z,face.depth,
-   !!face.doorFace,!!face.portcullisBar,!!face.biomeShape,
+   !!face.doorFace,!!face.portcullisBar,!!face.biomeShape,!!face.columnEdge,!!face.volumeTop,
    playerAllyCameraVisible(p),projected
   ]);
  }
@@ -6426,11 +6426,10 @@ function orderOccludingFaces(list){
   if(!rugs.has(face.p))rugs.set(face.p,[]);
   rugs.get(face.p).push(index);
  }
- // Procedural tree trunks (and other raised biome meshes) are emitted as
- // column faces. Treat them like volumes so standee overlap uses local face
- // depth rather than whichever way the average face depth happens to sort.
+ // Raised columns and volumes need overlap-local depth ordering so their
+ // outlined faces are covered by nearer terrain instead of showing through it.
  const occluders=list.flatMap((f,i)=>f.p?.type==='volume'||f.doorFace||
-  f.p?.type==='column'&&f.biomeShape?[i]:[]);
+  f.p?.type==='column'&&(f.columnEdge||f.biomeShape)?[i]:[]);
  if(!occluders.length&&!rugs.size){
   if(snapshot)occludingFaceOrderCache={snapshot,indices:list.map((_,index)=>index)};
   return list;
