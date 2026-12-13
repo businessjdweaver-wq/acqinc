@@ -58,6 +58,7 @@
       width, depth, rotation: finite(value.rotation, 0),
       crop: normalizeCrop(value.crop),
       calibration: normalizeCalibration(value.calibration),
+      floorVariant: ['light', 'dark'].includes(value.floorVariant) ? value.floorVariant : 'all',
       opacity: clamp(finite(value.opacity, 1), 0, 1),
       order: Math.trunc(finite(value.order, 0)),
       visible: value.visible !== false, locked: value.locked === true

@@ -5812,7 +5812,7 @@ async function prepareManagedImage(file){
   return data;
  }finally{image.close()}
 }
-async function uploadManagedImages(jobs){
+async function uploadManagedImages(jobs,{waitForPages=false}={}){
  if(imageManagerBusy||imageCatalogBusy||!roomProfile?.gm||!jobs.length)return;
  imageManagerBusy=true;
  imagePushDismissed=false;
@@ -5840,7 +5840,7 @@ async function uploadManagedImages(jobs){
    updatePush('Uploading batch '+(Math.floor(i/2)+1));
    try{
     if(prepared.length){
-     const urls=await hostStandeeImages(prepared.map(item=>item.data),el('managedImageRetry'),{set textContent(value){if(value)updatePush(value)}});
+     const urls=await hostStandeeImages(prepared.map(item=>item.data),el('managedImageRetry'),{set textContent(value){if(value)updatePush(value)}},{waitForPages});
      prepared.forEach(({job},index)=>job.url=urls[index]);
     }
     const saved=batch.filter(job=>job.url);
@@ -5856,7 +5856,8 @@ async function uploadManagedImages(jobs){
    failed+=batch.filter(job=>job.failed).length;
    renderManagedImages();
   }
- }finally{imageManagerBusy=false;renderManagedImages();updatePush(failed?'Finished with errors. Reopen Image Manager to retry.':'Complete')}
+ }finally{imageManagerBusy=false;renderManagedImages();updatePush(failed?'Finished with errors. Reopen Image Manager to retry.':'Uploaded; images may take a moment to appear.')}
+ return jobs;
 }
 function chooseManagedLook(side){
  if(!artDraft)return;
@@ -6061,7 +6062,7 @@ managedDrop.ondragleave=()=>managedDrop.classList.remove('drop-ready');
 managedDrop.ondrop=event=>{
  event.preventDefault();managedDrop.classList.remove('drop-ready');queueManagedImages(event.dataTransfer.files);
 };
-el('managedImageRetry').onclick=()=>uploadManagedImages(imageJobs.slice());
+el('managedImageRetry').onclick=()=>uploadManagedImages(imageJobs.slice()).catch(error=>{el('managedImageStatus').textContent=error.message});
 el('managedLookFront').onclick=()=>chooseManagedLook('front');
 el('managedLookBack').onclick=()=>chooseManagedLook('back');
 el('journalManagedChoose').onclick=()=>{
@@ -6082,9 +6083,17 @@ if(window.BattlemapMapComposerEditor){
   load:()=>structuredClone(areas.find(a=>a.shape==='appearance')?.appearance?.mapComposerPieces||[]),
   listImages:()=>managedImages.filter(item=>typeof item.url==='string'&&item.url).map(item=>({name:item.name,url:item.url})),
   resolveImage:src=>getArt(src),
+  uploadFiles:async files=>{
+   if(playing||roomProfile?.gm===false||!roomProfile?.gm)throw Error('Sign in as GM and switch to build mode to upload images.');
+   if(imageManagerBusy||imageCatalogBusy)throw Error('Wait for the current Image Manager upload to finish.');
+   const jobs=[...files].map(file=>({file,name:file.name,folder:managedFolder,status:'Queued',failed:false}));
+   await uploadManagedImages(jobs,{waitForPages:false});
+   const failed=jobs.filter(job=>job.failed);
+   if(failed.length)throw Error(failed.map(job=>job.name+': '+job.status).join('; '));
+   return jobs.map(job=>({name:job.name,url:job.url,file:job.file}));
+  },
   save:items=>{
    if(playing||roomProfile?.gm===false)throw Error('Map Composer editing requires GM build mode.');
-   if(items.some(item=>item.assetId.startsWith('preview-')))throw Error('Local preview uploads cannot be saved yet. Add images through Image Manager first.');
    const normalized=items.map(item=>window.BattlemapMapComposer.normalizePiece(item));
    remember();
    let area=areas.find(a=>a.shape==='appearance');
