@@ -9,11 +9,12 @@ for(const faction of RQMinionWaves.factions)waveNode.add(new Option('🌊 '+fact
 const waveInstructions=document.createElement('p');waveInstructions.id='minionWaveInstructions';waveInstructions.setAttribute('role','status');waveNode.closest('fieldset').append(waveInstructions);
 function syncWaveInstructions(){const wave=RQMinionWaves.find(waveNode.value);waveInstructions.textContent=wave?'The Fractured Front · 2★ · Three minions first, then two. '+wave.intro+' Their countdown powers charge passively, even without colored matches.':'';}
 waveNode.addEventListener('change',syncWaveInstructions);syncWaveInstructions();
-let content=new Map(), encounterFixtures=new Map();
+let content=new Map(), encounterFixtures=new Map(), loadedParties=new Map(), loadError='';
 const supportsEnemyParty=value=>value==="merchant"||encounterFixtures.get(value.slice(8))?.handler==="merchant"&&value.startsWith("fixture:");
 try {
  const {heroes,enemyParties,encounters,magicItems}=await RQSandboxCharacters.load();
  content=heroes;
+ loadedParties=enemyParties;
  encounterFixtures=encounters;
  const itemPicker=document.getElementById('magicItem');
  for(const [id,item] of magicItems)itemPicker.add(new Option(item.name,id));
@@ -39,7 +40,8 @@ try {
  syncTest();
 }
 catch (error) {
- document.getElementById('contentStatus').textContent='Sandbox content unavailable. Existing heroes are still playable. '+error.message;
+ loadError=error.message;
+ document.getElementById('contentStatus').textContent='Sandbox content unavailable. '+loadError;
 }
 
 const twoStarHeroes=characters.map((hero,id)=>({hero,id})).filter(({hero})=>hero.starTier===2);
@@ -78,10 +80,13 @@ function selectTier(){
   option.hidden=tier===2&&presets.has(option.value);
   option.disabled=option.hidden;
  }
- if(tier===3&&!presets.has(enemyPicker.value))enemyPicker.value=RQSandboxCharacters.threeStarPresets[0];
+ if(tier===3&&!presets.has(enemyPicker.value))enemyPicker.value=RQSandboxCharacters.threeStarPresets.find(id=>loadedParties.has(id))||'';
  if(tier===2&&presets.has(enemyPicker.value))enemyPicker.value='';
  waveNode.dispatchEvent(new Event('change'));
  renderParty();
+ const ready=heroes.length>=3&&(tier!==3||(!loadError&&RQSandboxCharacters.threeStarPresets.every(id=>loadedParties.has(id))&&presets.has(enemyPicker.value)));
+ document.getElementById('launchSandbox').disabled=!ready;
+ document.getElementById('contentStatus').textContent=ready?(loadError?'Optional sandbox content unavailable: '+loadError:''):'Sandbox tier unavailable: '+(loadError||'Required heroes or enemy parties did not load. Reload the page.');
  updatePreviews();
 }
 tierPicker.addEventListener('change',selectTier);
@@ -117,6 +122,6 @@ document.getElementById('heroes').addEventListener('change',()=>{
  updatePreviews();
 });
 selectTier();
-document.getElementById('launchSandbox').disabled=false;
-document.getElementById('setup').onsubmit=e=>{e.preventDefault();const ids=readParty(),levels=[...document.querySelectorAll('.level')].map(x=>x.value);if(!validParty(ids)){alert('Choose three different heroes.');return;}rememberParty(ids);const node=document.getElementById('node').value;const fixture=node.startsWith('fixture:')?encounterFixtures.get(node.slice(8)):null;const p=new URLSearchParams({sandbox:'1',party:ids.join(','),levels:levels.join(','),adventureNode:fixture?.handler||node});if(tier===3){p.set('sandboxTier','3');p.set('characterLevels',[...document.querySelectorAll('.characterLevel')].map(x=>x.value).join(','));}if(node==='captain'){const reserve=document.getElementById('firefightingReserve');reserve.value=String(Math.max(0,Math.min(30,Number.parseInt(reserve.value,10)||0)));p.set('firefightingReserve',reserve.value);p.set('enemyMastery',document.getElementById('enemyMastery').value);}if(fixture)p.set('sandboxEncounter',fixture.id);const item=document.getElementById('magicItem').value;if(item)p.set('sandboxItem',item);p.set('fullResources',document.getElementById('fullResources').checked?'1':'0');const enemyParty=document.getElementById('enemyParty').value;if(enemyParty&&supportsEnemyParty(node))p.set('enemyParty',enemyParty);const powerTest=document.getElementById('monsterPowerTest');if(powerTest.checked&&!powerTest.disabled)p.set('monsterPowerTest','1');p.set('build',RQRelease.version);location.href='./combat49.html?'+p.toString();};
-})();</script></body></html>
+
+document.getElementById('setup').onsubmit=e=>{e.preventDefault();if(document.getElementById('launchSandbox').disabled)return;const ids=readParty(),levels=[...document.querySelectorAll('.level')].map(x=>x.value);if(!validParty(ids)){alert('Choose three different heroes.');return;}rememberParty(ids);const node=document.getElementById('node').value;const fixture=node.startsWith('fixture:')?encounterFixtures.get(node.slice(8)):null;const p=new URLSearchParams({sandbox:'1',party:ids.join(','),levels:levels.join(','),adventureNode:fixture?.handler||node});if(tier===3){p.set('sandboxTier','3');p.set('characterLevels',[...document.querySelectorAll('.characterLevel')].map(x=>x.value).join(','));}if(node==='captain'){const reserve=document.getElementById('firefightingReserve');reserve.value=String(Math.max(0,Math.min(30,Number.parseInt(reserve.value,10)||0)));p.set('firefightingReserve',reserve.value);p.set('enemyMastery',document.getElementById('enemyMastery').value);}if(fixture)p.set('sandboxEncounter',fixture.id);const item=document.getElementById('magicItem').value;if(item)p.set('sandboxItem',item);p.set('fullResources',document.getElementById('fullResources').checked?'1':'0');const enemyParty=document.getElementById('enemyParty').value;if(enemyParty&&supportsEnemyParty(node))p.set('enemyParty',enemyParty);const powerTest=document.getElementById('monsterPowerTest');if(powerTest.checked&&!powerTest.disabled)p.set('monsterPowerTest','1');p.set('build',RQRelease.version);location.href='./combat49.html?'+p.toString();};
+})().catch(error=>{document.getElementById('launchSandbox').disabled=true;document.getElementById('contentStatus').textContent='Sandbox initialization failed: '+error.message;});</script></body></html>
