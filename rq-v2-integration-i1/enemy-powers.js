@@ -146,7 +146,7 @@
         apply:(a,p,t)=>ctx.stealHeroResource(t,p.amount,p.color)},
       'convert-tile':{select:(a,p)=>ctx.convertTile?ctx.ordinaryTiles().find(t=>t.v!==p.targetColor):null,
         apply:(a,p,t)=>ctx.convertTile(t,p.targetColor)},
-      'capture-special':{select:()=>ctx.captureSpecial?ctx.heroSpecialTiles?.()[0]:null,
+      'capture-special':{select:()=>ctx.captureSpecial?ctx.heroSpecialTiles?.().find(tile=>!['energy','energy5'].includes(tile.special)):null,
         apply:(a,p,t)=>ctx.captureSpecial(t,a)},
       'consume-special':{select:()=>ctx.consumeSpecial&&ctx.frontHero()?ctx.enemySpecialTiles()[0]:null,
         apply:(a,p,t)=>ctx.consumeSpecial(t,p.amount,a)},
