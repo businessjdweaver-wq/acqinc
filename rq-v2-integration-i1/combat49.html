@@ -844,7 +844,7 @@ function renderEnemyProfile(enemy,index){
   'amplify-board-special':()=> 'Increases one special tile’s strength by '+p.amount+'.',
   'salvage-special':()=> 'Consumes a special tile and deals '+p.baseDamage+' damage plus '+p.damagePerStrength+' per point of its strength.',
   'woven-life':()=> 'Places a countdown that reduces damage by '+p.reduction+'% and shares it across living monsters for '+p.duration+' rounds.',
-  leafspeech:()=> 'Turns '+p.percent+'% of eligible tiles up to '+p.range+' spaces above the target green (maximum '+p.cap+'), removes hostile specials, and resolves matches.',
+  leafspeech:()=> 'Turns '+p.percent+'% of eligible tiles up to '+p.range+' spaces above the target green (maximum '+p.cap+'), preserves special tile properties, and resolves matches.',
   'withering-blight':()=> {const c=RQGrimmHester.monsterBlightConfig(p.percent,p.damagePerPoint);return 'Destroys '+p.percent+'% of '+(Number.isFinite(c.poolCount)?'the '+c.poolCount+' largest hero energy pools':'all hero energy pools')+' (up to '+c.cap+' total energy) and deals '+c.damagePerPoint+' damage per point removed.';},
   'tile-pattern':()=>p.operation+' up to '+p.count+' '+p.eligibility+' tiles in a '+p.pattern+(p.filterColor===undefined?'':' filtered to '+labels[p.filterColor])+(p.operation==='convert'?' to '+(labels[p.targetColor]||'random colors'):'')+(p.cascade?', then resolve enemy cascades.':'.'),
   'hero-stun':()=> 'Stuns the frontline hero for '+p.duration+' hero turns.',
@@ -4637,6 +4637,7 @@ async function pickBackgroundTarget(t){
   say('Select a highlighted destination to choose the movement distance.');
   return;
  }
+ if(type==='flip-owner'&&['energy','energy5'].includes(t.special)){say('Energy tiles cannot be targeted by Turncoat. No energy spent.');return;}
  if(['accelerate-timer','flip-owner','consume-special'].includes(type)&&lv>=4&&x.resolveMatches===undefined){x.selectedTile=t;const movement=['move-up','shift-row'].includes(type);openModal(movement?'Movement resolution':'Mastery choice',movement?'Choose whether to trigger matches and cascades after moving.':type==='accelerate-timer'?'Accelerate the countdown, or extend its remaining time?':type==='flip-owner'?'Capture this enemy special, or destroy it?':'Consume for damage, or restore 4 energy of this power color?','Energy is charged after choosing.',true,()=>{x.resolveMatches=true;pickBackgroundTarget(t);});const button=document.createElement('button');button.type='button';button.textContent=movement?'Reposition only':type==='accelerate-timer'?'Extend countdown':type==='flip-owner'?'Destroy special':'Restore energy';button.onclick=()=>{$('modal').classList.add('hidden');x.resolveMatches=false;pickBackgroundTarget(t);};$('modalDesc').appendChild(document.createElement('br'));$('modalDesc').appendChild(button);return;}
  if(!x.paid&&energy[power[1]]<cost(x.i,x.j)){cancelTarget();return;}
  if(!x.paid){if(!commitHeroEnergy(power,cost(x.i,x.j))){cancelTarget();return;}x.paid=true;}
