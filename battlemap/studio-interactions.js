@@ -3455,41 +3455,78 @@ function saveHudDisplay(token,display){
 function standeeVision(token){
  return token.conditions?.includes('blinded')?'blind':token.darkvision>0?'dark':'regular';
 }
-let hudConditionToken=null;
+let hudConditionToken=null,hudHoverFloor=0,hudHoverTouched=false;
+const playerStatusConditions=new Set('prone grappled restrained stunned paralyzed petrified incapacitated poisoned blinded deafened invisible obscured exhaustion unconscious dead concentrating charmed frightened blue green yellow'.split(' '));
+function updateHudHoverAltitude(){
+ el('hudHoverAltitudeRow').hidden=!el('hudHover').checked;
+ el('hudHoverAltitudeValue').value=el('hudHoverAltitude').value+' ft';
+}
+el('hudHover').onchange=el('hudHoverAltitude').oninput=()=>{hudHoverTouched=true;updateHudHoverAltitude()};
 el('hudConditions').onclick=()=>{
- hudConditionToken=hudToken;
- if(!hudConditionToken)return;
- const readOnly=roomProfile?.gm===false&&!ownsRoomStandee(hudConditionToken),list=el('hudConditionList');
- list.replaceChildren();el('hudConditionError').textContent='';
- for(const condition of Object.keys(standeeConditions)){
-  if(condition==='red'||condition==='violet')continue;
-  const label=document.createElement('label'),input=document.createElement('input');
-  input.type='checkbox';input.value=condition;input.checked=hudConditionToken.conditions?.includes(condition)||false;input.disabled=readOnly;
-  label.append(input,' '+condition);list.append(label,document.createElement('br'));
+ const token=hudConditionToken=hudToken;
+ if(!token)return;
+ const player=roomProfile?.gm===false;
+ const readOnly=player&&(!ownsRoomStandee(token)||playerScenePaused()),list=el('hudConditionList');
+ list.replaceChildren();
+ el('hudConditionError').textContent='';
+ for(const source of el('standeeMarks').querySelectorAll('.marker-group')){
+  const group=source.cloneNode(true);
+  for(const label of group.querySelectorAll('label')){
+   const input=label.querySelector('input[data-condition]');
+   if(!input||['red','violet'].includes(input.value)){label.remove();continue}
+   label.removeAttribute('id');
+   input.checked=token.conditions?.includes(input.value)||false;
+   input.disabled=readOnly||player&&!playerStatusConditions.has(input.value);
+   if(player&&!playerStatusConditions.has(input.value))label.title='Managed by the DM or spell controls';
+  }
+  list.append(group);
  }
+ hudHoverFloor=standeeLocalFloor(token);
+ hudHoverTouched=false;
+ el('hudHover').checked=!!token.flying;
+ el('hudHoverControls').disabled=readOnly||token.conditions?.includes('dead')||standeeObscured(token)||dimensionDoorHidden.has(token.roomId);
+ const slider=el('hudHoverAltitude');
+ slider.max=String(Math.floor(Math.max(0,maxHeight-1-hudHoverFloor)*50)/10);
+ slider.value=String(token.flying?Math.round((token.z-hudHoverFloor)*50)/10:5);
+ updateHudHoverAltitude();
  el('hudConditionSave').hidden=readOnly;
  el('hudConditionsDialog').showModal();
 };
 el('hudConditionClose').onclick=()=>el('hudConditionsDialog').close();
 el('hudConditionsForm').onsubmit=async e=>{
  e.preventDefault();
- const token=hudConditionToken;
- if(!tokens.includes(token))return;
- const checked=[...el('hudConditionList').querySelectorAll('input:checked')].map(input=>input.value);
- if(roomProfile?.gm===false){
-  if(!ownsRoomStandee(token))return;
-  el('hudConditionSave').disabled=true;
+ const token=hudConditionToken,save=el('hudConditionSave'),error=el('hudConditionError');
+ if(!tokens.includes(token)||save.disabled)return;
+ const player=roomProfile?.gm===false;
+ if(player&&(!ownsRoomStandee(token)||playerScenePaused()))return;
+ error.textContent='';
+ const checked=[...el('hudConditionList').querySelectorAll('input:checked:not(:disabled)')].map(input=>input.value);
+ let hover;
+ if(hudHoverTouched&&!el('hudHoverControls').disabled){
+  const flying=el('hudHover').checked,z=Number((hudHoverFloor+Number(el('hudHoverAltitude').value)/5).toFixed(8));
+  let destination={...token,flying,z};
+  if(!flying&&token.flying)destination=standeeLandingPosition(token,{...token,flying},[...pieces,...tokens.filter(item=>item!==token)]);
+  if(flying||token.flying){
+   if(!destination||!standeeAltitudeSegment(token,destination)){
+    error.textContent='Choose a clear altitude or landing at this square.';
+    return;
+   }
+   hover={flying,z:destination.z};
+  }
+ }
+ if(player){
+  save.disabled=true;
   try{
-   await customizeRoomObject(token,'conditions',checked);
+   await customizeRoomObject(token,'conditions',hover?{conditions:checked,hover}:checked);
    await pollRoom();
-  }catch(error){el('hudConditionError').textContent=error.message;return}
-  finally{el('hudConditionSave').disabled=false}
+  }catch(cause){error.textContent=cause.message;return}
+  finally{save.disabled=false}
  }else{
   remember();
-  token.conditions=[...(token.conditions||[]).filter(value=>value==='red'||value==='violet'||!Object.hasOwn(standeeConditions,value)),...checked];
-  el('hudVision').closest('fieldset').hidden=hudTorchOnly;
- el('hudConditions').hidden=hudTorchOnly;
- el('hudVision').value=standeeVision(token);el('hudVision').onchange();
+  const editable=new Set([...el('hudConditionList').querySelectorAll('input:not(:disabled)')].map(input=>input.value));
+  token.conditions=[...(token.conditions||[]).filter(value=>!editable.has(value)),...checked];
+  if(hover)Object.assign(token,hover);
+  el('hudVision').value=standeeVision(token);el('hudVision').onchange();
  }
  el('hudConditionsDialog').close();refresh();
 };
