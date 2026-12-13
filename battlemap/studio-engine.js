@@ -751,13 +751,21 @@ function drawStandeeMarks(source=faces,reset=true){
   const original=f.preview&&carry?carriedMembers().find(member=>member===carry.piece?ghost===p:member.roomId&&member.roomId===p.roomId||member.trackingId&&member.trackingId===p.trackingId):null;
   const links=linksByStandee.get(original??p)??[],squad=squadBadges[p.squad];
   const blood=standeeBloodLevel(p);
-  const manual=(p.manualTarget||isPendingAreaTarget(original??p))&&!p.incognito&&!p.conditions?.includes('invisible');
-  if(!manual&&!links.length&&!marks.length&&!squad&&!blood&&!p.torch){
+  const manual=p.manualTarget&&!p.incognito&&!p.conditions?.includes('invisible');
+  const areaTarget=isPendingAreaTarget(p);
+  if(!manual&&!areaTarget&&!links.length&&!marks.length&&!squad&&!blood&&!p.torch){
    if(timing)timing.preparationMs+=performance.now()-prepareStart;
    continue;
   }
   const [left,right]=f.projected,center=f.miniatureMarkX??(left[0]+right[0])/2;
   const scale=markerScale(f.baseWidth),y=(f.artTop??left[1])-10*scale;
+  if(areaTarget){
+   const baseY=f.flat?f.flat[1]:f.projected[2][1]+f.baseWidth*.1;
+   ctx.save();ctx.beginPath();
+   if(f.flat)ctx.ellipse(f.flat[0],f.flat[1],f.flat[2]+2*scale,f.flat[2]*.72+2*scale,0,0,Math.PI*2);
+   else ctx.ellipse(center,baseY,f.baseWidth*.58,f.baseWidth*.24,0,0,Math.PI*2);
+   ctx.strokeStyle='#ffc04d';ctx.lineWidth=2.5*scale;ctx.setLineDash([4*scale,2.5*scale]);ctx.stroke();ctx.restore();
+  }
   const icons=[...(manual?[{color:'#d83336',bullseye:true}]:[]),...links,...marks.map(id=>({id,icon:standeeConditions[id],color:conditionColors[id]})),...(squad?[{...squad,squad:true}]:[]),...(blood?[{icon:'♦'.repeat(blood),color:'#9e171b',blood:true}]:[]),...(p.torch?[{torch:true}]:[])];
   if(timing)timing.preparationMs+=performance.now()-prepareStart;
   const paintStart=timing?performance.now():0;
@@ -841,7 +849,7 @@ function tintedStandeeArt(image,obscured=false){
  cache.set(image,layer);return layer;
 }
 function effectiveArea(area){
- const caster=area.anchorId&&tokens.find(t=>t.trackingId===area.anchorId);
+ const caster=area.anchorId&&resolveAreaSpellTarget(area.anchorId,currentSceneId);
  return caster&&area.anchorOffset?{...area,origin:basePoint(caster).map((v,i)=>v+area.anchorOffset[i])}:area;
 }
 function spellWallCoversStandee(area,p){
@@ -897,7 +905,18 @@ function areaCoversStandee(area,p){
   }
   return false;
  }
- const steps=12,layers=volume?steps:1,half=steps*steps*layers/2,step=p.size/steps;
+ const steps=12,step=p.size/steps;
+ if(shape==='cylinder'){
+  const vertical=Math.max(0,Math.min(origin[2]+area.height,p.z+p.size)-Math.max(origin[2],p.z))/p.size;
+  if(vertical<=0)return false;
+  let inside=0;
+  for(let i=0;i<steps;i++)for(let j=0;j<steps;j++){
+   const dx=p.x+(i+.5)*step-origin[0],dy=p.y+(j+.5)*step-origin[1];
+   if(dx*dx+dy*dy<=size*size)inside++;
+  }
+  return inside/(steps*steps)*vertical>.5;
+ }
+ const layers=volume?steps:1,half=steps*steps*layers/2;
  let inside=0,outside=0;
  for(let i=0;i<steps;i++)for(let j=0;j<steps;j++)for(let k=0;k<layers;k++){
   if(contains(p.x+(i+.5)*step,p.y+(j+.5)*step,p.z+(k+.5)*step)){
@@ -940,9 +959,7 @@ function visibleStandeeAura(token){
  return {shape:'sphere',size:token.aura.radius/5,origin,angle:0,auraColor:token.aura.color};
 }
 function standeeIsTargeted(p){
- return areas.some(area=>areaCoversStandee(area===editingArea?editedAreaPreview():area,p))||
-  Boolean(areaPreview&&areaCoversStandee(areaPreview,p))||
-  tokens.some(token=>{
+ return tokens.some(token=>{
    if(token===p||!token.aura||movementSide(token)===movementSide(p))return false;
    const aura=visibleStandeeAura(token);
    return aura!==null&&areaCoversStandee(aura,p);
@@ -12287,14 +12304,14 @@ canvas.onpointermove=e=>{
   if(roomProfile?.gm===false){
    const preview={...drag.area,origin};
    if(preview.anchorId){
-    const caster=tokens.find(t=>t.trackingId===preview.anchorId);
+   const caster=resolveAreaSpellTarget(preview.anchorId,currentSceneId);
     if(caster)preview.anchorOffset=origin.map((v,i)=>v-basePoint(caster)[i]);
    }
    drag.preview=preview;draw();return;
   }
   if(!drag.changed){remember();drag.changed=true}
   drag.area.origin=origin;
-  if(drag.area.anchorId){const caster=tokens.find(t=>t.trackingId===drag.area.anchorId);if(caster)drag.area.anchorOffset=origin.map((v,i)=>v-basePoint(caster)[i])}
+  if(drag.area.anchorId){const caster=resolveAreaSpellTarget(drag.area.anchorId,currentSceneId);if(caster)drag.area.anchorOffset=origin.map((v,i)=>v-basePoint(caster)[i])}
   draw();return;
  }
  if(areaMode&&areaOrigin){
