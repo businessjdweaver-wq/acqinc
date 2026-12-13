@@ -272,6 +272,9 @@ test('AoE targeting uses a separate red outline and does not tint standees as ma
   assert.match(engine, /p\.manualTarget&&!p\.incognito&&!p\.conditions\?\.includes\('invisible'\)/);
   assert.match(engine, /areaTargetStationaryFaces=.*areaTargetMovingFaces/);
   assert.match(engine, /function paintAreaTargetMarks\(\)[\s\S]*?strokeStyle='#e3363f'/);
+  const marks = extract(engine, 'function drawStandeeMarks(', 'const bloodArt=');
+  assert.match(marks, /scheduleAreaTargetMarks\(\)/);
+  assert.match(marks, /else clearAreaTargetMarks\(\)/);
   const webgl = fs.readFileSync(path.join(__dirname, 'studio-webgl.js'), 'utf8');
   assert.match(webgl, /const targeted=standeeIsTargeted\(token\)/);
 });
@@ -294,9 +297,9 @@ test('ordinary clone paths clear pool IDs; linked-life duplication preserves its
   assert.match(interactions, /if\(mode==='life'\)\{source\.hpPoolId\?\?=crypto\.randomUUID\(\);clone\.hpPoolId=source\.hpPoolId\}/);
 });
 
-test('visible build marker and cache-busting references share v1.851', () => {
-  assert.match(index, /id="battlemapBuild">v1\.851<\/span>/);
-  assert.match(index, /studio\.css\?build=1\.851/);
-  assert.match(index, /studio-bootstrap\.js\?build=1\.851/);
-  assert.doesNotMatch(index, /build=1\.850|id="battlemapBuild">v1\.850/);
+test('visible build marker and cache-busting references share v1.852', () => {
+  assert.match(index, /id="battlemapBuild">v1\.852<\/span>/);
+  assert.match(index, /studio\.css\?build=1\.852/);
+  assert.match(index, /studio-bootstrap\.js\?build=1\.852/);
+  assert.doesNotMatch(index, /build=1\.851|id="battlemapBuild">v1\.851/);
 });

@@ -869,6 +869,8 @@ function drawStandeeMarks(source=faces,reset=true){
   ctx.restore();
   if(timing)timing.paintMs+=performance.now()-paintStart;
  }
+ if(areaTargetStationaryFaces.length||areaTargetMovingFaces.length)scheduleAreaTargetMarks();
+ else clearAreaTargetMarks();
 }
 const bloodArt=new WeakMap();
 function bloodTintedArt(image,level){
@@ -9929,8 +9931,6 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   playerStandeeFrame={view:standeeLayerViewKey(),faces:playerStandeeFaces,cover,lighting:showLighting,blockers};
   paintPlayerStandees(topDownStandeePreview);
  }else if(!useStandeeLayer)playerStandeeFrame=null;
- if(areaTargetStationaryFaces.length||areaTargetMovingFaces.length)scheduleAreaTargetMarks();
- else clearAreaTargetMarks();
  if(pinnedStatus)pinnedStatus=statusMarks.find(mark=>mark.token===pinnedStatus.token&&mark.id===pinnedStatus.id);
  statusTooltip(pinnedStatus);
  const standeeReadouts=drawStandeeNames();
