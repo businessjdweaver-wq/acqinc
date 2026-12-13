@@ -3071,6 +3071,21 @@ function scenePattern(kind,seed){
    if(kind==='planks')for(let i=0;i<10;i++){const x=rand()*128,y=rand()*128;g.globalAlpha=.35;g.fillStyle='#24190e';g.beginPath();g.ellipse(x,y,2+rand()*4,1+rand()*2,rand(),0,Math.PI*2);g.fill()}
    if(kind==='boardwalk')for(let y=9;y<128;y+=16)for(let x=8;x<128;x+=20){g.fillStyle='#21170f99';g.fillRect(x,y,2,2);g.fillRect(x+10,y,2,2)}
   }
+ }else if(kind==='vineBrick'){
+  g.globalAlpha=.62;g.lineWidth=2;
+  for(let y=0;y<128;y+=24)for(let x=-24;x<128;x+=48){const u=x+(Math.floor(y/24)%2)*24;g.strokeStyle='#282920';g.strokeRect(u,y,48,24)}
+  g.globalAlpha=1;g.strokeStyle='#374e32';g.fillStyle='#71804b';g.lineWidth=3;g.lineCap='round';
+  for(let x=12;x<128;x+=38){const sway=(rand()-.5)*28;g.beginPath();g.moveTo(x,132);g.bezierCurveTo(x-18,92,x+18+sway,62,x+sway,-4);g.stroke();for(let y=18;y<124;y+=24){const side=rand()>.5?1:-1,leafX=x+sway*(1-y/132)+side*9;g.beginPath();g.ellipse(leafX,y,4,8,side*.65,0,Math.PI*2);g.fill()}}
+ }else if(kind==='roots'){
+  // Interwoven, bark-ridged roots on a seamless tile for extruded root walls.
+  g.lineCap='round';g.lineJoin='round';
+  for(let row=-1;row<3;row++){
+   const y=row*64+rand()*18-9,x=rand()*30-15,lean=(rand()-.5)*48;
+   g.strokeStyle=row%2?'#241a14':'#76533a';g.lineWidth=8+rand()*7;g.beginPath();g.moveTo(x,y+64);g.bezierCurveTo(x+lean,y+38,x+lean*.35,y+22,x+64+lean,y-12);g.stroke();
+   g.strokeStyle='#b28a59';g.globalAlpha=.62;g.lineWidth=1.2+rand()*1.2;g.beginPath();g.moveTo(x-1,y+62);g.bezierCurveTo(x+lean-2,y+38,x+lean*.35-2,y+22,x+64+lean-1,y-10);g.stroke();g.globalAlpha=1;
+   for(const t of [.19,.49,.78]){const px=x+lean*(1-t)+64*t,py=y+64*(1-t)-12*t;g.strokeStyle='#33241a';g.lineWidth=3+rand()*3;g.beginPath();g.moveTo(px,py);g.bezierCurveTo(px+12,py-6,px+18,py+9,px+30,py+4);g.stroke()}
+  }
+  for(let i=0;i<52;i++){const x=rand()*128,y=rand()*128,n=rand();g.globalAlpha=.14+rand()*.22;g.fillStyle=i%2?'#211812':'#c19a65';g.beginPath();g.ellipse(x,y,1+n*3,1+n*1.7,rand(),0,Math.PI*2);g.fill()}g.globalAlpha=1;
  }else if(kind==='mesa'){
   // Broken horizontal strata and broad fractured plates, like an eroded
   // sandstone escarpment viewed from the path edge.
@@ -3189,6 +3204,13 @@ function paintFloorImage(image,clip,z){
  ctx.globalAlpha*=image.opacity??1;
  mapImage(image.layer,image.projections.get(z));
  ctx.restore();
+}
+function paintGroundImageOverlays(config){
+ for(const overlay of config?.groundImageOverlays??config?.floorImageOverlayVariants?.[config?.floorImageVariant]??[]){
+  const art=overlay?.image&&getArt(overlay.image);
+  if(!art?.naturalWidth||!Number.isFinite(overlay.x)||!Number.isFinite(overlay.y)||!Number.isFinite(overlay.width)||!Number.isFinite(overlay.depth)||overlay.width<=0||overlay.depth<=0)continue;
+  const image=prepareFloorImage(art,overlay);paintFloorImage(image,image.corners.map(([x,y])=>rawPoint(x,y,0)),0);
+ }
 }
 function paintFloorImageOnFace(image,face){
  if(!image||!face.world)return;
@@ -4401,7 +4423,7 @@ function wallPathValidationIssue(walls){
   if(!number(wall.opacity,0,1))return issue('opacity',wall.opacity,'0–1');
   if(!number(wall.light,0,1))return issue('light',wall.light,'0–1');
   if(!/^#[a-f\d]{6}$/i.test(wall.color))return issue('color',wall.color,'a six-digit hex color');
-  if(!['plain','brick','roughRock','planks','mesa'].includes(wall.texture))return issue('texture',wall.texture,'plain, brick, roughRock, planks, or mesa');
+  if(!['plain','brick','roughRock','roots','vineBrick','planks','mesa'].includes(wall.texture))return issue('texture',wall.texture,'plain, brick, roughRock, roots, vineBrick, planks, or mesa');
   if(wall.hideBack!==undefined&&typeof wall.hideBack!=='boolean')return issue('hideBack',wall.hideBack,'true or false');
   for(const [field,value] of Object.entries({mesaVariation:wall.mesaVariation??pathWallDefaults.mesaVariation,mesaJaggedness:wall.mesaJaggedness??pathWallDefaults.mesaJaggedness,mesaStrata:wall.mesaStrata??pathWallDefaults.mesaStrata}))
    if(!number(value,0,100))return issue(field,value,'0–100');
@@ -4427,7 +4449,7 @@ function validSceneWallPaths(walls){return wallPathValidationIssue(walls)===null
 
 let wallTool=null,wallDrag=null,wallPreview=null,wallOpeningIndex=-1;
 const wallSelection=new Set();
-const wallPatterns=['plain','brick','roughRock','planks','mesa'];
+const wallPatterns=['plain','brick','roughRock','roots','vineBrick','planks','mesa'];
 const wallPropertyFields={
  height:{label:'Height (ft)',min:.5,max:60,step:.05,scale:5},
  thickness:{label:'Thickness (ft)',min:.2,max:15,step:.05,scale:5},
@@ -8196,12 +8218,14 @@ el('performanceTextureTest').onclick=async()=>{
   draw('Test: Texture restore');
  }
 };
+function activeFloorImageSource(style){return style?.floorImageVariants?.[style.floorImageVariant]||style?.groundImage||style?.floorImageVariants?.light||''}
 let lightOrbitActive=false;
 let cameraDetailTimer=null,cameraPanPreview=false,paintedCamera=null,zoomTransformActive=false,zoomOffset=[0,0],zoomBackgroundBefore='';
-function updateGmLightingControls(){const panel=el("gmLightingControls");panel.hidden=!playing||roomProfile?.gm===false;const a=areas.find(a=>a.shape==="appearance")?.appearance?.ambient;const level=a?.enabled?Math.round((a.level??5)*20):100;if(document.activeElement!==el("gmLightLevel"))el("gmLightLevel").value=level;if(document.activeElement!==el("gmLightColor"))el("gmLightColor").value=a?.color||"#fff4da";el("gmLightReadout").textContent=level+"%";el("gmIgnoreLight").checked=gmIgnoreLighting;const observer=gmVisionObserver();el("gmVisionReadout").textContent=observer?"Viewing as: "+(observer.displayName||observer.name):gmIgnoreLighting?"DM view — unlit override":"Scene lighting preview";}
+function updateGmLightingControls(){const panel=el("gmLightingControls");panel.hidden=!playing||roomProfile?.gm===false;const a=areas.find(a=>a.shape==="appearance")?.appearance?.ambient;const level=a?.enabled?Math.round((a.level??5)*20):100;if(document.activeElement!==el("gmLightLevel"))el("gmLightLevel").value=level;if(document.activeElement!==el("gmLightColor"))el("gmLightColor").value=a?.color||"#fff4da";el("gmLightReadout").textContent=level+"%";el("gmIgnoreLight").checked=gmIgnoreLighting;const observer=gmVisionObserver();el("gmVisionReadout").textContent=observer?"Viewing as: "+(observer.displayName||observer.name):gmIgnoreLighting?"DM view — unlit override":"Scene lighting preview";const floorControl=el("gmFloorVariantControls"),style=areas.find(a=>a.shape==="appearance")?.appearance,variants=style?.floorImageVariants;floorControl.hidden=roomProfile?.gm===false||!(variants?.light||style?.groundImage)||!variants?.dark;if(!floorControl.hidden&&document.activeElement!==el("gmFloorVariant"))el("gmFloorVariant").value=style.floorImageVariant||"light";}
 let gmAmbientPending=null;
 function setGmAmbient(){if(!playing||roomProfile?.gm===false)return;let area=areas.find(a=>a.shape==="appearance");if(!area){area={shape:"appearance",origin:[0,0,0],angle:0,size:1,appearance:{}};areas.push(area)}area.appearance??={};const color=el("gmLightColor").value,rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255),[r,g,b]=rgb,max=Math.max(...rgb),min=Math.min(...rgb),d=max-min;let hue=d?(max===r?(g-b)/d:max===g?2+(b-r)/d:4+(r-g)/d)*60:0;area.appearance.ambient={enabled:true,level:Number(el("gmLightLevel").value)/20,color,hue:(hue+360)%360,saturation:d?100*d/(1-Math.abs(max+min-1)):0};gmAmbientPending=structuredClone(area.appearance.ambient);draw("GM lighting");scheduleRoomPatch(40);queueRecovery();}
 function finishGmAmbient(){if(!roomProfile?.gm)return;if(!roomDraftAttached||!roomBaseline){message("Lighting is local only: activate or test this scene before sharing changes.");return}clearTimeout(roomPatchTimer);void flushRoomPatch();}
+el("gmFloorVariant").onchange=()=>{if(roomProfile?.gm===false)return;const area=areas.find(a=>a.shape==="appearance"),style=area?.appearance,variant=el("gmFloorVariant").value;if(!area||!activeFloorImageSource({...style,floorImageVariant:variant}))return;remember();style.floorImageVariant=variant;for(const token of tokens)if(['Nitidian Prince','Bodak Assistant'].includes(token.name))token.incognito=variant==='light';movementRenderCache=null;refresh("Ruins floor changed to "+variant);scheduleRoomPatch(40);queueRecovery()};
 el("gmLightLevel").onchange=finishGmAmbient;el("gmLightColor").onchange=finishGmAmbient;
 el("gmLightLevel").oninput=setGmAmbient;el("gmLightColor").oninput=setGmAmbient;el("gmIgnoreLight").onchange=()=>{gmIgnoreLighting=el("gmIgnoreLight").checked;gmVisionStandee=null;draw("GM lighting override")};
 let loadedHomeScene=null;
@@ -9628,7 +9652,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   ctx.drawImage(cached.painted,0,0);
   ctx.restore();
  }else drawSceneBackdrop(showTerrainTextures||appearance?.backdrop==='image'?appearance:{outsideColor:appearance?.outsideColor});
- const groundArt=appearance?.ground==='image'&&appearance.groundImage&&!sceneStyle?.floorImageHidden?getArt(appearance.groundImage):null;
+ const floorSource=activeFloorImageSource(appearance);
+ const groundArt=appearance?.ground==='image'&&floorSource&&!sceneStyle?.floorImageHidden?getArt(floorSource):null;
  const floorImage=!cached?.painted&&groundArt?.naturalWidth&&appearance.floorImage?prepareFloorImage(groundArt,appearance.floorImage):null;
  let paintedGround=false;
  if(!cached?.painted&&(showTerrainTextures||groundArt)){
@@ -9645,6 +9670,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   ctx.save();
   if(floorImage)floorImage.opacity=sceneStyle?.floorImageOpacity??1;
   paintedGround=drawSceneGround(groundAppearance,flatTerrainTextures,floorImage);
+  if(groundArt)paintGroundImageOverlays(appearance);
   // Map Composer pieces use fixed world coordinates and the existing projector.
   // This optional scene field leaves legacy scenes and their grid unchanged.
   if(window.BattlemapMapComposerRenderer&&Array.isArray(appearance?.mapComposerPieces)){
