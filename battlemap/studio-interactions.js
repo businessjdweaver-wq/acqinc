@@ -195,11 +195,11 @@ function attachRollApplication(card,bar,applicationId=card.dataset.chatId,rollCo
   const actor=rolledTargetActor(rollContext);
   const targetId=card.dataset.rollTargetId||rollContext.dataset.rollTargetId;
   const target=targetId
-   ?tokens.find(token=>token.roomId===targetId||token.trackingId===targetId)
+   ?resolveAreaSpellTarget(targetId,currentSceneId)
    :actor&&trackedTarget(actor);
   const marked=tokens.filter(token=>token.manualTarget&&token!==actor);
   const known=target?[target]:targetId?[]:marked;
-  state={sceneId:currentSceneId,attached:roomDraftAttached,targets:known.map(token=>({token,id:token.roomId,multiplier:1,applied:false}))};
+  state={sceneId:currentSceneId,attached:roomDraftAttached,targets:known.map(token=>({token,id:areaSpellTargetId(token),multiplier:1,applied:false}))};
   rollApplications.set(card,state);
  }
  const panel=document.createElement('section');
@@ -220,7 +220,7 @@ function attachRollApplication(card,bar,applicationId=card.dataset.chatId,rollCo
  const apply=document.createElement('details');
  apply.open=true;apply.append(combatText('summary','Apply'));
  for(const entry of state.targets){
-  const resolve=()=>entry.id?tokens.find(token=>token.roomId===entry.id):tokens.includes(entry.token)?entry.token:null;
+  const resolve=()=>entry.id?resolveAreaSpellTarget(entry.id,state.sceneId):tokens.includes(entry.token)?entry.token:null;
   const key=applicationId&&entry.id?applicationId+':'+entry.id:null;
   const row=document.createElement('div'),heading=combatText('strong',entry.token.displayName||entry.token.name);
   const delta=combatText('span',''),choices=document.createElement('div'),status=combatText('small','');
@@ -289,7 +289,7 @@ function attachAreaSpellApplication(card,bar){
  if(!Array.isArray(spell?.targets)||spell.scene!==currentSceneId)return true;
  const key=card.dataset.chatId?card.dataset.chatId+':area':null;
  const done=()=>areaSpellResolved.has(card)||key&&appliedRollDamage.has(key);
- const resolve=id=>resolveAreaSpellTarget(id);
+ const resolve=id=>resolveAreaSpellTarget(id,spell.scene);
  const ids=[...new Set(spell.targets.filter(id=>typeof id==='string'))];
  const ability=plannerAbilities.includes(spell.ability)?spell.ability:null;
  const dc=Number.isInteger(spell.dc)&&spell.dc>=1&&spell.dc<=99?spell.dc:null;
@@ -370,6 +370,7 @@ function attachAreaSpellApplication(card,bar){
    result.dataset.chatType='text';
    result.dataset.chatName='GM';
    result.append(combatText('h3',el('areaSpellTitle').textContent+' · Area results'));
+   const outcomes=[];
    for(const {token,mode,bonus} of current){
     if(!token){result.append(combatText('p','A target left the scene and was skipped.'));continue}
     let multiplier=mode.value==='miss'?0:healing?-1:1;
@@ -388,9 +389,11 @@ function attachAreaSpellApplication(card,bar){
     if(amount)summary+=' · '+(multiplier<0?delta+' healing':delta+' damage');
     if(missingHp)summary+=' (apply manually: current HP is missing)';
     if(changes.hp<token.hp||changes.tempHp<token.tempHp)token.damageFlashAt=Date.now();
-    changeCombatStats(token,changes);
+    outcomes.push({token,changes});
     result.append(combatText('p',summary));
    }
+   const sharedPools=applyAreaSpellOutcomes(outcomes,healing);
+   if(sharedPools)result.append(combatText('p','Linked targets sharing an HP pool were applied once per pool, using the greatest post-save HP loss. Temporary HP was reduced per affected standee.'));
    const template=amount&&typeof spell.templateId==='string'&&areas.find(area=>
     area.roomId===spell.templateId&&Object.hasOwn(areaSizes,area.shape)&&area.shape!=='difficult');
    if(template){
@@ -440,9 +443,7 @@ function multiTargetSpellEntry(entry){
  return !!entry&&typeof entry.formula==='string'&&typeof entry.type==='string'&&validProfileDamageFormula(entry.formula)&&
   (entry.type==='Attack'?/^1d20(?:[+-]\d+)?$/.test(entry.formula):entry.isDamage===true);
 }
-function spellTargetId(token){
- return token.roomId||(token.trackingId??=crypto.randomUUID());
-}
+function spellTargetId(token){return areaSpellTargetId(token)}
 function multiTargetCreature(token){
  return !standeeHidden(token)&&!token.incognito&&!token.conditions?.some(condition=>['invisible','dead'].includes(condition))&&
   !dimensionDoorIgnoredObject(token);
@@ -455,6 +456,7 @@ function queueMultiTargetSpell(card,actor,limit,entries,mode,description){
  card.dataset.spellCastId=crypto.randomUUID();
  card.dataset.multiTargetSpell=JSON.stringify({scene:currentSceneId,actor:actor?spellTargetId(actor):null,
   targets:marked.map(spellTargetId),templateId:capture?.spell.templateId,limit,entries,mode});
+ if(capture?.spell.privateResults)card.dataset.audience='gm';
  rollNode(card,'p',marked.length+(capture?' in area':' marked')+' · up to '+limit+' targets · awaiting DM');
  addChatSpellDescription(card,description);
  if(capture)capture.pending.sending=true;
@@ -967,7 +969,7 @@ function renderBeyond20(event){
  addChatSpellDescription(item,description);
  const initiativeActors=roll&&!roomProfile.gm?tokens.filter(t=>ownsRoomStandee(t)&&!t.incognito&&[t.name,t.displayName,t.playerDisplayName].some(n=>n?.trim().toLowerCase()===actorName)):[];
  const initiativeActor=initiativeActors.length===1?initiativeActors[0]:initiativeActors.find(t=>t.roomId===roomProfile.characterKey);
- const sent=sendSharedChat(item,privateRoll?'gm':'public',roll&&!roomProfile.gm?Number(roll.total):null,initiativeActor);
+ const sent=sendSharedChat(item,privateRoll||capture?.spell.privateResults?'gm':'public',roll&&!roomProfile.gm?Number(roll.total):null,initiativeActor);
  if(capture)finishAreaSpellSend(capture.pending,sent);
  el('rollsStatus').textContent='Received a Beyond20 roll.';
  if(!privateRoll&&roomProfile.gm&&captureInitiative(data,character))publishInitiative();
@@ -1958,7 +1960,7 @@ function placeArea(x,y,altKey=false){
  }
  addPlacedArea(placed);
  if(roomProfile?.gm!==false&&coneCaster&&tokens.includes(coneCaster)&&['cone','cone3d'].includes(placed.shape)){
-  placed.anchorId=coneCaster.trackingId??=crypto.randomUUID();
+  placed.anchorId=areaSpellTargetId(coneCaster);
   placed.anchorOffset=placed.origin.map((v,i)=>v-basePoint(coneCaster)[i]);
   faceHeading(coneCaster,placed.angle);
  }
@@ -1994,7 +1996,7 @@ function armAreaSpell(area){
  if(!playing||area.shape==='difficult')return;
  const actor=coneCaster||selected;
  const caster=actor?.type==='standee'&&(roomProfile?.gm!==false||ownsRoomStandee(actor))
-  ?actor.roomId||actor.trackingId:roomProfile?.gm===false?roomProfile.characterKey:null;
+  ?areaSpellTargetId(actor):roomProfile?.gm===false?roomProfile.characterKey:null;
  area.roomId??=crypto.randomUUID();
  pendingAreaSpell={area,caster,scene:currentSceneId,ticket:roomProfile?.token};
 }
@@ -2004,11 +2006,30 @@ function pendingSpellTemplate(){
  return areas.find(area=>area===pending.area||pending.area.roomId&&area.roomId===pending.area.roomId)||null;
 }
 function areaSpellEligible(token,healing=false){
- return !!token&&!token.incognito&&!token.conditions?.includes('dead')&&(healing||baseStandeeRole(token)!=='enemy'||token.hp==null||token.hp>0);
+ return !!token&&!token.incognito&&!standeeHidden(token)&&!token.conditions?.includes('dead')&&
+  !(roomProfile?.gm===false&&token.conditions?.includes('invisible'))&&
+  (healing||baseStandeeRole(token)!=='enemy'||token.hp==null||token.hp>0);
+}
+function areaSpellPrivateResults(targets){
+ return areas.some(area=>area.shape==='appearance'&&area.appearance?.fogOfWar===true)||
+  targets.some(target=>standeeHidden(target)||target.conditions?.includes('invisible'));
 }
 function isPendingAreaTarget(token){
- const template=pendingSpellTemplate();
- return !!template&&!token.incognito&&!token.conditions?.includes('dead')&&areaCoversStandee(template,token);
+ if(!playing)return false;
+ const template=areaPreview||(editingArea?editedAreaPreview():pendingSpellTemplate());
+ return !!template&&areaSpellEligible(token,false)&&areaCoversStandee(template,token);
+}
+function updateAreaTargetPreview(){
+ const panel=el('areaTargetPreview'),count=el('areaTargetCount'),list=el('areaTargetList');
+ if(!panel||!count||!list)return;
+ const template=areaPreview||(editingArea?editedAreaPreview():pendingSpellTemplate());
+ if(!playing||roomProfile?.gm===false||!template){panel.hidden=true;list.replaceChildren();return}
+ const targets=tokens.filter(token=>areaSpellEligible(token,false)&&areaCoversStandee(template,token));
+ count.textContent=targets.length+' '+(targets.length===1?'creature':'creatures');
+ list.replaceChildren(...targets.map(token=>{
+  const row=document.createElement('div');row.textContent=token.displayName||token.name||'Standee';return row;
+ }));
+ panel.hidden=false;
 }
 function addPlacedArea(area,paint=true){
  if(roomProfile?.gm===false){
@@ -2191,7 +2212,7 @@ function drawWallFireOccupants(fireWalls,masksByHeight){
 }
 let hoveredPlayerAreaId=null;
 function drawAreaTemplates(){
- if(!areas.length&&!areaPreview)return;
+ if(!areas.length&&!areaPreview){updateAreaTargetPreview();return}
  if(areaLayer.width!==canvas.width||areaLayer.height!==canvas.height){
   areaLayer.width=canvas.width;areaLayer.height=canvas.height;
  }
@@ -2253,6 +2274,7 @@ function drawAreaTemplates(){
   }
  }
  drawWallFireOccupants(fireWalls,masksByHeight);
+ updateAreaTargetPreview();
 }
 function drawAreaVolume(area){
  const {shape,size,origin,angle}=area;
@@ -2422,7 +2444,7 @@ el('areaEditForm').onsubmit=async e=>{
  if(!editingArea||!canEditArea(editingArea))return;
  const preview=editedAreaPreview();
  if(preview.shape==='difficult'&&!validDifficultTerrain(preview)){message('The full footprint needs support at this height.');return}
- if(preview.anchorId){const caster=tokens.find(t=>t.trackingId===preview.anchorId);if(caster)preview.anchorOffset=preview.origin.map((v,i)=>v-basePoint(caster)[i])}
+ if(preview.anchorId){const caster=resolveAreaSpellTarget(preview.anchorId,currentSceneId);if(caster)preview.anchorOffset=preview.origin.map((v,i)=>v-basePoint(caster)[i])}
  if(roomProfile?.gm===false){if(!await changePlayerArea('area_update',{...editingArea,...preview}))return}
  else{remember();Object.assign(editingArea,preview)}
  armAreaSpell(editingArea);
@@ -4974,20 +4996,54 @@ function castPlayerSpell(token,source,spell,dc,attack,ability,event,diceCounts){
 function areaSpellHalfDamage(description){
  return /half as much (?:damage )?on a successful (?:save|one)|half (?:as much )?damage on a success/i.test(description||'');
 }
-function areaSpellTargetId(token){
- return token.roomId?'room:'+token.roomId:'tracking:'+(token.trackingId??=crypto.randomUUID());
+function applyAreaSpellOutcomes(outcomes,healing=false){
+ const pools=new Map();let shared=0;
+ for(const outcome of outcomes){
+  const {token,changes}=outcome;
+  if(!token.hpPoolId){changeCombatStats(token,changes);continue}
+  if(!pools.has(token.hpPoolId))pools.set(token.hpPoolId,[]);
+  pools.get(token.hpPoolId).push(outcome);
+ }
+ for(const members of pools.values()){
+  if(members.length>1)shared++;
+  const hpChanges=members.filter(({changes})=>Number.isFinite(changes.hp));
+  if(hpChanges.length){
+   const applied=hpChanges.reduce((chosen,item)=>healing?
+    item.changes.hp>chosen.changes.hp?item:chosen:
+    item.changes.hp<chosen.changes.hp?item:chosen);
+   changeCombatStats(applied.token,{hp:applied.changes.hp});
+  }
+  for(const {token,changes} of members)if(Number.isFinite(changes.tempHp))
+   changeCombatStats(token,{tempHp:changes.tempHp});
+ }
+ return shared;
 }
-function resolveAreaSpellTarget(id){
- const matches=tokens.filter(token=>id.startsWith('room:')?token.roomId===id.slice(5):id.startsWith('tracking:')?token.trackingId===id.slice(9):token.roomId===id||token.trackingId===id);
+function areaSpellTargetId(token,scene=currentSceneId){
+ const [kind,value]=token.roomId?['room',token.roomId]:['tracking',token.trackingId??=crypto.randomUUID()];
+ return 'scene:'+encodeURIComponent(String(scene??''))+'|'+kind+':'+encodeURIComponent(value);
+}
+function resolveAreaSpellTarget(id,scene=currentSceneId){
+ if(typeof id!=='string')return undefined;
+ let kind=null,value=id;
+ const scoped=/^scene:([^|]*)\|(room|tracking):(.*)$/.exec(id);
+ try{
+  if(scoped){if(decodeURIComponent(scoped[1])!==String(scene??''))return undefined;kind=scoped[2];value=decodeURIComponent(scoped[3])}
+  else{
+   const namespaced=/^(room|tracking):(.*)$/.exec(id);
+   if(namespaced){kind=namespaced[1];value=namespaced[2]}
+  }
+ }catch{return undefined}
+ const matches=tokens.filter(token=>kind==='room'?token.roomId===value:
+  kind==='tracking'?token.trackingId===value:token.roomId===value||token.trackingId===value);
  return matches.length===1?matches[0]:undefined;
 }
 function captureAreaSpell(token,mechanics){
  const template=pendingSpellTemplate(),pending=pendingAreaSpell;
- if(!template||pending.caster&&![token.roomId,token.trackingId,token.characterRoomId].includes(pending.caster))return null;
+ if(!template||pending.caster&&pending.caster!==areaSpellTargetId(token)&&pending.caster!==token.characterRoomId)return null;
  const targets=tokens.filter(target=>isPendingAreaTarget(target)&&areaSpellEligible(target,mechanics.healing));
  return {pending,spell:{...mechanics,templateId:template.roomId,scene:currentSceneId,
   targets:targets.map(areaSpellTargetId),
-  privateResults:targets.some(target=>standeeHidden(target)||target.conditions?.includes('invisible'))
+  privateResults:areaSpellPrivateResults(targets)
  }};
 }
 function finishAreaSpellSend(pending,sent){
@@ -5389,7 +5445,7 @@ function plannerRollFormula(formula,diceMultiplier=1){
 function postPlannerCombatRoll(token,label,entries,save='',event,effect='',mobCount=0,captureTarget=false,areaSpell=null,spellDescription=false){
  if(!playing||!tokens.includes(token)||standeeHidden(token)||roomProfile?.gm===false&&!ownsRoomStandee(token))return;
  const card=document.createElement('li');
- const audience=token.incognito||mobCount>0&&trackedTarget(token)?.incognito?'gm':'public';
+ const audience=token.incognito||areaSpell?.privateResults||mobCount>0&&trackedTarget(token)?.incognito?'gm':'public';
  card.dataset.chatName=token.displayName||token.name;
  card.dataset.chatType=entries.some(entry=>entry.type==='Attack')?'attack':label.startsWith('Saving throws')||save?'save':label.includes('checks')?'check':entries.length?'dice':'text';
  if(label.startsWith('Skill checks · ')){
@@ -5410,7 +5466,7 @@ function postPlannerCombatRoll(token,label,entries,save='',event,effect='',mobCo
   const target=trackedTarget(token);
   if(target&&(captureTarget||mobCount>0||standeeRole(target)==='pc')&&(!target.incognito||audience==='gm')&&(!captureTarget||!standeeHidden(target))){
    rollNode(card,'p','Target: '+(target.displayName||target.name),'combat-roll-target');
-   card.dataset.rollTargetId=target.roomId||target.trackingId||'';
+   card.dataset.rollTargetId=areaSpellTargetId(target);
   }
  }
  if(mobCount>0){
