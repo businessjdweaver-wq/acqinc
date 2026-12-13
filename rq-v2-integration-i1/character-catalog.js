@@ -1,4 +1,4 @@
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.RQCharacterCatalog=api;})(globalThis,function(){'use strict';
+(function(root,factory){const api=factory(typeof module==="object"?require("./content/three-star-roster"):root.RQThreeStar);if(typeof module==='object'&&module.exports)module.exports=api;else root.RQCharacterCatalog=api;})(globalThis,function(threeStar){'use strict';
 const cell=[{x:0,y:0}],cross=[{x:0,y:0},{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}],line=[{x:0,y:0},{x:0,y:1},{x:0,y:-1}];
 const power=(name,color,cost,description,effect,cells=cell,amount=1,special=null)=>[name,color,cost,description,'card-pattern',{centerMode:'selected',count:1,cells,effect,amount,special,...(effect==='transform'?{color:6}:{} )}];
 const characters=[
@@ -98,18 +98,26 @@ const characters=[
  ]});
 }
 const cardTitles=['Scholar','Farmer','Entertainer','Locksmith','Veteran','Wayfarer','Artificer','Swarmkeeper','Saboteur','Warden','Chronomancer','Illusionist','Twilight Cleric','Fungus Druid','Juggernaut Barbarian','Astral Self Monk','Battle Master Fighter','Fiend Warlock','Whispers Bard','Wild Magic Sorcerer','Oath of the Watchers Paladin','Circle of Stars Druid','Beast Master Ranger','Soulknife Rogue','Blood Hunter','Witch (Mystic)'];characters.forEach((c,i)=>{c.rosterTitle=c.rosterTitle||(i===13?'Shroomkeeper':cardTitles[i]);c.cardTitle=c.cardTitle||cardTitles[i];c.starTier=i<6?1:2;if(i>=6)c.max=c.baseHp??Math.round(c.max*1.9);}); // Excess-card character levels: tier baselines are 1 and 100, respectively.
-const characterLevelProgress=(archetype,level)=>{const base=Number(archetype)>=6?100:1;const cap=base+99;return Math.max(0,Math.min(99,Math.floor(Number(level)||base)-base));};
+const characterBaseLevel=archetype=>characters[Number(archetype)]?.starTier===3?200:Number(archetype)>=6?100:1;
+const characterLevelCap=archetype=>characters[Number(archetype)]?.starTier===3?300:Number(archetype)>=6?200:100;
+const characterLevelProgress=(archetype,level)=>{
+ const base=characterBaseLevel(archetype);
+ const maximum=base===200?100:99;
+ return Math.max(0,Math.min(maximum,Math.floor(Number(level)||base)-base));
+};
 // Rank sets the baseline; card mastery and character progression are independent.
-const characterDamageMultiplier=(archetype,level)=>1+characterLevelProgress(archetype,level)*(Number(archetype)>=6?0.005:0.002);
+const characterDamageMultiplier=(archetype,level)=>characterBaseLevel(archetype)===200?threeStar.scale(200+characterLevelProgress(archetype,level)):1+characterLevelProgress(archetype,level)*(Number(archetype)>=6?0.005:0.002);
 const characterColorStrength=(archetype,level,color,isNatural,powerLevel=0)=>{
  const twoStar=Number(archetype)>=6;
  const base=isNatural?(twoStar?15:10):(twoStar?4:2);
  const mastery=isNatural&&powerLevel>0?[1,1.08,1.18,1.35][Math.max(0,Math.min(3,powerLevel-1))]:1;
+ if(characterBaseLevel(archetype)===200)return threeStar.output(base,200+characterLevelProgress(archetype,level),powerLevel||1);
  return base*mastery*characterDamageMultiplier(archetype,level);
 };
 const characterMaxHp=(character,archetype,level)=>Math.round(character.max*(1+characterLevelProgress(archetype,level)*0.0025));
 const tileColors=['#d94d57','#d8ad3c','#388bdc','#8b5fc8','#35a579','#748095','#f0e6ca'];
 const tileColorNames=['red','yellow','blue','purple','green','gray','ivory'];
+if(threeStar)characters.push(...threeStar.roster.map(record=>threeStar.character(record,tileColorNames)));
 function characterCombatStrengths(character, member) {
  const powers=character.powers;
  return tileColorNames.map((_,color)=>{
@@ -135,5 +143,5 @@ function grimmHesterPowerDetail(power,level){
 function fleetFootDetail(power,level){
  return 'At '+power[5].threshold[level-1]+' or more white energy, Kestrel stays in the rear rank. Passively maintains up to five Attack tiles without spending energy. They fade when white energy drops below the threshold.';
 }
-return{characters,fleetFootDetail,grimmHesterPowerDetail,tileColors,tileColorNames,characterCombatStrengths,characterLevelProgress,characterDamageMultiplier,characterColorStrength,characterMaxHp,defaultSelection:[0,1,2],storageKey:'rq-v2-character-selection-v1'};
+return{characters,fleetFootDetail,grimmHesterPowerDetail,tileColors,tileColorNames,characterCombatStrengths,characterBaseLevel,characterLevelCap,characterLevelProgress,characterDamageMultiplier,characterColorStrength,characterMaxHp,defaultSelection:[0,1,2],storageKey:'rq-v2-character-selection-v1'};
 });
