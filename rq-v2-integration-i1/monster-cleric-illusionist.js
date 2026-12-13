@@ -43,7 +43,7 @@
     },'enemy')
    },
    turncoat:{
-    select:()=>ctx.tiles().find(tile=>tile?.special&&tile.specialOwner==='player'&&
+    select:()=>ctx.tiles().find(tile=>tile?.special&&!['energy','energy5'].includes(tile.special)&&tile.specialOwner==='player'&&
      !tile.towerBrazier&&!tile.grovePetrified&&!tile.groveRoot&&!tile.smoke),
     apply:(actor,_power,tile)=>{
      tile.specialStrength=Math.max(1,Number(tile.specialStrength??1));
