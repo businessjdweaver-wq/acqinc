@@ -72,9 +72,9 @@ const characters=[
   ['Vigilant Counterspell',2,9,'Create one persistent Watcher tile that counters the first enemy power activation each enemy turn.','aster-watcher',{cost:[9,8,7,6]}]
  ]});
  characters.push({name:'Vega · Circle of Stars Druid',rosterTitle:'Circle of Stars Druid',cardTitle:'Circle of Stars Druid',icon:'🌟',background:'Hermit',starTier:2,max:102,powers:[
-  ['Dragon Constellation',3,8,'Create seven stars that weaken enemy special tiles on launch and once each enemy round while stars remain.','vega-dragon',{costs:[8,8,7,7],weaken:[1,2,2,3],pattern:[[7,2],[8,2],[6,3],[8,3],[5,4],[3,5],[4,5]]}],
-  ['Chalice Constellation',6,7,'Create seven stars that heal living allies on launch and once each enemy round while stars remain.','vega-chalice',{costs:[7,7,6,6],heal:[3,4,5,6],pattern:[[4,2],[8,2],[5,3],[6,3],[7,3],[6,4],[6,5]]}],
-  ['Archer Constellation',0,7,'Create seven stars that strike one chosen enemy on launch and once each enemy round while stars remain.','vega-archer',{costs:[7,7,6,6],damage:[4,5,6,7],pattern:[[3,2],[4,2],[5,2],[6,3],[6,4],[4,5],[5,5]]}]
+  ['Dragon Constellation',3,8,'Create seven stars that weaken enemy special tiles on launch and once each enemy round while stars remain.','vega-dragon',{costs:[8,8,7,7],weaken:[2,3,4,5],reduction:[1,1,2,2],pattern:[[7,2],[8,2],[6,3],[8,3],[5,4],[3,5],[4,5]]}],
+  ['Chalice Constellation',6,7,'Create seven stars that heal living allies on launch and once each enemy round while stars remain.','vega-chalice',{costs:[7,7,6,6],heal:[4,6,9,12],pattern:[[4,2],[8,2],[5,3],[6,3],[7,3],[6,4],[6,5]]}],
+  ['Archer Constellation',0,7,'Create seven stars that strike one chosen enemy on launch and once each enemy round while stars remain.','vega-archer',{costs:[7,7,6,6],damage:[6,9,12,16],pattern:[[3,2],[4,2],[5,2],[6,3],[6,4],[4,5],[5,5]]}]
  ]});
  characters.push({name:'Rusk · Beast Master Ranger',rosterTitle:'Beast Master Ranger',cardTitle:'Beast Master Ranger',icon:'🐊',background:'Outlander',starTier:2,max:106,powers:[
   ['Marsh Guide',6,6,'Swap any two tiles within the mastery range.','rusk-guide',{costs:[6,6,5,5],distance:[2,3,4,5]}],
@@ -84,7 +84,7 @@ const characters=[
  characters.push({name:'Kestrel · Soulknife Rogue',rosterTitle:'Soulknife Rogue',cardTitle:'Soulknife Rogue',icon:'🗡️',background:'Criminal',starTier:2,max:98,powers:[
   ['Energy Thief',2,8,'Steal enemy resources and transfer them to the party.','kestrel-thief',{costs:[8,8,7,7],colors:[2,6,3],stealPerColor:[2,2,2,3],colorCount:[1,2,3,3]}],
   ['Psychic Blade',3,9,'Cut all enemies; feedback may destroy a horizontal slash of basic tiles without cascades.','kestrel-blade',{costs:[9,9,8,8],damage:[8,12,16,20],feedbackChance:[50,40,30,20]}],
-  ['Fleet Foot',6,0,'At the white energy threshold, Kestrel stays in the rear. Automatically maintains up to five temporary Attack tiles while active.','kestrel-fleet',{threshold:[10,8,6,4]}]
+  ['Fleet Foot',6,0,'At the white energy threshold, Kestrel stays in the rear. Automatically maintains up to five temporary Attack tiles while active.','kestrel-fleet',{threshold:[10,8,6,4],strength:[1,2,2,3]}]
  ]});
  characters.push({name:'Grimm · Blood Hunter',icon:'🩸',background:'Haunted One',baseHp:205,spriteKey:'grim',powers:[
   ['Crimson Trail',0,7,'Hold the front rank and increase allied match damage for each stored allied red energy.','grimm-trail',{costs:[7,7,7,6],duration:[3,4,4,5],baseBonus:[20,25,30,40],bonus:[3,4,5,6],cap:[65,85,105,130]}],

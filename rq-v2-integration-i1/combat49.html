@@ -930,7 +930,7 @@ function powerPatternPreview(i,j){
 function powerDetail(i,j){const p=party[i].powers[j],n=level(i,j),type=p[4];
  if(p[5]?.sandboxLevels)return RQSandboxCharacters.describe(p,n);
  const newHeroDetail=RQCharacterCatalog.grimmHesterPowerDetail(p,n);if(newHeroDetail)return newHeroDetail;
- if(type==='vega-dragon')return 'Launch seven Energy stars without changing their tile colors. Weaken up to '+p[5].weaken[n-1]+' enemy special tile(s) by 1 on launch and each enemy round. The number of targets scales down with the surviving stars; ends when none remain.';
+ if(type==='vega-dragon')return 'Launch seven Energy stars without changing their tile colors. Weaken up to '+p[5].weaken[n-1]+' enemy special tile(s) by '+p[5].reduction[n-1]+' on launch and each enemy round. The number of targets scales down with the surviving stars; ends when none remain.';
  if(type==='vega-chalice')return 'Launch seven Energy stars without changing their tile colors. Heal each living ally for up to '+p[5].heal[n-1]+' HP on launch and each enemy round, scaled by surviving stars; ends when none remain.';
  if(type==='vega-archer')return 'Launch seven Energy stars without changing their tile colors. Strike the chosen enemy for up to '+p[5].damage[n-1]+' damage before level scaling on launch and each enemy round, scaled by surviving stars; ends when none remain.';
  if(type==='rusk-guide')return 'Swap any two unlocked tiles up to '+p[5].distance[n-1]+' spaces apart; resolve the resulting matches without using the normal move.';
@@ -2363,7 +2363,7 @@ function clearFleetFootTiles(rear){
   paint(t);
  }
 }
-function syncFleetFootPassive(){const i=rearHero();const j=party[i]?.powers.findIndex(p=>p[4]==='kestrel-fleet')??-1;const active=!ended&&j>=0&&isEquipped(i,j)&&targetable(party[i])&&energy[party[i].powers[j][1]]>=party[i].powers[j][5].threshold[level(i,j)-1];clearFleetFootTiles(active?i:undefined);if(!active)return;const pool=tiles.filter(fleetFootTileEligible);const count=tiles.filter(t=>t?.fleetFootOwner===i).length;for(let n=count;n<5&&pool.length;n++){const t=pool.splice(rnd(pool.length),1)[0];t.special='attack';t.specialOwner='player';t.specialStrength=1;t.fleetFootOwner=i;paint(t);animateFleetDagger(i,t,n-count);}}
+function syncFleetFootPassive(){const i=rearHero();const j=party[i]?.powers.findIndex(p=>p[4]==='kestrel-fleet')??-1;const active=!ended&&j>=0&&isEquipped(i,j)&&targetable(party[i])&&energy[party[i].powers[j][1]]>=party[i].powers[j][5].threshold[level(i,j)-1];clearFleetFootTiles(active?i:undefined);if(!active)return;const pool=tiles.filter(fleetFootTileEligible);const count=tiles.filter(t=>t?.fleetFootOwner===i).length;for(let n=count;n<5&&pool.length;n++){const t=pool.splice(rnd(pool.length),1)[0];t.special='attack';t.specialOwner='player';t.specialStrength=party[i].powers[j][5].strength[level(i,j)-1];t.fleetFootOwner=i;paint(t);animateFleetDagger(i,t,n-count);}}
 function animateFleetDagger(i,t,order){
  requestAnimationFrame(()=>{const source=combatSpriteTarget('hero',i);if(!source||!t.el?.isConnected||!document.body)return;const a=source.getBoundingClientRect(),b=t.el.getBoundingClientRect();if(!a.width||!b.width)return;const x=a.left+a.width/2,y=a.top+a.height/2,dx=b.left+b.width/2-x,dy=b.top+b.height/2-y,angle=Math.atan2(dy,dx)*180/Math.PI;const el=document.createElement('div');el.style.cssText='position:fixed;left:'+x+'px;top:'+y+'px;width:34px;height:18px;pointer-events:none;z-index:10000;filter:drop-shadow(0 0 6px #bb79ff)';el.innerHTML='<svg viewBox="0 0 34 18" width="34" height="18"><path d="M4 9 L12 9 M12 3 L12 15" stroke="#d6aaff" stroke-width="3"/><path d="M14 4 L33 9 L14 14 Z" fill="#e9caff" stroke="#a35eff"/></svg>';document.body.appendChild(el);const motion=el.animate([{transform:'translate(-50%,-50%) rotate('+angle+'deg)',opacity:0},{opacity:1,offset:.15},{transform:'translate('+dx+'px,'+dy+'px) translate(-50%,-50%) rotate('+angle+'deg)',opacity:1},{transform:'translate('+dx+'px,'+dy+'px) translate(-50%,-50%) rotate('+angle+'deg) scale(.4)',opacity:0}],{duration:420,delay:order*65,easing:'ease-out',fill:'both'});motion.onfinish=motion.oncancel=()=>el.remove();});
 }
@@ -2383,7 +2383,7 @@ function useFleetFoot(i,j){
  const active=tiles.filter(t=>t?.fleetFootOwner===i).length;
  for(let n=active;n<5&&pool.length;n++){
   const t=pool.splice(rnd(pool.length),1)[0];
-  t.special='attack';t.specialOwner='player';t.specialStrength=1;t.fleetFootOwner=i;
+  t.special='attack';t.specialOwner='player';t.specialStrength=party[i].powers[j][5].strength[level(i,j)-1];t.fleetFootOwner=i;
   paint(t);
  }
  banner('FLEET FOOT');
@@ -4851,9 +4851,9 @@ async function applyVegaConstellation(meta){
  const level=Math.max(1,Math.min(4,Number(meta.level)||1)),owner=party[meta.owner],power=owner?.powers.find(p=>p[4]===meta.type);if(!power)return;
  const scaled=value=>Math.max(1,Math.floor(Number(value||0)*stars/7));
  if(meta.type==='vega-dragon'){
-  const limit=scaled(power[5].weaken[level-1]),pool=tiles.filter(t=>t?.special&&t.specialOwner==='enemy'&&!t.locked);let affected=0;
-  for(let n=0;n<limit&&pool.length;n++){const tile=pool.splice(rnd(pool.length),1)[0];tile.specialStrength=Math.max(0,Math.max(1,Number(tile.specialStrength)||1)-1);await animatePowerTile(tile,powerEmote(power[0]));paint(tile);affected++;}
-  say('Dragon Constellation weakens '+affected+' enemy special tile(s) by 1 ('+stars+' star'+(stars===1?'':'s')+' remain).');
+  const reduction=power[5].reduction[level-1],limit=scaled(power[5].weaken[level-1]),pool=tiles.filter(t=>t?.special&&t.specialOwner==='enemy'&&!t.locked);let affected=0;
+  for(let n=0;n<limit&&pool.length;n++){const tile=pool.splice(rnd(pool.length),1)[0];tile.specialStrength=Math.max(0,Math.max(0,Number(tile.specialStrength)||0)-reduction);await animatePowerTile(tile,powerEmote(power[0]));paint(tile);affected++;}
+  say('Dragon Constellation weakens '+affected+' enemy special tile(s) by '+reduction+' ('+stars+' star'+(stars===1?'':'s')+' remain).');
  }else if(meta.type==='vega-chalice'){
   const amount=scaled(power[5].heal[level-1]);let healed=0;const restored=[];for(const [i,ally] of party.entries())if(ally.hp>0){const restore=Math.min(amount,ally.max-ally.hp);ally.hp+=restore;healed+=restore;if(restore>0)restored.push([i,restore]);}
   if(healed){saveHealth();for(const [i,gain] of restored){const el=combatSpriteTarget('hero',i);if(el){const r=el.getBoundingClientRect();const glow=document.createElement('div');glow.style.cssText='position:fixed;pointer-events:none;z-index:1000;display:grid;place-items:center;color:#72e9a7;font-size:32px;text-shadow:0 0 12px #72e9a7;background:radial-gradient(ellipse,#72e9a755,transparent 70%);';Object.assign(glow.style,{left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'});glow.textContent='✚';document.body.appendChild(glow);glow.animate([{opacity:0},{opacity:1,offset:.25},{opacity:0}],{duration:650});setTimeout(()=>glow.remove(),650);}float(document.querySelector('[data-member="'+i+'"]')||el,'+'+gain,'#72e9a7');}}say('Chalice Constellation heals each living ally for up to '+amount+' HP ('+healed+' restored; '+stars+' star'+(stars===1?'':'s')+' remain).');
