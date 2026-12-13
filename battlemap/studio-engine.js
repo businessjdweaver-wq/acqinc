@@ -722,6 +722,60 @@ const squadBadges={
 function standeeBloodLevel(p){const hp=Number(p.hp),max=Number(p.maxHp);if(p.hp!=null&&p.maxHp!=null&&Number.isFinite(hp)&&Number.isFinite(max)&&max>0)return hp<=0?0:hp/max<=.1?3:hp/max<=.25?2:hp/max<=.5?1:0;if(roomProfile?.gm===false&&Number.isInteger(p.woundSeverity)&&p.woundSeverity>=0&&p.woundSeverity<=3)return p.woundSeverity;return 0}
 const statusMarks=[];
 let pinnedStatus=null;
+let areaTargetStationaryFaces=[],areaTargetMovingFaces=[];
+let areaTargetMarkFrame=null;
+function areaTargetOverlay(){
+ let overlay=el('areaTargetOverlay');
+ if(!overlay){
+  overlay=document.createElement('canvas');overlay.id='areaTargetOverlay';overlay.setAttribute('aria-hidden','true');
+  overlay.style.cssText='position:absolute;inset:0;pointer-events:none;background:transparent;border:0;z-index:1';
+  canvas.after(overlay);
+ }
+ return overlay;
+}
+function clearAreaTargetMarks(){
+ areaTargetStationaryFaces=[];areaTargetMovingFaces=[];
+ const overlay=el('areaTargetOverlay');
+ if(overlay){overlay.getContext('2d')?.clearRect(0,0,overlay.width,overlay.height);overlay.hidden=true}
+ if(areaTargetMarkFrame!==null){cancelAnimationFrame(areaTargetMarkFrame);areaTargetMarkFrame=null}
+}
+function paintAreaTargetMarks(){
+ areaTargetMarkFrame=null;
+ const areaTargetMarkFaces=areaTargetStationaryFaces.concat(areaTargetMovingFaces);
+ const overlay=areaTargetOverlay();
+ if(!areaTargetMarkFaces.length||document.hidden){
+  const active=overlay.getContext('2d');
+  active?.clearRect(0,0,overlay.width,overlay.height);
+  overlay.hidden=true;
+  return;
+ }
+ const width=canvas.width,height=canvas.height;
+ if(overlay.width!==width)overlay.width=width;
+ if(overlay.height!==height)overlay.height=height;
+ overlay.hidden=false;
+ overlay.style.transform=canvas.style.transform;
+ overlay.style.transformOrigin=canvas.style.transformOrigin;
+ const mark=overlay.getContext('2d'),scaleX=width/W,scaleY=height/H,scale=markerScale(S);
+ mark.setTransform(scaleX,0,0,scaleY,0,0);mark.clearRect(0,0,W,H);
+ const phase=-(performance.now()/90)*scale;
+ for(const face of areaTargetMarkFaces){
+  const points=face.flat?null:face.projected;
+  mark.save();mark.beginPath();
+  if(face.flat){mark.ellipse(face.flat[0],face.flat[1],face.flat[2]+3*scale,face.flat[2]+3*scale,0,0,Math.PI*2)}
+  else if(points?.length){points.forEach(([x,y],index)=>index?mark.lineTo(x,y):mark.moveTo(x,y));mark.closePath()}
+  else{mark.restore();continue}
+  mark.lineWidth=4.5*scale;mark.strokeStyle='#591a20';mark.setLineDash([4*scale,2.5*scale]);mark.lineDashOffset=phase;mark.stroke();
+  mark.lineWidth=2.5*scale;mark.strokeStyle='#e3363f';mark.stroke();mark.restore();
+ }
+ areaTargetMarkFrame=requestAnimationFrame(paintAreaTargetMarks);
+}
+function scheduleAreaTargetMarks(){
+ if(areaTargetMarkFrame===null)areaTargetMarkFrame=requestAnimationFrame(paintAreaTargetMarks);
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&areaTargetMarkFrame!==null){cancelAnimationFrame(areaTargetMarkFrame);areaTargetMarkFrame=null}
+ else if(!document.hidden&&(areaTargetStationaryFaces.length||areaTargetMovingFaces.length))scheduleAreaTargetMarks();
+});
 function statusAt(e){
  const [x,y]=coords(e);
  return statusMarks.findLast(mark=>Math.hypot(x-mark.x,y-mark.y)<=mark.radius);
@@ -738,7 +792,7 @@ function statusTooltip(mark){
 function drawStandeeMarks(source=faces,reset=true){
  const timing=performanceDraw?(performanceDraw.standeeMarkParts??={targetLinksMs:0,preparationMs:0,paintMs:0}):null;
  let linksByStandee;
- if(reset)statusMarks.length=0;
+ if(reset){statusMarks.length=0;areaTargetStationaryFaces=[];areaTargetMovingFaces=[]}
  for(const f of source){
   if(!f.standee||f.dead||dimensionDoorHidden.has(f.p.roomId)||standeeObscured(f.p))continue;
   if(!linksByStandee){
@@ -751,8 +805,10 @@ function drawStandeeMarks(source=faces,reset=true){
   const original=f.preview&&carry?carriedMembers().find(member=>member===carry.piece?ghost===p:member.roomId&&member.roomId===p.roomId||member.trackingId&&member.trackingId===p.trackingId):null;
   const links=linksByStandee.get(original??p)??[],squad=squadBadges[p.squad];
   const blood=standeeBloodLevel(p);
-  const manual=(p.manualTarget||isPendingAreaTarget(original??p))&&!p.incognito&&!p.conditions?.includes('invisible');
-  if(!manual&&!links.length&&!marks.length&&!squad&&!blood&&!p.torch){
+  const manual=p.manualTarget&&!p.incognito&&!p.conditions?.includes('invisible');
+  const areaTarget=isPendingAreaTarget(p);
+  if(areaTarget)(reset?areaTargetStationaryFaces:areaTargetMovingFaces).push(f.flat?{flat:[...f.flat]}:{projected:f.projected.map(point=>[...point])});
+  if(!manual&&!areaTarget&&!links.length&&!marks.length&&!squad&&!blood&&!p.torch){
    if(timing)timing.preparationMs+=performance.now()-prepareStart;
    continue;
   }
@@ -813,6 +869,8 @@ function drawStandeeMarks(source=faces,reset=true){
   ctx.restore();
   if(timing)timing.paintMs+=performance.now()-paintStart;
  }
+ if(areaTargetStationaryFaces.length||areaTargetMovingFaces.length)scheduleAreaTargetMarks();
+ else clearAreaTargetMarks();
 }
 const bloodArt=new WeakMap();
 function bloodTintedArt(image,level){
@@ -841,7 +899,7 @@ function tintedStandeeArt(image,obscured=false){
  cache.set(image,layer);return layer;
 }
 function effectiveArea(area){
- const caster=area.anchorId&&tokens.find(t=>t.trackingId===area.anchorId);
+ const caster=area.anchorId&&resolveAreaSpellTarget(area.anchorId,currentSceneId);
  return caster&&area.anchorOffset?{...area,origin:basePoint(caster).map((v,i)=>v+area.anchorOffset[i])}:area;
 }
 function spellWallCoversStandee(area,p){
@@ -897,7 +955,18 @@ function areaCoversStandee(area,p){
   }
   return false;
  }
- const steps=12,layers=volume?steps:1,half=steps*steps*layers/2,step=p.size/steps;
+ const steps=12,step=p.size/steps;
+ if(shape==='cylinder'){
+  const vertical=Math.max(0,Math.min(origin[2]+area.height,p.z+p.size)-Math.max(origin[2],p.z))/p.size;
+  if(vertical<=0)return false;
+  let inside=0;
+  for(let i=0;i<steps;i++)for(let j=0;j<steps;j++){
+   const dx=p.x+(i+.5)*step-origin[0],dy=p.y+(j+.5)*step-origin[1];
+   if(dx*dx+dy*dy<=size*size)inside++;
+  }
+  return inside/(steps*steps)*vertical>.5;
+ }
+ const layers=volume?steps:1,half=steps*steps*layers/2;
  let inside=0,outside=0;
  for(let i=0;i<steps;i++)for(let j=0;j<steps;j++)for(let k=0;k<layers;k++){
   if(contains(p.x+(i+.5)*step,p.y+(j+.5)*step,p.z+(k+.5)*step)){
@@ -940,9 +1009,7 @@ function visibleStandeeAura(token){
  return {shape:'sphere',size:token.aura.radius/5,origin,angle:0,auraColor:token.aura.color};
 }
 function standeeIsTargeted(p){
- return areas.some(area=>areaCoversStandee(area===editingArea?editedAreaPreview():area,p))||
-  Boolean(areaPreview&&areaCoversStandee(areaPreview,p))||
-  tokens.some(token=>{
+ return tokens.some(token=>{
    if(token===p||!token.aura||movementSide(token)===movementSide(p))return false;
    const aura=visibleStandeeAura(token);
    return aura!==null&&areaCoversStandee(aura,p);
@@ -8766,7 +8833,7 @@ function paintRaisedPlatformOutline(face){
 }
 function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=null){
  const {width,height}=canvas.getBoundingClientRect();
- if(!width||!height)return;
+ if(!width||!height){clearAreaTargetMarks();return}
  const quality=preferences.graphicsQuality;
  const showTerrainTextures=preferences.graphicsTextures;
  const preserveCameraTextures=cameraPreview&&cameraPanPreview||action==='Test: Pan preview'||action==='Test: Orbit preview';
@@ -12290,14 +12357,14 @@ canvas.onpointermove=e=>{
   if(roomProfile?.gm===false){
    const preview={...drag.area,origin};
    if(preview.anchorId){
-    const caster=tokens.find(t=>t.trackingId===preview.anchorId);
+   const caster=resolveAreaSpellTarget(preview.anchorId,currentSceneId);
     if(caster)preview.anchorOffset=origin.map((v,i)=>v-basePoint(caster)[i]);
    }
    drag.preview=preview;draw();return;
   }
   if(!drag.changed){remember();drag.changed=true}
   drag.area.origin=origin;
-  if(drag.area.anchorId){const caster=tokens.find(t=>t.trackingId===drag.area.anchorId);if(caster)drag.area.anchorOffset=origin.map((v,i)=>v-basePoint(caster)[i])}
+  if(drag.area.anchorId){const caster=resolveAreaSpellTarget(drag.area.anchorId,currentSceneId);if(caster)drag.area.anchorOffset=origin.map((v,i)=>v-basePoint(caster)[i])}
   draw();return;
  }
  if(areaMode&&areaOrigin){

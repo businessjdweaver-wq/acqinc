@@ -64,7 +64,7 @@
   return Number.isInteger(tile.linkedEnemy)&&!tile.independent?(isLiving(tile.linkedEnemy)?tile.linkedEnemy:undefined):front;
  }
  function matchMultiplier(trail,redCount){
-  return trail?1+Math.min(trail.cap,redCount*trail.bonus)/100:1;
+  return trail?1+Math.min(trail.cap,(trail.baseBonus||0)+Math.max(0,redCount)*trail.bonus)/100:1;
  }
  return {splitDamage,leafspeechCandidates,leafspeechSelection,convertLeafspeech,blight,blightSpread,monsterBlightConfig,eligibleBleedOut,clearBleedOut,bleedTarget,matchMultiplier};
 });

@@ -72,9 +72,9 @@ const characters=[
   ['Vigilant Counterspell',2,9,'Create one persistent Watcher tile that counters the first enemy power activation each enemy turn.','aster-watcher',{cost:[9,8,7,6]}]
  ]});
  characters.push({name:'Vega · Circle of Stars Druid',rosterTitle:'Circle of Stars Druid',cardTitle:'Circle of Stars Druid',icon:'🌟',background:'Hermit',starTier:2,max:102,powers:[
-  ['Dragon Constellation',3,8,'Create seven stars that weaken enemy special tiles on launch and once each enemy round while stars remain.','vega-dragon',{costs:[8,8,7,7],weaken:[1,2,2,3],pattern:[[7,2],[8,2],[6,3],[8,3],[5,4],[3,5],[4,5]]}],
-  ['Chalice Constellation',6,7,'Create seven stars that heal living allies on launch and once each enemy round while stars remain.','vega-chalice',{costs:[7,7,6,6],heal:[3,4,5,6],pattern:[[4,2],[8,2],[5,3],[6,3],[7,3],[6,4],[6,5]]}],
-  ['Archer Constellation',0,7,'Create seven stars that strike one chosen enemy on launch and once each enemy round while stars remain.','vega-archer',{costs:[7,7,6,6],damage:[4,5,6,7],pattern:[[3,2],[4,2],[5,2],[6,3],[6,4],[4,5],[5,5]]}]
+  ['Dragon Constellation',3,8,'Create seven stars that weaken enemy special tiles on launch and once each enemy round while stars remain.','vega-dragon',{costs:[8,8,7,7],weaken:[2,3,4,5],reduction:[1,1,2,2],pattern:[[7,2],[8,2],[6,3],[8,3],[5,4],[3,5],[4,5]]}],
+  ['Chalice Constellation',6,7,'Create seven stars that heal living allies on launch and once each enemy round while stars remain.','vega-chalice',{costs:[7,7,6,6],heal:[4,6,9,12],pattern:[[4,2],[8,2],[5,3],[6,3],[7,3],[6,4],[6,5]]}],
+  ['Archer Constellation',0,7,'Create seven stars that strike one chosen enemy on launch and once each enemy round while stars remain.','vega-archer',{costs:[7,7,6,6],damage:[6,9,12,16],pattern:[[3,2],[4,2],[5,2],[6,3],[6,4],[4,5],[5,5]]}]
  ]});
  characters.push({name:'Rusk · Beast Master Ranger',rosterTitle:'Beast Master Ranger',cardTitle:'Beast Master Ranger',icon:'🐊',background:'Outlander',starTier:2,max:106,powers:[
   ['Marsh Guide',6,6,'Swap any two tiles within the mastery range.','rusk-guide',{costs:[6,6,5,5],distance:[2,3,4,5]}],
@@ -84,12 +84,12 @@ const characters=[
  characters.push({name:'Kestrel · Soulknife Rogue',rosterTitle:'Soulknife Rogue',cardTitle:'Soulknife Rogue',icon:'🗡️',background:'Criminal',starTier:2,max:98,powers:[
   ['Energy Thief',2,8,'Steal enemy resources and transfer them to the party.','kestrel-thief',{costs:[8,8,7,7],colors:[2,6,3],stealPerColor:[2,2,2,3],colorCount:[1,2,3,3]}],
   ['Psychic Blade',3,9,'Cut all enemies; feedback may destroy a horizontal slash of basic tiles without cascades.','kestrel-blade',{costs:[9,9,8,8],damage:[8,12,16,20],feedbackChance:[50,40,30,20]}],
-  ['Fleet Foot',6,0,'At the white energy threshold, Kestrel stays in the rear. Automatically maintains up to five temporary Attack tiles while active.','kestrel-fleet',{threshold:[10,8,6,4]}]
+  ['Fleet Foot',6,0,'At the white energy threshold, Kestrel stays in the rear. Automatically maintains up to five temporary Attack tiles while active.','kestrel-fleet',{threshold:[10,8,6,4],strength:[1,2,2,3]}]
  ]});
  characters.push({name:'Grimm · Blood Hunter',icon:'🩸',background:'Haunted One',baseHp:205,spriteKey:'grim',powers:[
-  ['Crimson Trail',0,7,'Hold the front rank and increase allied match damage for each stored allied red energy.','grimm-trail',{costs:[7,7,7,6],duration:[3,3,4,4],bonus:[2,3,3,4],cap:[30,45,45,60]}],
-  ['Extraction',6,6,'Sacrifice HP to heal each other living ally.','grimm-extraction',{costs:[6,6,6,5],sacrifice:24,heal:[16,20,24,28]}],
-  ['Bleed Out',4,7,'Lock a hostile special tile or enemy countdown, damage its owner each round and spread red tiles. If no target is available, turn one random ordinary tile into an enemy Attack tile (strength 5/4/2/1 at levels 1–4) and immediately lock it with Bleed Out at no extra cost.','grimm-bleed',{costs:[7,7,7,6],damage:[4,6,8,10],conversions:[1,1,2,2],fallbackStrength:[5,4,2,1]}]
+  ['Crimson Trail',0,7,'Hold the front rank and increase allied match damage for each stored allied red energy.','grimm-trail',{costs:[7,7,7,6],duration:[3,4,4,5],baseBonus:[20,25,30,40],bonus:[3,4,5,6],cap:[65,85,105,130]}],
+  ['Extraction',6,6,'Sacrifice HP to heal each other living ally.','grimm-extraction',{costs:[6,6,6,5],sacrifice:24,heal:[32,40,48,56]}],
+  ['Bleed Out',4,7,'Lock a hostile special tile or enemy countdown, damage its owner each round and spread red tiles. If no target is available, turn one random ordinary tile into an enemy Attack tile (strength 5/4/2/1 at levels 1–4) and immediately lock it with Bleed Out at no extra cost.','grimm-bleed',{costs:[7,7,7,6],damage:[5,7,9,12],conversions:[2,2,3,4],radius:[1,1,2,2],fallbackStrength:[5,4,2,1]}]
  ]});
  characters.push({name:'Hester · Witch (Mystic)',icon:'🦉',background:'Hermit',baseHp:182,spriteKey:'hester',powers:[
   ['Woven Life',2,8,'Reduce incoming damage and share the remainder across conscious allies.','hester-woven',{costs:[8,8,8,7],duration:[3,3,4,4],reduction:[15,20,25,30]}],
@@ -123,9 +123,9 @@ function characterCombatStrengths(character, member) {
 function grimmHesterPowerDetail(power,level){
  const n=level-1,p=power?.[5];
  switch(power?.[4]){
-  case 'grimm-trail':return 'Create one countdown for '+p.duration[n]+' rounds. Grimm holds the front and allied match damage gains '+p.bonus[n]+'% per stored allied red energy, up to '+p.cap[n]+'%.';
+  case 'grimm-trail':return 'Create one countdown for '+p.duration[n]+' rounds. Grimm holds the front and allied match damage gains '+p.baseBonus[n]+'% plus '+p.bonus[n]+'% per stored allied red energy, up to '+p.cap[n]+'%.';
   case 'grimm-extraction':return 'Spend '+p.sacrifice+' of Grimm’s HP to heal each other living ally for '+p.heal[n]+' HP. Cannot knock Grimm out.';
-  case 'grimm-bleed':return 'Lock one hostile special tile or enemy countdown and deal '+p.damage[n]+' damage per round to its owner, or the current front enemy if team-owned. Convert up to '+p.conversions[n]+' orthogonally adjacent ordinary tile'+(p.conversions[n]===1?'':'s')+' to red per round. If no target is available, turn one random ordinary tile into an enemy Attack tile of strength '+p.fallbackStrength[n]+' and immediately lock it with Bleed Out at no extra cost.';
+  case 'grimm-bleed':return 'Lock one hostile special tile or enemy countdown and deal '+p.damage[n]+' damage per round to its owner, or the current front enemy if team-owned. Trigger immediately and at the start of each allied turn. Convert up to '+p.conversions[n]+' ordinary tiles within '+p.radius[n]+' orthogonal steps to red, nearest first. If no target is available, turn one random ordinary tile into an enemy Attack tile of strength '+p.fallbackStrength[n]+' and immediately lock it with Bleed Out at no extra cost.';
   case 'hester-woven':return 'Create one countdown for '+p.duration[n]+' rounds. After normal mitigation, reduce the hit by '+p.reduction[n]+'% and divide the remainder evenly.';
   case 'hester-leaf':return 'Convert '+p.percent[n]+'% of eligible tiles up to '+p.range[n]+' spaces above the selection to green (maximum '+p.cap[n]+'). Includes enemy specials and locked or fortified tiles. Matches cascade without full-row or full-column clears.';
   case 'hester-blight':return 'Destroy '+p.percent[n]+'% of the enemy’s '+(p.pools[n]===99?'stored energy across all colors':p.pools[n]+' largest stored color pools')+' (rounded down per pool), up to '+p.caps[n]+' total energy, then deal '+p.damage[n]+' damage per point destroyed to the front enemy.';
