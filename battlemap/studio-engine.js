@@ -1110,18 +1110,21 @@ function paintStandeeShadowSpiral(face,cx,cy,x,y){
   ctx.lineTo(u,v);
  }
  ctx.lineTo(x,y);
- ctx.strokeStyle='#e9d6ac66';ctx.lineWidth=1.5;ctx.lineCap='round';
- ctx.stroke();ctx.restore();
+ ctx.lineCap='round';ctx.lineJoin='round';
+ ctx.strokeStyle='#24201a99';ctx.lineWidth=3.5;ctx.stroke();
+ ctx.strokeStyle='#e9d6acb3';ctx.lineWidth=1.5;ctx.stroke();
+ ctx.restore();
 }
 function paintStandeeShadow(face){
  const obscured=standeeObscured(face.p),hidden=dimensionDoorHidden.has(face.p.roomId);
  const [cx,cy]=basePoint(face.p),[x,y]=point(cx,cy,face.shadowLevel);
  if(!obscured&&!hidden)paintStandeeShadowSpiral(face,cx,cy,x,y);
  polygon(face.projected,'#33281f54','#33281f45');
- if(obscured)return;
- const elevation=Math.round(face.p.z*50)/10;
- const clearance=Math.round(Math.max(0,face.p.z-face.shadowLevel)*50)/10;
- const name=hidden?'':standeeName(face.p);
+ if(!obscured)paintStandeeAltitudeBadge(face.p,face.shadowLevel,x,y,projectedBounds(face.projected),hidden?'':standeeName(face.p));
+}
+function paintStandeeAltitudeBadge(standee,level,x,y,bounds,name,side=false){
+ const elevation=Math.round(standee.z*50)/10;
+ const clearance=Math.round(Math.max(0,standee.z-level)*50)/10;
  const rows=name?[name,'↑'+elevation+'′','Δ'+clearance+'′']:['↑'+elevation+'′','Δ'+clearance+'′'];
  const rowHeight=14,radiusY=rows.length*rowHeight/2+7;
  const offsets=rows.map((_,i)=>(i-(rows.length-1)/2)*rowHeight);
@@ -1131,15 +1134,38 @@ function paintStandeeShadow(face){
  ctx.font='600 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
  const widths=rows.map(row=>Math.min(230,ctx.measureText(row).width));
  const radiusX=Math.max(26,...widths.map((width,i)=>(width/2+7)/chords[i]));
- const [,shadowTop,,shadowBottom]=projectedBounds(face.projected);
- const centerX=Math.max(radiusX,Math.min(W-radiusX,x));
- const gap=5,below=shadowBottom+gap+radiusY;
- const centerY=below+radiusY<=H?below:Math.max(radiusY,shadowTop-gap-radiusY);
+ const [left,top,right,bottom]=bounds;
+ const gap=5,below=bottom+gap+radiusY;
+ const sideX=left-gap-2*radiusX>=0?left-gap-radiusX:right+gap+radiusX;
+ const centerX=Math.max(radiusX,Math.min(W-radiusX,side?sideX:x));
+ const centerY=side?Math.max(radiusY,Math.min(H-radiusY,y)):
+  below+radiusY<=H?below:Math.max(radiusY,top-gap-radiusY);
  ctx.beginPath();ctx.ellipse(centerX,centerY,radiusX,radiusY,0,0,2*Math.PI);
  ctx.fillStyle='#24201a';ctx.fill();
  ctx.strokeStyle='#c9ad80';ctx.lineWidth=1;ctx.stroke();
  ctx.fillStyle='#fff3d9';
  for(const [index,row] of rows.entries())ctx.fillText(row,centerX,centerY+offsets[index],widths[index]);
+ ctx.restore();
+}
+function paintTopDownFlight(face){
+ const standee=face.p;
+ if(!standee.flying||face.dead||standeeObscured(standee)||dimensionDoorHidden.has(standee.roomId))return;
+ const level=shadowLevel(standee);
+ if(level>=standee.z)return;
+ const [x,y,radius]=face.flat;
+ paintStandeeAltitudeBadge(standee,level,x,y,[x-radius,y-radius,x+radius,y+radius],'',true);
+ // A small wing at the portrait rim keeps the existing status marks above it clear.
+ ctx.save();
+ ctx.translate(x-radius*.72,y-radius*.72);
+ ctx.beginPath();ctx.arc(0,0,9,0,2*Math.PI);
+ ctx.fillStyle='#24201a';ctx.fill();
+ ctx.strokeStyle='#c9ad80';ctx.lineWidth=1;ctx.stroke();
+ ctx.beginPath();ctx.moveTo(-6,4);
+ ctx.quadraticCurveTo(-5,-2,6,-5);
+ ctx.quadraticCurveTo(5,-1,1,0);
+ ctx.lineTo(4,0);ctx.quadraticCurveTo(2,3,-1,2);
+ ctx.lineTo(1,3);ctx.quadraticCurveTo(-2,5,-6,4);
+ ctx.fillStyle='#fff3d9';ctx.fill();
  ctx.restore();
 }
 const standeeSizes=[
@@ -8766,6 +8792,7 @@ function paintBattlefieldStandee(f,showLighting,lightBlockers){
   else if(f.dead&&!standeeObscured(f.p))paintDeadStandee(f);
   else{paintStandee(f);drawFacingArrow(f)}
   ctx.filter='none';
+  if(f.flat)paintTopDownFlight(f);
   if(invisible){ctx.globalAlpha=previousAlpha;paintInvisibleStandeeOutline(f)}
   return;
  }
@@ -15084,11 +15111,12 @@ function updateStandeeAltitudeHandles(){
    const button=createMapHandle(),label=direction>0?'Ascend':'Descend';
    button.dataset.standeeAltitude=String(direction);
    button.textContent=direction>0?'↑':'↓';
-   button.setAttribute('aria-label',label+' · Drag vertically to adjust altitude');
-   button.title='Drag vertically to adjust altitude';
+   button.setAttribute('aria-label',label+' · Drag in 5-foot steps. Hold Alt for fine control.');
+   button.title='Drag in 5-ft steps · Hold Alt for fine control';
    button.onpointerdown=event=>beginStandeeAltitudeDrag(event,button,token);
    button.onkeydown=event=>{
-    const step=event.key==='ArrowUp'?.2:event.key==='ArrowDown'?-.2:0;
+    const unit=event.altKey?.2:1;
+    const step=event.key==='ArrowUp'?unit:event.key==='ArrowDown'?-unit:0;
     if(!step)return;
     event.preventDefault();event.stopPropagation();
     void adjustStandeeAltitude(token,Number((token.z+step).toFixed(8)));
@@ -15120,8 +15148,15 @@ function previewStandeeAltitudeDrag(event){
  const gesture=standeeAltitudeDrag;
  if(!gesture||gesture.pointerId!==event.pointerId)return;
  const {button,token,origin,startY,pixelsPerUnit,readout}=gesture;
+ gesture.lastY=event.clientY;
  const pixels=startY-event.clientY;
- const z=Math.abs(pixels)<4?origin:Math.min(maxHeight-1,Math.max(0,Math.round((origin+pixels/pixelsPerUnit)*50)/50));
+ const delta=pixels/pixelsPerUnit;
+ const snapped=event.altKey?Math.round(delta*50)/50:Math.sign(delta)*Math.round(Math.abs(delta));
+ let z=origin;
+ if(Math.abs(pixels)>=4){
+  const step=event.altKey?snapped:Math.min(Math.floor(maxHeight-1-origin),Math.max(Math.ceil(-origin),snapped));
+  z=Math.min(maxHeight-1,Math.max(0,Math.round((origin+step)*1e8)/1e8));
+ }
  if(z===gesture.z)return;
  gesture.z=z;
  button.style.translate=z===origin?'':'0 '+((origin-z)*pixelsPerUnit)+'px';
@@ -15159,10 +15194,17 @@ for(const type of ['pointermove','pointerup','pointercancel','lostpointercapture
  if(type==='pointermove')previewStandeeAltitudeDrag(event);
  else finishStandeeAltitudeDrag(event,type==='pointerup');
 },true);
-window.addEventListener('keydown',event=>{
- if(!standeeAltitudeDrag||event.key!=='Escape')return;
- event.preventDefault();event.stopPropagation();
- finishStandeeAltitudeDrag();
+for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
+ const gesture=standeeAltitudeDrag;
+ if(!gesture)return;
+ if(type==='keydown'&&event.key==='Escape'){
+  event.preventDefault();event.stopPropagation();
+  finishStandeeAltitudeDrag();
+ }
+ if(event.key==='Alt'&&gesture.lastY!==undefined){
+  event.preventDefault();
+  previewStandeeAltitudeDrag({pointerId:gesture.pointerId,clientY:gesture.lastY,altKey:event.altKey});
+ }
 },true);
 
 function standeeAltitudeSegment(token,destination){
