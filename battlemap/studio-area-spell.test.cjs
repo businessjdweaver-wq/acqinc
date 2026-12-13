@@ -109,11 +109,66 @@ test('legacy target IDs are rejected when either namespace is ambiguous', () => 
 });
 
 test('capture, confirmation, Beyond20, and roll application use the scene-scoped resolver', () => {
-  assert.match(interactions, /scene:currentSceneId,[\s\S]{0,100}targets:targets\.map\(areaSpellTargetId\)/);
+  assert.match(interactions, /scene:currentSceneId,[\s\S]{0,120}targets:targets\.map\(target=>areaSpellTargetId\(target,currentSceneId\)\)/);
   assert.match(interactions, /resolveAreaSpellTarget\(id,spell\.scene\)/);
   assert.match(interactions, /resolveAreaSpellTarget\(targetId,currentSceneId\)/);
   assert.match(interactions, /sendSharedChat\(item,privateRoll\|\|capture\?\.spell\.privateResults\?'gm':'public'/);
   assert.match(interactions, /spell\.scene!==currentSceneId/);
+});
+
+test('multi-target capture keeps the opaque scene identity through apply-time resolution', () => {
+  const scene = 'campaign/encounter:42';
+  const targets = [
+    { roomId: 'shared-id', trackingId: 'first-tracking' },
+    { trackingId: 'shared-id' },
+    { roomId: 'last-room', trackingId: 'last-tracking' },
+  ];
+  const context = identityContext(targets, scene);
+  const pending = { caster: null };
+  context.pendingAreaSpell = pending;
+  context.pendingSpellTemplate = () => ({ roomId: 'fireball-template' });
+  context.areaCoversStandee = () => true;
+  context.areaSpellEligible = () => true;
+  context.areaSpellPrivateResults = () => false;
+  vm.runInNewContext(extract(interactions, 'function captureAreaSpell(', 'function finishAreaSpellSend('), context);
+
+  const capture = context.captureAreaSpell({ roomId: 'caster', trackingId: 'caster-tracking' }, { dc: 15 });
+  assert.deepEqual(Array.from(capture.spell.targets), [
+    'scene:campaign%2Fencounter%3A42|room:shared-id',
+    'scene:campaign%2Fencounter%3A42|tracking:shared-id',
+    'scene:campaign%2Fencounter%3A42|room:last-room',
+  ]);
+  assert.deepEqual(Array.from(capture.spell.targets, id => context.resolveAreaSpellTarget(id, capture.spell.scene)), targets);
+});
+
+test('capture applies the selected spell eligibility and fails closed on duplicate template IDs', () => {
+  const scene = 'dev-scene/opaque';
+  const template = { roomId: 'template-id' };
+  const goblin = { roomId: 'goblin', role: 'enemy', hp: 12, inside: true };
+  const downedEnemy = { roomId: 'downed-enemy', role: 'enemy', hp: 0, inside: true };
+  const unconsciousPc = { roomId: 'unconscious-pc', role: 'pc', hp: 0, conditions: ['unconscious'], inside: true };
+  const deadEnemy = { roomId: 'dead-enemy', role: 'enemy', hp: 0, conditions: ['dead'], inside: true };
+  const context = identityContext([goblin, downedEnemy, unconsciousPc, deadEnemy], scene);
+  context.roomProfile = { gm: true };
+  context.areas = [template];
+  context.pendingAreaSpell = { area: template, scene, ticket: undefined, caster: null };
+  context.areaCoversStandee = (area, token) => area === template && token.inside;
+  context.standeeHidden = token => !!token.hidden;
+  context.baseStandeeRole = token => token.role;
+  context.areaSpellPrivateResults = () => false;
+  vm.runInNewContext(extract(interactions, 'function pendingSpellTemplate(', 'function areaSpellEligible('), context);
+  vm.runInNewContext(extract(interactions, 'function areaSpellEligible(', 'function areaSpellPrivateResults('), context);
+  vm.runInNewContext(extract(interactions, 'function captureAreaSpell(', 'function finishAreaSpellSend('), context);
+
+  const actor = { roomId: 'caster', trackingId: 'caster-tracking' };
+  const damage = context.captureAreaSpell(actor, { healing: false });
+  assert.deepEqual(Array.from(damage.spell.targets, id => context.resolveAreaSpellTarget(id, scene)), [goblin, unconsciousPc]);
+  const healing = context.captureAreaSpell(actor, { healing: true });
+  assert.deepEqual(Array.from(healing.spell.targets, id => context.resolveAreaSpellTarget(id, scene)), [goblin, downedEnemy, unconsciousPc]);
+
+  context.areas.push({ ...template });
+  assert.equal(context.pendingSpellTemplate(), null);
+  assert.equal(context.captureAreaSpell(actor, { healing: true }), null);
 });
 
 test('defeated enemies are ineligible while unconscious PCs remain eligible for healing', () => {
@@ -203,7 +258,7 @@ test('independent targets retain individual HP results and healing takes the gre
 
 test('area eligibility rejects defeated enemies in preview, capture and apply', () => {
   assert.match(interactions, /function isPendingAreaTarget\(token\)\{[\s\S]*?areaSpellEligible\(token,false\)/);
-  assert.match(interactions, /targets=tokens\.filter\(target=>isPendingAreaTarget\(target\)&&areaSpellEligible\(target,mechanics\.healing\)\)/);
+  assert.match(interactions, /targets=tokens\.filter\(target=>areaSpellEligible\(target,mechanics\.healing\)&&areaCoversStandee\(template,target\)\)/);
   assert.match(interactions, /filter\(\(\{token\}\)=>areaSpellEligible\(token,healing\)\)/);
   assert.match(interactions, /token=resolve\(row\.id\);return \{\.\.\.row,token:areaSpellEligible\(token,healing\)\?token:null\}/);
 });

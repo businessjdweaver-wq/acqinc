@@ -394,8 +394,9 @@ function attachAreaSpellApplication(card,bar){
    }
    const sharedPools=applyAreaSpellOutcomes(outcomes,healing);
    if(sharedPools)result.append(combatText('p','Linked targets sharing an HP pool were applied once per pool, using the greatest post-save HP loss. Temporary HP was reduced per affected standee.'));
-   const template=amount&&typeof spell.templateId==='string'&&areas.find(area=>
-    area.roomId===spell.templateId&&Object.hasOwn(areaSizes,area.shape)&&area.shape!=='difficult');
+   const matchingTemplates=amount&&typeof spell.templateId==='string'?areas.filter(area=>
+    area.roomId===spell.templateId&&Object.hasOwn(areaSizes,area.shape)&&area.shape!=='difficult'):[];
+   const template=matchingTemplates.length===1?matchingTemplates[0]:null;
    if(template){
     remember();
     areas=areas.filter(area=>area!==template);
@@ -2003,7 +2004,9 @@ function armAreaSpell(area){
 function pendingSpellTemplate(){
  const pending=pendingAreaSpell;
  if(!pending||pending.scene!==currentSceneId||pending.ticket!==roomProfile?.token)return null;
- return areas.find(area=>area===pending.area||pending.area.roomId&&area.roomId===pending.area.roomId)||null;
+ if(!pending.area?.roomId)return areas.includes(pending.area)?pending.area:null;
+ const matches=areas.filter(area=>area.roomId===pending.area.roomId);
+ return matches.length===1?matches[0]:null;
 }
 function areaSpellEligible(token,healing=false){
  return !!token&&!token.incognito&&!standeeHidden(token)&&!token.conditions?.includes('dead')&&
@@ -5040,9 +5043,9 @@ function resolveAreaSpellTarget(id,scene=currentSceneId){
 function captureAreaSpell(token,mechanics){
  const template=pendingSpellTemplate(),pending=pendingAreaSpell;
  if(!template||pending.caster&&pending.caster!==areaSpellTargetId(token)&&pending.caster!==token.characterRoomId)return null;
- const targets=tokens.filter(target=>isPendingAreaTarget(target)&&areaSpellEligible(target,mechanics.healing));
+ const targets=tokens.filter(target=>areaSpellEligible(target,mechanics.healing)&&areaCoversStandee(template,target));
  return {pending,spell:{...mechanics,templateId:template.roomId,scene:currentSceneId,
-  targets:targets.map(areaSpellTargetId),
+  targets:targets.map(target=>areaSpellTargetId(target,currentSceneId)),
   privateResults:areaSpellPrivateResults(targets)
  }};
 }
