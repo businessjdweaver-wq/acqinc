@@ -31,10 +31,10 @@ function mount(options={}){
  const dialog=document.createElement('dialog');
  dialog.id='mapComposerDialog';
  dialog.style.cssText='max-width:min(95vw,1000px);width:900px;color:#f6eddb;background:#272a28;border:1px solid #8c806b;border-radius:10px';
- dialog.innerHTML='<h2>Map Composer</h2><p>Place image tiles in the scene and choose which scene mode each tile appears in, or show it in both modes. In Build mode, drag a tile to move it, the orange corner to scale it, or the green handle above it to change its height. Snap a tile to a raised block top to keep it aligned with that surface.</p><label>Preview mode <select data-preview-variant><option value="all">Show both modes</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label> <label>Upload images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
+ dialog.innerHTML='<h2>Map Composer</h2><p>Compare Light and Dark separately, zoom in, and select a raised block to preview its top. Snapping changes only Z; Crop to top shape crops the source image while preserving tile size and position.</p><label>Preview <select data-preview-variant><option value="compare">Light / Dark side by side</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label> <span>Zoom <button type="button" data-zoom="out" aria-label="Zoom out">−</button> <button type="button" data-zoom="reset">100%</button> <button type="button" data-zoom="in" aria-label="Zoom in">+</button></span> <label>Upload images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
  document.body.append(dialog);
  const file=dialog.querySelector('input[type=file]'),canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d'),select=dialog.querySelector('select:not([data-preview-variant])'),previewVariant=dialog.querySelector('[data-preview-variant]'),fields=dialog.querySelector('.map-composer-fields'),status=dialog.querySelector('[role=status]');
- let previewMode='all';
+ let previewMode='compare',zoomFactor=1;
  const images=new Map();
  const resolveImage=assetId=>images.get(assetId)||host?.resolveImage?.(assetId)||null;
  const modeOptions=()=>{
@@ -43,8 +43,8 @@ function mount(options={}){
  };
  function syncModeOptions(){
   const selected=previewVariant.value||previewMode;
-  previewVariant.replaceChildren(new Option('Show both modes','all'),...modeOptions().map(mode=>new Option(mode.label,mode.value)));
-  previewVariant.value=selected==='all'||modeOptions().some(mode=>mode.value===selected)?selected:'all';
+  previewVariant.replaceChildren(new Option('Light / Dark side by side','compare'),...modeOptions().map(mode=>new Option(mode.label,mode.value)));
+  previewVariant.value=selected==='compare'||modeOptions().some(mode=>mode.value===selected)?selected:'compare';
   previewMode=previewVariant.value;
  }
  // Native pixel dimensions describe the image; width/depth describe battlefield grid squares.
@@ -55,36 +55,58 @@ function mount(options={}){
   const scale=40/Math.max(w,h);
   return {width:Number((w*scale).toFixed(3)),depth:Number((h*scale).toFixed(3))};
  }
- const worldScale=10;
- const toScreen=(x,y)=>[canvas.width/2+x*worldScale,canvas.height/2+y*worldScale];
- const toWorld=(x,y)=>[(x-canvas.width/2)/worldScale,(y-canvas.height/2)/worldScale];
- const piecePath=(p)=>[api.worldFromLocal(p,0,0),api.worldFromLocal(p,1,0),api.worldFromLocal(p,1,1),api.worldFromLocal(p,0,1)].map(([x,y])=>toScreen(x,y));
+ function cropToSurface(piece,surface,image){
+  if(!surface||!image?.naturalWidth||!image?.naturalHeight)return null;
+  const points=piece.crop.type==='bezier'?piece.crop.segments.flatMap(node=>[node.anchor,node.in,node.out]):null;
+  let x=piece.crop.x??Math.min(...(points||[[0,0]]).map(point=>point[0]));
+  let y=piece.crop.y??Math.min(...(points||[[0,0]]).map(point=>point[1]));
+  let width=piece.crop.width??Math.max(...(points||[[1,1]]).map(point=>point[0]))-x;
+  let height=piece.crop.height??Math.max(...(points||[[1,1]]).map(point=>point[1]))-y;
+  width=Math.max(.0001,width);height=Math.max(.0001,height);
+  const targetRatio=surface.width/surface.depth,currentRatio=width*image.naturalWidth/(height*image.naturalHeight);
+  if(currentRatio>targetRatio){const nextWidth=height*image.naturalHeight*targetRatio/image.naturalWidth;x+=(width-nextWidth)/2;width=nextWidth}
+  else{const nextHeight=width*image.naturalWidth/(targetRatio*image.naturalHeight);y+=(height-nextHeight)/2;height=nextHeight}
+  return {type:'rect',x,y,width,height};
+ }
+ const panelList=()=>previewMode==='compare'?[{x:0,width:canvas.width/2,mode:'light',label:modeOptions().find(item=>item.value==='light')?.label||'Light'},{x:canvas.width/2,width:canvas.width/2,mode:'dark',label:modeOptions().find(item=>item.value==='dark')?.label||'Dark'}]:[{x:0,width:canvas.width,mode:previewMode,label:modeOptions().find(item=>item.value===previewMode)?.label||previewMode}];
+ const panelScale=panel=>Math.max(2,(previewMode==='compare'?6:10)*zoomFactor);
+ const toScreen=(x,y,panel)=>[panel.x+panel.width/2+x*panelScale(panel),canvas.height/2+y*panelScale(panel)];
+ const panelAt=sx=>panelList().find(panel=>sx>=panel.x&&sx<panel.x+panel.width)||panelList()[0];
+ const toWorld=(x,y,panel)=>[(x-(panel.x+panel.width/2))/panelScale(panel),(y-canvas.height/2)/panelScale(panel)];
+ const piecePath=(p,panel)=>[api.worldFromLocal(p,0,0),api.worldFromLocal(p,1,0),api.worldFromLocal(p,1,1),api.worldFromLocal(p,0,1)].map(([x,y])=>toScreen(x,y,panel));
  function render(){
   ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.fillStyle='#b6a788';ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.strokeStyle='#83775f';ctx.lineWidth=.5;ctx.beginPath();
-  for(let x=canvas.width%50;x<canvas.width;x+=50){ctx.moveTo(x,0);ctx.lineTo(x,canvas.height)}
-  for(let y=canvas.height%50;y<canvas.height;y+=50){ctx.moveTo(0,y);ctx.lineTo(canvas.width,y)}
-  ctx.stroke();
-  for(const p of store.list().sort((a,b)=>a.order-b.order)){
-   if(previewMode!=='all'&&p.floorVariant!=='all'&&p.floorVariant!==previewMode)continue;
-   const img=resolveImage(p.assetId);if(!img?.naturalWidth)continue;
-   const [cx,cy]=toScreen(p.x,p.y);
-   ctx.save();ctx.translate(cx,cy);ctx.rotate(p.rotation*Math.PI/180);ctx.globalAlpha=p.opacity;
-   const dx=-p.width*worldScale/2,dy=-p.depth*worldScale/2,dw=p.width*worldScale,dh=p.depth*worldScale;
-   if(p.crop.type==='rect'){
-    const c=p.crop;ctx.drawImage(img,c.x*img.width,c.y*img.height,c.width*img.width,c.height*img.height,dx,dy,dw,dh);
-   }else{
-    // Preview only: Bézier clipping uses the same normalized control points stored by the core.
-    ctx.translate(dx,dy);
-    global.BattlemapMapCrop.path(ctx,p.crop,dw,dh);
-    ctx.clip();ctx.drawImage(img,0,0,dw,dh);
+  const surfaces=host?.listSurfaces?.()||[];
+  for(const panel of panelList()){
+   ctx.save();ctx.beginPath();ctx.rect(panel.x,0,panel.width,canvas.height);ctx.clip();
+   ctx.fillStyle='#b6a788';ctx.fillRect(panel.x,0,panel.width,canvas.height);
+   const spacing=50*panelScale(panel)/10;ctx.strokeStyle='#83775f';ctx.lineWidth=.5;ctx.beginPath();
+   const cx=panel.x+panel.width/2,cy=canvas.height/2;
+   for(let x=cx%spacing;x<panel.x+panel.width;x+=spacing){ctx.moveTo(x,0);ctx.lineTo(x,canvas.height)}
+   for(let y=cy%spacing;y<canvas.height;y+=spacing){ctx.moveTo(panel.x,y);ctx.lineTo(panel.x+panel.width,y)}
+   ctx.stroke();
+   for(const surface of surfaces){
+    const a=toScreen(surface.x,surface.y,panel),b=toScreen(surface.x+surface.width,surface.y,panel),c=toScreen(surface.x+surface.width,surface.y+surface.depth,panel),d=toScreen(surface.x,surface.y+surface.depth,panel);
+    ctx.beginPath();[a,b,c,d].forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+    ctx.fillStyle=surface.id===store.get(current)?.snapToSurfaceId?'#d9aa62':'#74766d';ctx.fill();ctx.strokeStyle='#363a39';ctx.lineWidth=2;ctx.stroke();
    }
-   ctx.restore();
-   if(p.id===current){
-    const poly=piecePath(p);ctx.strokeStyle='#ffdc80';ctx.lineWidth=3;ctx.beginPath();poly.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.stroke();
+   for(const p of store.list().sort((a,b)=>a.order-b.order)){
+    if(p.floorVariant!=='all'&&p.floorVariant!==panel.mode)continue;
+    const img=resolveImage(p.assetId);if(!img?.naturalWidth)continue;
+    const [cx0,cy0]=toScreen(p.x,p.y,panel),scale=panelScale(panel);
+    ctx.save();ctx.translate(cx0,cy0);ctx.rotate(p.rotation*Math.PI/180);ctx.globalAlpha=p.opacity;
+    const dx=-p.width*scale/2,dy=-p.depth*scale/2,dw=p.width*scale,dh=p.depth*scale;
+    if(p.crop.type==='rect'){
+     const crop=p.crop;ctx.drawImage(img,crop.x*img.width,crop.y*img.height,crop.width*img.width,crop.height*img.height,dx,dy,dw,dh);
+    }else{
+     ctx.translate(dx,dy);global.BattlemapMapCrop.path(ctx,p.crop,dw,dh);ctx.clip();ctx.drawImage(img,0,0,dw,dh);
+    }
+    ctx.restore();
+    if(p.id===current){const poly=piecePath(p,panel);ctx.strokeStyle='#ffdc80';ctx.lineWidth=3;ctx.beginPath();poly.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.stroke()}
    }
+   ctx.fillStyle='#f6eddb';ctx.font='bold 13px system-ui';ctx.fillText(panel.label,panel.x+10,20);ctx.restore();
   }
+  if(previewMode==='compare'){ctx.strokeStyle='#493f31';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(canvas.width/2,0);ctx.lineTo(canvas.width/2,canvas.height);ctx.stroke()}
  }
  // Reuse the Scene Appearance crop interaction model: drag a rectangle, or drag
  // Bézier anchors and their incoming/outgoing handles. Store normalized geometry.
@@ -189,6 +211,15 @@ function mount(options={}){
     }catch(error){status.textContent=error.message}
    };
    fields.append(snapButton);
+   const topCropButton=document.createElement('button');topCropButton.type='button';topCropButton.textContent='Crop image to top shape';topCropButton.disabled=p.locked||!snapSelect.value;
+   snapSelect.addEventListener('change',()=>{topCropButton.disabled=p.locked||!snapSelect.value});
+   topCropButton.onclick=()=>{
+    const surface=surfaces.find(item=>item.id===snapSelect.value),image=resolveImage(p.assetId),crop=cropToSurface(p,surface,image);
+    if(!crop){status.textContent='Choose a raised top and wait for the image to load.';return}
+    try{store.update(current,{crop});status.textContent='Image cropped to '+surface.label+' aspect; tile position and size are unchanged.';refresh()}
+    catch(error){status.textContent=error.message}
+   };
+   fields.append(topCropButton);
    if(p.snapToSurfaceId){const detach=document.createElement('button');detach.type='button';detach.textContent='Detach from surface';detach.disabled=p.locked;detach.onclick=()=>{try{store.update(current,{snapToSurfaceId:''});status.textContent='Sticker detached.';refresh()}catch(error){status.textContent=error.message}};fields.append(detach)}
    const lock=document.createElement('label'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=p.locked;
    checkbox.onchange=()=>{store.setLocked(current,checkbox.checked);refresh()};
@@ -201,6 +232,12 @@ function mount(options={}){
  store.subscribe(refresh);
  select.onchange=()=>{current=select.value;refresh()};
  previewVariant.onchange=()=>{previewMode=previewVariant.value;render()};
+ for(const button of dialog.querySelectorAll('[data-zoom]'))button.onclick=()=>{
+  if(button.dataset.zoom==='in')zoomFactor=Math.min(6,zoomFactor*1.25);
+  else if(button.dataset.zoom==='out')zoomFactor=Math.max(.35,zoomFactor/1.25);
+  else zoomFactor=1;
+  dialog.querySelector('[data-zoom="reset"]').textContent=Math.round(zoomFactor*100)+'%';render();
+ };
  file.onchange=async()=>{
   const files=[...file.files];file.value='';
   if(!files.length)return;
@@ -221,18 +258,18 @@ function mount(options={}){
  };
  function canvasPoint(event){const r=canvas.getBoundingClientRect();return [(event.clientX-r.left)*canvas.width/r.width,(event.clientY-r.top)*canvas.height/r.height]}
  canvas.onpointerdown=e=>{
-  const [sx,sy]=canvasPoint(e),[x,y]=toWorld(sx,sy);
+  const [sx,sy]=canvasPoint(e),panel=panelAt(sx),[x,y]=toWorld(sx,sy,panel);
   const candidates=store.list().sort((a,b)=>b.order-a.order);
-  const hit=candidates.find(p=>{const [u,v]=api.localFromWorld(p,x,y);return u>=0&&u<=1&&v>=0&&v<=1&&p.visible});
+  const hit=candidates.find(p=>(p.floorVariant==='all'||p.floorVariant===panel.mode)&&(()=>{const [u,v]=api.localFromWorld(p,x,y);return u>=0&&u<=1&&v>=0&&v<=1&&p.visible})());
   if(!hit)return;
   current=hit.id;refresh();if(hit.locked)return;
-  drag={id:hit.id,x,y,startX:hit.x,startY:hit.y};canvas.setPointerCapture(e.pointerId);
+  drag={id:hit.id,x,y,panel,startX:hit.x,startY:hit.y};canvas.setPointerCapture(e.pointerId);
  };
- canvas.onpointermove=e=>{if(!drag)return;const [x,y]=toWorld(...canvasPoint(e));try{store.update(drag.id,{x:drag.startX+x-drag.x,y:drag.startY+y-drag.y})}catch{}};
+ canvas.onpointermove=e=>{if(!drag)return;const [sx,sy]=canvasPoint(e),[x,y]=toWorld(sx,sy,drag.panel);try{store.update(drag.id,{x:drag.startX+x-drag.x,y:drag.startY+y-drag.y})}catch{}};
  canvas.onpointerup=canvas.onpointercancel=()=>{drag=null};
  dialog.querySelector('[data-action=delete]').onclick=()=>{if(current)try{store.remove(current)}catch(error){status.textContent=error.message}};
  dialog.querySelector('[data-action=close]').onclick=()=>dialog.close();
- const openComposer=()=>{if(host?.load)store.replace(host.load());previewMode='all';previewVariant.value='all';refresh();if(imageManagerDialog?.open)imageManagerDialog.close();dialog.showModal()};
+ const openComposer=()=>{if(host?.load)store.replace(host.load());previewMode='compare';previewVariant.value='compare';zoomFactor=1;refresh();if(imageManagerDialog?.open)imageManagerDialog.close();dialog.showModal()};
  trigger.onclick=openComposer;
  if(managerTrigger)managerTrigger.onclick=openComposer;
  if(host?.listImages){
