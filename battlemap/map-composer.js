@@ -55,6 +55,7 @@
       id: String(value.id || id()), assetId: value.assetId,
       name: String(value.name || 'Map piece').slice(0, 120),
       x: finite(value.x, 0), y: finite(value.y, 0), z: finite(value.z, 0),
+      snapToSurfaceId: typeof value.snapToSurfaceId === 'string' ? value.snapToSurfaceId.slice(0, 120) : '',
       width, depth, rotation: finite(value.rotation, 0),
       crop: normalizeCrop(value.crop),
       calibration: normalizeCalibration(value.calibration),

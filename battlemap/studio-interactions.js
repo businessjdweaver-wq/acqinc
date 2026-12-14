@@ -6085,6 +6085,21 @@ if(window.BattlemapMapComposerEditor){
    const labels=areas.find(area=>area.shape==='appearance')?.appearance?.floorImageModeLabels||{};
    return [{value:'light',label:labels.light||'Light'},{value:'dark',label:labels.dark||'Dark'}];
   },
+  listSurfaces:()=>{
+   const used=new Set();let changed=false;
+   const candidates=pieces.filter(piece=>piece.type==='volume'&&!piece.form&&!piece.stairTread&&Array.isArray(piece.extents)&&piece.extents.length===3&&piece.extents[2]>0);
+   for(const piece of candidates){
+    if(typeof piece.mapComposerSurfaceId!=='string'||!piece.mapComposerSurfaceId||used.has(piece.mapComposerSurfaceId)){
+     piece.mapComposerSurfaceId=crypto.randomUUID();changed=true;
+    }
+    used.add(piece.mapComposerSurfaceId);
+   }
+   if(changed){remember();movementRenderCache=null}
+   return candidates.map((piece,index)=>{
+    const width=piece.r%2?piece.extents[1]:piece.extents[0],depth=piece.r%2?piece.extents[0]:piece.extents[1];
+    return {id:piece.mapComposerSurfaceId,label:'Raised block '+(index+1)+' · '+width+' × '+depth+' · elevation '+(piece.z+piece.extents[2]),x:piece.x,y:piece.y,width,depth,z:piece.z+piece.extents[2]};
+   });
+  },
   listImages:()=>managedImages.filter(item=>typeof item.url==='string'&&item.url).map(item=>({name:item.name,url:item.url})),
   resolveImage:src=>getArt(src),
   uploadFiles:async files=>{
