@@ -86,11 +86,12 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
    vec4 art=texture(terrainTextures,vec3(materialUV,materialIndex));
    if(materialCutout>.5&&materialCutout<1.5&&art.a<.15)discard;
    vec3 materialColor=art.rgb*textureTint;
-   if(materialCutout>1.5){
+   if(materialCutout>1.5&&materialCutout<2.5){
     float luminance=dot(art.rgb,vec3(.2126,.7152,.0722));
     materialColor=clamp(tint*(.45+.85*luminance),0.,1.);
    }
-   surface=mix(surface,materialColor,art.a);
+   float materialAlpha=materialCutout>2.5?art.a*clamp(materialCutout-3.,0.,1.):art.a;
+   surface=mix(surface,materialColor,materialAlpha);
   }
   if(drawFloor>.5&&floorOpacity>0.&&all(greaterThanEqual(floorUV,vec2(0.)))&&all(lessThanEqual(floorUV,vec2(1.)))){
    vec4 art=texture(floorTexture,floorUV);
@@ -269,7 +270,9 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
    for(const point of mesh){
     const [u,v]=slot>=0?material.uv(point):[0,0];
     const gridCoordinates=face&&(!face.p||localGridOverride)?worldToGrid(point[0],point[1]):point;
-    styles.push(...color,...previous,grid,Number(floorSurface),u,v,slot,material?.tintLuminance?2:Number(!!material?.cutout),Number(ghostTerrain),gridCoordinates[0],gridCoordinates[1],...textureLight,...previousTexture);
+    const materialMode=material?.opacity!==undefined?3+Math.max(0,Math.min(1,material.opacity)):
+     material?.tintLuminance?2:Number(!!material?.cutout);
+    styles.push(...color,...previous,grid,Number(floorSurface),u,v,slot,materialMode,Number(ghostTerrain),gridCoordinates[0],gridCoordinates[1],...textureLight,...previousTexture);
    }
   }
   let newVertices=records.reduce((total,record)=>total+(residentSlots.has(record.slotKey)?0:record.mesh.length),0);
@@ -443,6 +446,7 @@ function studioWebGLTriangles(points){
 
 let studioWebGLEnabled=true,studioWebGL=null,studioWebGLFrame=null,studioWebGLCapture=false;
 let studioWebGLOverlayTokens=null;
+const studioWebGLWallPatternLoads=new WeakSet();
 const studioGraphicsMaxAttempts=3;
 let studioGraphicsLastFailure=null,studioGraphicsFailures=0;
 let studioGraphicsRecovery={state:'idle',attempts:0};
@@ -824,7 +828,7 @@ function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
  const siding=theme?.sidePattern==='barn'&&p&&barnWall(p);
  const basePattern=groundTop?(appearance?.ground==='image'?null:appearance?.ground||theme?.groundPattern):
   flat?theme?.topPattern:theme?.sidePattern==='barn'&&!siding?'dirt':theme?.sidePattern;
- let image,period=2;
+ let image,period=2,patternPeriodY,patternOpacity;
  const biologicalMaterial=face.biologicalMaterial??(face.ropeBridge&&p?.biological?'muscle':null);
  if(biologicalMaterial){
   const tile=getArt('./art/biological/'+biologicalMaterial+'.webp?build=1.618',true);
@@ -833,6 +837,22 @@ function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
  }else if(face.sceneryArt){
   const art=getArt(face.sceneryArt);
   if(art.naturalWidth)image=art;
+ }else if(face.pathWall?.customPattern){
+  const custom=face.pathWall.customPattern;
+  if(validWallPatternUrl(custom.url)){
+   const loaded=getArt(custom.url);
+   if(loaded.naturalWidth){
+    image=loaded;
+    const sx=Number.isFinite(face.pathWall.patternScaleX)?face.pathWall.patternScaleX:1;
+    const sy=Number.isFinite(face.pathWall.patternScaleY)?face.pathWall.patternScaleY:1;
+    period=Math.max(.125,Math.min(16,sx));
+    patternPeriodY=Math.max(.125,Math.min(16,sy))*loaded.naturalHeight/loaded.naturalWidth;
+    patternOpacity=Number.isFinite(face.pathWall.patternOpacity)?face.pathWall.patternOpacity:1;
+   }else if(!studioWebGLWallPatternLoads.has(loaded)){
+    studioWebGLWallPatternLoads.add(loaded);
+    loaded.addEventListener('load',()=>{studioWebGLFrame=null;draw('Wall pattern loaded')},{once:true});
+   }
+  }
  }else if(face.pathWall){
   const pattern=face.pathWall.texture==='mesa'?[{kind:'mesa',seed:1000+(face.pathWall.mesaStrata??58)}]:face.pathWall.texture;
   image=studioWebGLPatternTile(pattern);
@@ -887,8 +907,9 @@ function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
  const mapGround=groundTop&&!p&&!groundStamp&&!style?.groundTexture&&appearance?.ground!=='image';
  const groundPeriodX=mapGround?gridLimit(0)/8:period;
  const groundPeriodY=mapGround?gridLimit(1)/8:period;
- return {image,tintLuminance:!!biologicalMaterial,uv:([x,y,z])=>basis?
-  [((x-ox)*ax+(y-oy)*ay+phase)/period,(sidePattern?-z:-(x-ox)*ay+(y-oy)*ax)/period]:
+ const uvPeriodY=patternPeriodY??period;
+ return {image,tintLuminance:!!biologicalMaterial,opacity:patternOpacity,uv:([x,y,z])=>basis?
+  [((x-ox)*ax+(y-oy)*ay+phase)/period,(sidePattern?-z:-(x-ox)*ay+(y-oy)*ax)/uvPeriodY]:
   [(useY?y/groundPeriodY:x/groundPeriodX),(flat?y/groundPeriodY:-z)/period]};
 }
 function studioWebGLMapsFloorImage(face){
