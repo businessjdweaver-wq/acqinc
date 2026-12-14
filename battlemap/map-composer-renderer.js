@@ -41,7 +41,7 @@ function texture(image,crop){
  return entries.get(key);
 }
 function paint(items,options){
- const {project,resolveImage,mapImage,context,shouldPaint,floorVariant}=options||{};
+ const {project,resolveImage,mapImage,context,shouldPaint,afterPaint,floorVariant}=options||{};
  if(typeof project!=='function'||typeof resolveImage!=='function'||typeof mapImage!=='function')
   throw Error('Map Composer renderer requires project, resolveImage, and mapImage callbacks.');
  const ordered=[...items].filter(p=>p.visible!==false).sort((a,b)=>a.order-b.order);
@@ -59,6 +59,7 @@ function paint(items,options){
   try{
    if(context)context.globalAlpha*=piece.opacity;
    mapImage(imageLayer,projected,piece);
+   if(typeof afterPaint==='function')afterPaint(piece,projected,quad(piece));
    painted++;
   }finally{if(context)context.restore()}
  }

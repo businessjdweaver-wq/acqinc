@@ -9796,13 +9796,24 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  try{
   if(window.BattlemapMapComposer&&Array.isArray(appearance?.mapComposerPieces))mapComposerEntries=appearance.mapComposerPieces.map(piece=>window.BattlemapMapComposer.normalizePiece(piece));
  }catch(error){console.error('Map Composer rendering failed',error)}
- const paintMapComposer=shouldPaint=>{
+ const paintMapComposer=(shouldPaint,lightStickers=false)=>{
   if(!mapComposerEntries.length||!window.BattlemapMapComposerRenderer)return;
-  window.BattlemapMapComposerRenderer.paint(mapComposerEntries,{
-   project:(x,y,z)=>point(x,y,z),resolveImage:assetId=>getArt(assetId),
-   mapImage:(image,quad)=>mapImage(image,quad),context:ctx,shouldPaint,
-   floorVariant:appearance?.floorImageVariant||'light'
-  });
+  ctx.save();
+  try{
+   // Face painting may leave an angle-dependent preview alpha or blend mode.
+   // Composer images always start as opaque source-over layers, then receive
+   // their own opacity and scene lighting.
+   ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.filter='none';
+   window.BattlemapMapComposerRenderer.paint(mapComposerEntries,{
+    project:(x,y,z)=>point(x,y,z),resolveImage:assetId=>getArt(assetId),
+    mapImage:(image,quad)=>mapImage(image,quad),context:ctx,shouldPaint,
+    floorVariant:appearance?.floorImageVariant||'light',
+    afterPaint:lightStickers?(piece,projected,world)=>{
+     const surface=faces.find(face=>face.volumeTop&&face.mapComposerSurfaceId===piece.snapToSurfaceId);
+     shadeTerrain({...surface,world,projected,p:surface?.p||null,z:piece.z,preview:false,cachedShade:null,paintKey:null,overviewLit:surface?.overviewLit??true});
+    }:undefined
+   });
+  }finally{ctx.restore()}
  };
  const groundArt=appearance?.ground==='image'&&floorSource&&!sceneStyle?.floorImageHidden?getArt(floorSource):null;
  const floorImage=!cached?.painted&&groundArt?.naturalWidth&&appearance.floorImage?prepareFloorImage(groundArt,appearance.floorImage):null;
@@ -10128,7 +10139,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  }
  // Snapped stickers belong above terrain in the scene painter. Paint them after
  // every face so raised side walls cannot cover or crop their display.
- paintMapComposer(piece=>!!piece.snapToSurfaceId&&faces.some(face=>face.volumeTop&&face.mapComposerSurfaceId===piece.snapToSurfaceId));
+ paintMapComposer(piece=>!!piece.snapToSurfaceId&&faces.some(face=>face.volumeTop&&face.mapComposerSurfaceId===piece.snapToSurfaceId),true);
  ctx.globalAlpha=1;
  if(performanceDraw){
   delete performanceDraw.collectPaintBreakdown;
