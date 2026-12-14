@@ -8361,7 +8361,6 @@ el('gmFloorVariant').onchange=()=>{
  const area=areas.find(a=>a.shape==='appearance'),style=area?.appearance,variant=el('gmFloorVariant').value;
  if(!area||!sceneModeIds.includes(variant))return;
  remember();style.floorImageVariant=variant;
- for(const token of tokens)if(['Nitidian Prince','Bodak Assistant'].includes(token.name))token.incognito=variant==='light';
  movementRenderCache=null;updateGmLightingControls();
  refresh('Scene mode changed to '+sceneModeLabels(style)[variant]);scheduleRoomPatch(40);queueRecovery();
 };
@@ -9802,7 +9801,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   window.BattlemapMapComposerRenderer.paint(mapComposerEntries,{
    project:(x,y,z)=>point(x,y,z),resolveImage:assetId=>getArt(assetId),
    mapImage:(image,quad)=>mapImage(image,quad),context:ctx,shouldPaint,
-   floorVariant:appearance?.floorImageVariant||'all'
+   floorVariant:appearance?.floorImageVariant||'light'
   });
  };
  const groundArt=appearance?.ground==='image'&&floorSource&&!sceneStyle?.floorImageHidden?getArt(floorSource):null;
@@ -10189,7 +10188,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
 function mapComposerPiecesForView(){
  const appearance=areas.find(area=>area.shape==='appearance')?.appearance;
  if(!window.BattlemapMapComposer||!window.BattlemapMapComposerRenderer||!Array.isArray(appearance?.mapComposerPieces))return [];
- const variant=appearance.floorImageVariant||'all';
+ const variant=appearance.floorImageVariant||'light';
  return appearance.mapComposerPieces.map(piece=>window.BattlemapMapComposer.normalizePiece(piece))
   .filter(piece=>piece.visible&& (piece.floorVariant==='all'||piece.floorVariant===variant));
 }
