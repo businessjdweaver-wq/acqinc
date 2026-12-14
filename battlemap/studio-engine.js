@@ -4582,7 +4582,7 @@ function portcullisViewKey(){
 function wallNodeFields(spec,prefix){
  return Object.entries(spec).map(([key,field])=>{
   const input=field.options?'<select id="'+prefix+key+'">'+field.options.map(v=>'<option value="'+v+'">'+
-    ({plain:'Solid',brick:'Brick',roughRock:'Rough stone',planks:'Wood planks',mesa:'Mesa rock',Tissue:'Sphincter tissue (WebGL)',flat:'Flat',semicircle:'Semicircular',pointed:'Pointed arch',single:'Single pane',split:'Two panes',grid:'Four panes',stained:'Geometric stained glass',shutter:'Wooden shutters',shade:'Roll-down shade',near:'Near end',far:'Far end',single:'Single leaf',double:'Double leaf · opposite hinges',portcullis:'Portcullis'}[v]||v)+'</option>').join('')+'</select>':
+    ({plain:'Solid',brick:'Brick',roughRock:'Rough stone',roots:'Sparse Roots',interwovenRoots:'Interwoven Roots',planks:'Wood planks',mesa:'Mesa rock',Tissue:'Sphincter tissue (WebGL)',flat:'Flat',semicircle:'Semicircular',pointed:'Pointed arch',single:'Single pane',split:'Two panes',grid:'Four panes',stained:'Geometric stained glass',shutter:'Wooden shutters',shade:'Roll-down shade',near:'Near end',far:'Far end',single:'Single leaf',double:'Double leaf · opposite hinges',portcullis:'Portcullis'}[v]||v)+'</option>').join('')+'</select>':
    '<input id="'+prefix+key+'" type="'+(field.type||'number')+'" '+(field.min===undefined?'':'required min="'+field.min+'" max="'+field.max+'" step="'+field.step+'"')+'>';
   const mesaOnly=['mesaVariation','mesaJaggedness','mesaStrata'].includes(key);
   const gateOnly=['gateColor','gateSpacing','gateThickness','gateCrossbeams','gateBlocksSight'].includes(key);
