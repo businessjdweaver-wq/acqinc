@@ -1048,10 +1048,6 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
   const projected=f.world.map(projector.project);
   return {...f,projected,depth:projected.reduce((sum,point)=>sum+point[2],0)/projected.length};
  };
- for(const face of frame.outlines??[]){
-  const outline=reproject(face);
-  if(visibleProjection(outline.projected))paintRaisedPlatformOutline(outline);
- }
  const surfaceFaces=terrain.filter(f=>cutaway.get(f.terrainIndex)!=='hide').map(reproject).filter(f=>visibleProjection(f.projected));
  const front=(a,b)=>Number(a.z!==0||a.standee)-Number(b.z!==0||b.standee)||a.depth-b.depth;
  movementSurfaces=movement.map(reproject).filter(f=>visibleProjection(f.projected)).sort(front);
@@ -1081,6 +1077,23 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  const hideBehindTerrain=face=>face.p!==focalOverlay&&!isMovingStandeePreview(face.p)&&!showThroughTerrain&&!playerAllyCameraVisible(face.p);
  const cover=surfaceFaces.filter(f=>f.p&&!f.windowPane&&!cutaway.has(f.terrainIndex)).map(f=>[indexByFace.get(f),f,projectedBounds(f.projected)]);
  recordPhase('webGLOcclusionOrderMs');
+ for(const face of frame.outlines??[]){
+  const outline=reproject(face);
+  if(!visibleProjection(outline.projected))continue;
+  const source=surfaceFaces.find(surface=>surface.world===face.world&&surface.p===face.p&&surface.terrainIndex===face.terrainIndex);
+  const outlineOrder=source?indexByFace.get(source):-1;
+  const [left,top,right,bottom]=projectedBounds(outline.projected);
+  ctx.save();
+  ctx.beginPath();ctx.rect(0,0,W,H);
+  for(const [order,surface,box] of cover){
+   if(order<=outlineOrder||box[2]<=left||box[0]>=right||box[3]<=top||box[1]>=bottom)continue;
+   surface.projected.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+   ctx.closePath();
+  }
+  ctx.clip('evenodd');
+  paintRaisedPlatformOutline(outline);
+  ctx.restore();
+ }
  for(const f of standees){
   ctx.save();ctx.globalAlpha=f.preview?.72:1;
   if(hideBehindTerrain(f)){

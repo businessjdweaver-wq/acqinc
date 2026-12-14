@@ -32,9 +32,10 @@ function mount(options={}){
  const dialog=document.createElement('dialog');
  dialog.id='mapComposerDialog';
  dialog.style.cssText='max-width:min(95vw,1000px);width:900px;color:#f6eddb;background:#272a28;border:1px solid #8c806b;border-radius:10px';
- dialog.innerHTML='<h2>Map Composer — isolated preview</h2><p>This editor previews image placement only. It does not yet change or save the live battlefield.</p><label>Import images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
+ dialog.innerHTML='<h2>Map Composer</h2><p>Place image tiles in the scene and choose whether each tile appears in light mode, dark mode, or both.</p><label>Preview floor <select data-preview-variant><option value="all">Show both modes</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label> <label>Upload images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
  document.body.append(dialog);
- const file=dialog.querySelector('input[type=file]'),canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d'),select=dialog.querySelector('select'),fields=dialog.querySelector('.map-composer-fields'),status=dialog.querySelector('[role=status]');
+ const file=dialog.querySelector('input[type=file]'),canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d'),select=dialog.querySelector('select:not([data-preview-variant])'),previewVariant=dialog.querySelector('[data-preview-variant]'),fields=dialog.querySelector('.map-composer-fields'),status=dialog.querySelector('[role=status]');
+ let previewMode='all';
  const images=new Map();
  const resolveImage=assetId=>images.get(assetId)||host?.resolveImage?.(assetId)||null;
  // Native pixel dimensions describe the image; width/depth describe battlefield grid squares.
@@ -57,6 +58,7 @@ function mount(options={}){
   for(let y=canvas.height%50;y<canvas.height;y+=50){ctx.moveTo(0,y);ctx.lineTo(canvas.width,y)}
   ctx.stroke();
   for(const p of store.list().sort((a,b)=>a.order-b.order)){
+   if(previewMode!=='all'&&p.floorVariant!=='all'&&p.floorVariant!==previewMode)continue;
    const img=resolveImage(p.assetId);if(!img?.naturalWidth)continue;
    const [cx,cy]=toScreen(p.x,p.y);
    ctx.save();ctx.translate(cx,cy);ctx.rotate(p.rotation*Math.PI/180);ctx.globalAlpha=p.opacity;
@@ -154,6 +156,11 @@ function mount(options={}){
     input.onchange=()=>{try{store.update(current,{[key]:Number(input.value)});refresh()}catch(error){status.textContent=error.message}};
     label.append(input);fields.append(label);
    }
+   const variantLabel=document.createElement('label');variantLabel.style.cssText='display:block;margin:8px 0';variantLabel.textContent='Floor appearance ';
+   const variant=document.createElement('select');variant.innerHTML='<option value="all">Light and dark</option><option value="light">Light only</option><option value="dark">Dark only</option>';
+   variant.value=p.floorVariant||'all';variant.disabled=p.locked;
+   variant.onchange=()=>{try{store.update(current,{floorVariant:variant.value});refresh()}catch(error){status.textContent=error.message}};
+   variantLabel.append(variant);fields.append(variantLabel);
    const lock=document.createElement('label'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=p.locked;
    checkbox.onchange=()=>{store.setLocked(current,checkbox.checked);refresh()};
    lock.append(checkbox,document.createTextNode(' Locked'));fields.append(lock);
@@ -164,18 +171,24 @@ function mount(options={}){
  }
  store.subscribe(refresh);
  select.onchange=()=>{current=select.value;refresh()};
+ previewVariant.onchange=()=>{previewMode=previewVariant.value;render()};
  file.onchange=async()=>{
-  for(const f of file.files){
-   if(!/^image\/(png|jpeg|webp)$/.test(f.type))continue;
-   const url=URL.createObjectURL(f),img=new Image();
-   try{await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});
-    const assetId='preview-'+(global.crypto?.randomUUID?.()||Math.random().toString(36).slice(2));
-    images.set(assetId,img);urls.set(assetId,url);
-    const p=store.add({assetId,name:f.name,...fittedDimensions(img),order:store.list().length});
+  const files=[...file.files];file.value='';
+  if(!files.length)return;
+  if(!host?.uploadFiles){status.textContent='Image upload is unavailable. Use Image Manager to upload these files first.';return}
+  status.textContent='Uploading images to Image Manager…';file.disabled=true;
+  try{
+   const uploaded=await host.uploadFiles(files);
+   for(const item of uploaded){
+    const localUrl=URL.createObjectURL(item.file),img=new Image();
+    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=localUrl});
+    images.set(item.url,img);urls.set(item.url,localUrl);
+    const p=store.add({assetId:item.url,name:item.name,...fittedDimensions(img),order:store.list().length});
     current=p.id;
-   }catch{URL.revokeObjectURL(url);status.textContent='Could not load '+f.name}
-  }
-  file.value='';refresh();
+   }
+   status.textContent='Images uploaded and added. Apply to scene to save the tiles.';
+  }catch(error){status.textContent='Upload failed: '+error.message}
+  finally{file.disabled=false;refresh()}
  };
  function canvasPoint(event){const r=canvas.getBoundingClientRect();return [(event.clientX-r.left)*canvas.width/r.width,(event.clientY-r.top)*canvas.height/r.height]}
  canvas.onpointerdown=e=>{
@@ -190,7 +203,7 @@ function mount(options={}){
  canvas.onpointerup=canvas.onpointercancel=()=>{drag=null};
  dialog.querySelector('[data-action=delete]').onclick=()=>{if(current)try{store.remove(current)}catch(error){status.textContent=error.message}};
  dialog.querySelector('[data-action=close]').onclick=()=>dialog.close();
- const openComposer=()=>{if(host?.load)store.replace(host.load());refresh();if(imageManagerDialog?.open)imageManagerDialog.close();dialog.showModal()};
+ const openComposer=()=>{if(host?.load)store.replace(host.load());previewMode='all';previewVariant.value='all';refresh();if(imageManagerDialog?.open)imageManagerDialog.close();dialog.showModal()};
  trigger.onclick=openComposer;
  if(managerTrigger)managerTrigger.onclick=openComposer;
  if(host?.listImages){

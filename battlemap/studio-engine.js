@@ -9702,7 +9702,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
      project:(x,y,z)=>point(x,y,z),
      resolveImage:assetId=>getArt(assetId),
      mapImage:(image,quad)=>mapImage(image,quad),
-     context:ctx
+     context:ctx,
+     floorVariant:appearance?.floorImageVariant||'all'
     });
    }catch(error){console.error('Map Composer rendering failed',error)}
   }
@@ -11544,7 +11545,7 @@ el('foldedSwap').onclick=()=>{
 for(const id of foldedTrimIds)el(id).oninput=previewFoldedStandee;
 el('foldedCancel').onclick=()=>el('foldedDialog').close();
 el('foldedDialog').onclose=()=>{foldedDraft?.image.close();foldedDraft=null};
-async function hostStandeeImages(images, button, status=button){
+async function hostStandeeImages(images, button, status=button,{waitForPages=true}={}){
  if(!roomProfile?.gm)throw Error('Sign in as GM to upload standee art.');
  button.disabled=true;
  const label=button.textContent;
@@ -11558,15 +11559,27 @@ async function hostStandeeImages(images, button, status=button){
   if(!response.ok)throw Error(result.error||'Artwork upload failed.');
   const prefix=new URL('art/standees/',location.href).href;
   if(result.urls?.length!==images.length||!result.urls.every(url=>url.startsWith(prefix)))throw Error('Invalid artwork URL.');
-  status.textContent='Waiting for GitHub Pages…';
-  for(let attempt=0;attempt<20;attempt++){
-   const ready=await Promise.all([...new Set(result.urls)].map(async url=>{
-    try{return (await fetch(url,{method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(5000)})).ok}catch{return false}
-   }));
-   if(ready.every(Boolean))return result.urls;
-   await new Promise(resolve=>setTimeout(resolve,3000));
+  const waitForPublication=async()=>{
+   for(let attempt=0;attempt<20;attempt++){
+    const ready=await Promise.all([...new Set(result.urls)].map(async url=>{
+     try{return (await fetch(url,{method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(5000)})).ok}catch{return false}
+    }));
+    if(ready.every(Boolean))return true;
+    await new Promise(resolve=>setTimeout(resolve,3000));
+   }
+   return false;
+  };
+  if(waitForPages){
+   status.textContent='Waiting for GitHub Pages…';
+   if(await waitForPublication())return result.urls;
+   throw Error('Upload was accepted, but GitHub Pages has not published the image yet. The image was not uploaded again; retry after a minute.');
   }
-  throw Error('Artwork is still publishing. Try again shortly to use the same upload.');
+  void waitForPublication().then(ready=>{
+   if(!ready)return;
+   for(const url of result.urls)artCache.delete(url);
+   renderManagedImages?.();draw('Managed artwork published');
+  });
+  return result.urls;
  }finally{button.disabled=false;status.textContent=status===button?label:''}
 }
 el('foldedUse').onclick=async()=>{
