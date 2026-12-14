@@ -31,12 +31,22 @@ function mount(options={}){
  const dialog=document.createElement('dialog');
  dialog.id='mapComposerDialog';
  dialog.style.cssText='max-width:min(95vw,1000px);width:900px;color:#f6eddb;background:#272a28;border:1px solid #8c806b;border-radius:10px';
- dialog.innerHTML='<h2>Map Composer</h2><p>Place image tiles in the scene and choose whether each tile appears in light mode, dark mode, or both. In Build mode, drag a tile to move it, the orange corner to scale it, or the green handle above it to change its height.</p><label>Preview floor <select data-preview-variant><option value="all">Show both modes</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label> <label>Upload images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
+ dialog.innerHTML='<h2>Map Composer</h2><p>Place image tiles in the scene and choose which scene mode each tile appears in, or show it in both modes. In Build mode, drag a tile to move it, the orange corner to scale it, or the green handle above it to change its height.</p><label>Preview mode <select data-preview-variant><option value="all">Show both modes</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label> <label>Upload images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
  document.body.append(dialog);
  const file=dialog.querySelector('input[type=file]'),canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d'),select=dialog.querySelector('select:not([data-preview-variant])'),previewVariant=dialog.querySelector('[data-preview-variant]'),fields=dialog.querySelector('.map-composer-fields'),status=dialog.querySelector('[role=status]');
  let previewMode='all';
  const images=new Map();
  const resolveImage=assetId=>images.get(assetId)||host?.resolveImage?.(assetId)||null;
+ const modeOptions=()=>{
+  const supplied=host?.listModes?.();
+  return Array.isArray(supplied)&&supplied.length?supplied:[{value:'light',label:'Light'},{value:'dark',label:'Dark'}];
+ };
+ function syncModeOptions(){
+  const selected=previewVariant.value||previewMode;
+  previewVariant.replaceChildren(new Option('Show both modes','all'),...modeOptions().map(mode=>new Option(mode.label,mode.value)));
+  previewVariant.value=selected==='all'||modeOptions().some(mode=>mode.value===selected)?selected:'all';
+  previewMode=previewVariant.value;
+ }
  // Native pixel dimensions describe the image; width/depth describe battlefield grid squares.
  // Fit a newly imported image inside a 40-square preview envelope without distortion.
  function fittedDimensions(img){
@@ -141,6 +151,7 @@ function mount(options={}){
   draw();cropDialog.showModal();
  }
  function refresh(){
+  syncModeOptions();
   const previous=current;select.replaceChildren(new Option('Select piece',''));
   for(const p of store.list())select.add(new Option(p.name,p.id));
   current=store.get(previous)?previous:store.list()[0]?.id||null;select.value=current||'';
@@ -155,8 +166,8 @@ function mount(options={}){
     input.onchange=()=>{try{store.update(current,{[key]:Number(input.value)});refresh()}catch(error){status.textContent=error.message}};
     label.append(input);fields.append(label);
    }
-   const variantLabel=document.createElement('label');variantLabel.style.cssText='display:block;margin:8px 0';variantLabel.textContent='Floor appearance ';
-   const variant=document.createElement('select');variant.innerHTML='<option value="all">Light and dark</option><option value="light">Light only</option><option value="dark">Dark only</option>';
+   const variantLabel=document.createElement('label');variantLabel.style.cssText='display:block;margin:8px 0';variantLabel.textContent='Scene mode ';
+   const variant=document.createElement('select');variant.append(new Option('Both modes','all'),...modeOptions().map(mode=>new Option(mode.label,mode.value)));
    variant.value=p.floorVariant||'all';variant.disabled=p.locked;
    variant.onchange=()=>{try{store.update(current,{floorVariant:variant.value});refresh()}catch(error){status.textContent=error.message}};
    variantLabel.append(variant);fields.append(variantLabel);
