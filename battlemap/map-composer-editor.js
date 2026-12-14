@@ -1,6 +1,5 @@
-/* Map Composer editor prototype.
- * Standalone, opt-in sandbox UI: no scene writes, no changes to battlefield.
- * Asset references and server synchronization will be wired in the next integration.
+/* Map Composer editor.
+ * The host saves asset references and placement data in the scene appearance.
  */
 (function(global){
 'use strict';
@@ -13,7 +12,7 @@ function mount(options={}){
  const urls=new Map();
  let current=null,drag=null;
  const trigger=document.createElement('button');
- trigger.id='mapComposerOpen';trigger.type='button';trigger.textContent='Map Composer (preview)';
+ trigger.id='mapComposerOpen';trigger.type='button';trigger.textContent='Map Composer';
  const imageManagerButton=document.getElementById('openManagedImages');
  const imageManagerDialog=document.getElementById('managedImageDialog');
  const anchor=imageManagerButton||document.getElementById('sceneAppearance');
@@ -32,7 +31,7 @@ function mount(options={}){
  const dialog=document.createElement('dialog');
  dialog.id='mapComposerDialog';
  dialog.style.cssText='max-width:min(95vw,1000px);width:900px;color:#f6eddb;background:#272a28;border:1px solid #8c806b;border-radius:10px';
- dialog.innerHTML='<h2>Map Composer</h2><p>Place image tiles in the scene and choose whether each tile appears in light mode, dark mode, or both.</p><label>Preview floor <select data-preview-variant><option value="all">Show both modes</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label> <label>Upload images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
+ dialog.innerHTML='<h2>Map Composer</h2><p>Place image tiles in the scene and choose whether each tile appears in light mode, dark mode, or both. In Build mode, drag a tile to move it, the orange corner to scale it, or the green handle above it to change its height.</p><label>Preview floor <select data-preview-variant><option value="all">Show both modes</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label> <label>Upload images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
  document.body.append(dialog);
  const file=dialog.querySelector('input[type=file]'),canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d'),select=dialog.querySelector('select:not([data-preview-variant])'),previewVariant=dialog.querySelector('[data-preview-variant]'),fields=dialog.querySelector('.map-composer-fields'),status=dialog.querySelector('[role=status]');
  let previewMode='all';
@@ -149,8 +148,8 @@ function mount(options={}){
   if(p){
    const source=resolveImage(p.assetId);
    if(source?.naturalWidth){const info=document.createElement('p');info.textContent='Source: '+source.naturalWidth+' × '+source.naturalHeight+' pixels · placement dimensions below are grid squares';info.style.cssText='font-size:12px;line-height:1.35;color:#d5c6a5';fields.append(info)}
-   for(const [key,step] of [['x',.5],['y',.5],['width',.5],['depth',.5],['rotation',1],['opacity',.05]]){
-    const label=document.createElement('label');label.style.cssText='display:block;margin:8px 0';label.textContent=key+' ';
+   for(const [key,step] of [['x',.5],['y',.5],['z',.25],['width',.5],['depth',.5],['rotation',1],['opacity',.05]]){
+    const label=document.createElement('label');label.style.cssText='display:block;margin:8px 0';label.textContent=(key==='z'?'z (grid squares)':key)+' ';
     const input=document.createElement('input');input.type='number';input.step=step;input.value=p[key];input.style.width='90px';
     input.disabled=p.locked;
     input.onchange=()=>{try{store.update(current,{[key]:Number(input.value)});refresh()}catch(error){status.textContent=error.message}};
