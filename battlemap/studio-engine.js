@@ -1906,10 +1906,11 @@ function paintFlatStandee(f){
   ctx.save();ctx.clip();standeeArtLighting(f);
   const look=artDraft?.token===p?artDraft.looks[artDraft.index]:p.looks?.[p.activeLook];
   const src=look?.front||p.src||defaultStandeeLook(p).front;
-  const art=src&&getArt(src);
-  if(art?.complete&&art.naturalWidth){
-   const scale=Math.min(artRadius*1.9/art.naturalWidth,artRadius*1.9/art.naturalHeight);
-   const w=art.naturalWidth*scale,h=art.naturalHeight*scale;
+  const art=src&&standeeLookArt(look,'front',src);
+  const artWidth=art?.naturalWidth||art?.width,artHeight=art?.naturalHeight||art?.height;
+  if(art&&(art.complete||art.complete===undefined)&&artWidth&&artHeight){
+   const scale=Math.min(artRadius*1.9/artWidth,artRadius*1.9/artHeight);
+   const w=artWidth*scale,h=artHeight*scale;
    ctx.drawImage(art,x-w/2,y-h/2,w,h);
   }
   ctx.restore();
