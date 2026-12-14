@@ -561,6 +561,7 @@ function mapImageImpl(image,quad){
 function getArt(src,preload=false){
  if(!artCache.has(src)){
   const image=new Image();
+  if(validWallPatternUrl(src))image.crossOrigin='anonymous';
   if(!preload)image.onload=draw;
   image.src=src;artCache.set(src,image);
  }
@@ -3663,7 +3664,14 @@ floorPreview.onlostpointercapture=()=>{floorCropDrag=null;floorRectDrag=null;upd
 
 // Paths are stored in scene coordinates (one unit is five feet).
 const pathWallDefaults={height:2,thickness:.15,z:0,color:'#a68b72',texture:'plain',opacity:1,light:0,sight:false,blocks:true,
- hideBack:false,mesaVariation:32,mesaJaggedness:48,mesaStrata:58};
+ hideBack:false,mesaVariation:32,mesaJaggedness:48,mesaStrata:58,customPattern:null,patternScaleX:1,patternScaleY:1,patternOpacity:1};
+function validWallPatternUrl(url){
+ return typeof url==='string'&&url===url.trim()&&/^https:\/\/businessjdweaver-wq\.github\.io\/acqinc\/battlemap\/art\/wall-patterns\/[a-f0-9]{64}\.webp$/.test(url);
+}
+function validWallCustomPattern(pattern){
+ return pattern==null||(typeof pattern==='object'&&!Array.isArray(pattern)&&Object.keys(pattern).length===2&&
+  typeof pattern.name==='string'&&pattern.name.length<=80&&!!pattern.name.trim()&&validWallPatternUrl(pattern.url));
+}
 const pathWallCache=new WeakMap(),noWallPaths=[];
 const wallDistance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const wallLerp=(a,b,t)=>a.map((value,i)=>value+(b[i]-value)*t);
@@ -4470,6 +4478,11 @@ function wallPathValidationIssue(walls){
   if(!number(wall.light,0,1))return issue('light',wall.light,'0–1');
   if(!/^#[a-f\d]{6}$/i.test(wall.color))return issue('color',wall.color,'a six-digit hex color');
   if(!['plain','brick','roughRock','roots','interwovenRoots','vineBrick','planks','mesa'].includes(wall.texture))return issue('texture',wall.texture,'plain, brick, roughRock, roots, interwovenRoots, vineBrick, planks, or mesa');
+  if(!validWallCustomPattern(wall.customPattern))return label+' must use a hosted WebP pattern with a name of 1–80 characters.';
+  for(const [field,min,max] of [['patternScaleX',.125,16],['patternScaleY',.125,16],['patternOpacity',0,1]]){
+   const value=wall[field];
+   if(value!==undefined&&!number(value,min,max))return issue(field,value,min+'–'+max);
+  }
   if(wall.hideBack!==undefined&&typeof wall.hideBack!=='boolean')return issue('hideBack',wall.hideBack,'true or false');
   for(const [field,value] of Object.entries({mesaVariation:wall.mesaVariation??pathWallDefaults.mesaVariation,mesaJaggedness:wall.mesaJaggedness??pathWallDefaults.mesaJaggedness,mesaStrata:wall.mesaStrata??pathWallDefaults.mesaStrata}))
    if(!number(value,0,100))return issue(field,value,'0–100');
@@ -4495,6 +4508,9 @@ function validSceneWallPaths(walls){return wallPathValidationIssue(walls)===null
 
 let wallTool=null,wallDrag=null,wallPreview=null,wallOpeningIndex=-1;
 const wallSelection=new Set();
+let wallSelectionRevision=0,wallToolRevision=0;
+let wallSelectionKey='[]';
+let resetWallPatternEdit=()=>{};
 const wallPatterns=['plain','brick','roughRock','roots','interwovenRoots','vineBrick','planks','mesa'];
 const wallPropertyFields={
  height:{label:'Height (ft)',min:.5,max:60,step:.05,scale:5},
@@ -4604,6 +4620,64 @@ function readWallFields(spec,prefix,previous){
  }));
 }
 function wallFieldNumber(value,scale){return Number((value*scale).toFixed(4))}
+async function wallPatternHeaderDimensions(file){
+ const bytes=new Uint8Array(await file.arrayBuffer()),view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ const starts=(offset,values)=>values.every((value,index)=>bytes[offset+index]===value);
+ if(starts(0,[137,80,78,71,13,10,26,10])&&starts(12,[73,72,68,82])&&bytes.length>=24)
+  return {type:'image/png',width:view.getUint32(16),height:view.getUint32(20)};
+ if(starts(0,[82,73,70,70])&&starts(8,[87,69,66,80])&&bytes.length>=30){
+  const chunk=String.fromCharCode(...bytes.slice(12,16));
+  if(chunk==='VP8X')return {type:'image/webp',width:1+bytes[24]+(bytes[25]<<8)+(bytes[26]<<16),height:1+bytes[27]+(bytes[28]<<8)+(bytes[29]<<16)};
+  if(chunk==='VP8L'&&bytes[20]===0x2f){
+   const b1=bytes[21],b2=bytes[22],b3=bytes[23],b4=bytes[24];
+   return {type:'image/webp',width:1+((b2&0x3f)<<8)+b1,height:1+((b4&0x0f)<<10)+(b3<<2)+((b2&0xc0)>>6)};
+  }
+  if(chunk==='VP8 '&&bytes[23]===0x9d&&bytes[24]===0x01&&bytes[25]===0x2a)
+   return {type:'image/webp',width:view.getUint16(26,true)&0x3fff,height:view.getUint16(28,true)&0x3fff};
+ }
+ if(bytes[0]===0xff&&bytes[1]===0xd8){
+  let offset=2;
+  while(offset+4<bytes.length){
+   if(bytes[offset]!==0xff){offset++;continue}
+   while(bytes[offset]===0xff)offset++;
+   const marker=bytes[offset++];
+   if(marker===0xd9||marker===0xda)break;
+   if(marker===0x01||(marker>=0xd0&&marker<=0xd7))continue;
+   if(offset+2>bytes.length)break;
+   const length=view.getUint16(offset);
+   if(length<2||offset+length>bytes.length)break;
+   if(length>=7&&[0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker))
+    return {type:'image/jpeg',height:view.getUint16(offset+3),width:view.getUint16(offset+5)};
+   offset+=length;
+  }
+ }
+ throw new Error('The file is not a readable PNG, JPEG, or WebP image.');
+}
+async function optimizeWallPattern(file){
+ const allowed=['image/png','image/jpeg','image/webp'];
+ if(!allowed.includes(file.type))throw new Error('Choose a PNG, JPEG, or WebP image.');
+ if(file.size>8*1024*1024)throw new Error('Image files must be 8 MiB or smaller.');
+ const header=await wallPatternHeaderDimensions(file);
+ if(header.type!==file.type)throw new Error('The selected file type does not match its image data.');
+ if(header.width<1||header.height<1||header.width>4096||header.height>4096)throw new Error('Images must be no larger than 4096 × 4096 pixels.');
+ const bitmap=await createImageBitmap(file);
+ try{
+  const matchesHeader=bitmap.width===header.width&&bitmap.height===header.height;
+  const jpegOrientationSwap=file.type==='image/jpeg'&&bitmap.width===header.height&&bitmap.height===header.width;
+  if(!matchesHeader&&!jpegOrientationSwap)throw new Error('The image dimensions could not be verified.');
+  let factor=Math.min(1,2048/bitmap.width,2048/bitmap.height);const canvas=document.createElement('canvas');
+  const context=canvas.getContext('2d');if(!context)throw new Error('This browser cannot process the selected image.');
+  for(let sizePass=0;sizePass<8;sizePass++,factor*=.8){
+   canvas.width=Math.max(1,Math.round(bitmap.width*factor));canvas.height=Math.max(1,Math.round(bitmap.height*factor));
+   context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+   for(const quality of [.9,.78,.64,.48]){
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',quality));
+    if(blob&&blob.type==='image/webp'&&blob.size<=2*1024*1024)return blob;
+   }
+  }
+  throw new Error('This image could not be reduced below 2 MiB. Try a simpler or smaller image.');
+ }finally{bitmap.close?.()}
+}
 function writeWallFields(spec,prefix,value){
  for(const [key,field] of Object.entries(spec)){
   const input=el(prefix+key);
@@ -4614,8 +4688,23 @@ function writeWallFields(spec,prefix,value){
 }
 const wallCanEdit=()=>!playing&&!terrainLocked&&roomProfile?.gm!==false;
 function wallStatus(value){el('wallPathStatus').textContent=value}
+function updateWallPatternPreview(wall,previewUrl){
+ const image=el('wpPatternPreviewImage'),label=el('wpPatternName');
+ const pattern=wall?.customPattern;
+ const url=previewUrl||(validWallPatternUrl(pattern?.url)?pattern.url:null);
+ if(image.getAttribute('src')!==url){
+  image.hidden=!url;
+  if(url)image.src=url;
+  else image.removeAttribute('src');
+ }
+ image.style.opacity=String((el('wp-patternOpacity')?.valueAsNumber??100)/100);
+ el('wpPatternPreview').style.backgroundColor=el('wp-color')?.value||wall?.color||'#a0a0a0';
+ label.textContent=previewUrl?'New image ready':pattern?.name||'No custom pattern';
+}
 function updateWallList(){
  const list=el('wallPathList'),previous=wallSelection.values().next().value;
+ const selectionKey=JSON.stringify([...wallSelection]);
+ if(selectionKey!==wallSelectionKey){wallSelectionKey=selectionKey;wallSelectionRevision++;resetWallPatternEdit()}
  list.replaceChildren(...sceneWallPaths().map((wall,i)=>{
   const issue=compileWallPath(wall).invalid.length;
   const option=new Option((wall.name||'Wall '+(i+1))+(wall.closed?' · loop':'')+(issue?' · '+issue+' opening(s) need adjustment':''),wall.id);
@@ -4623,8 +4712,19 @@ function updateWallList(){
   return option;
  }));
  const wall=sceneWallPaths().find(w=>w.id===previous);
+ el('wallDuplicate').disabled=!wall||wallSelection.size!==1||!wallCanEdit();
  el('wallPlanOpacity').value=100*(areas.find(a=>a.shape==='appearance')?.floorImageOpacity??1);
- if(wall){writeWallFields(wallPropertyFields,'wp-',wall);updateWallElevationRanges(wall)}
+ if(wall){writeWallFields(wallPropertyFields,'wp-',wall);updateWallElevationRanges(wall);
+  el('wp-patternScaleX').value=wall.patternScaleX??1;el('wp-patternScaleY').value=wall.patternScaleY??1;
+  el('wp-patternOpacity').value=100*(wall.patternOpacity??1);
+ }
+ const patternName=el('wp-patternName');
+ patternName.value=wall?.customPattern?.name??'';
+ patternName.required=!!wall?.customPattern;
+ patternName.setCustomValidity('');
+ el('wpPatternUpload').disabled=!wall;
+ el('wpPatternRemove').disabled=!sceneWallPaths().some(w=>wallSelection.has(w.id)&&w.customPattern);
+ updateWallPatternPreview(wall);
  document.querySelectorAll('.mesa-wall-field').forEach(label=>{label.hidden=wall?.texture!=='mesa'});
  const openings=el('wallOpeningList');
  openings.replaceChildren(...(wall&&wallSelection.size===1?wall.openings:[]).map((o,i)=>
@@ -4690,6 +4790,7 @@ function updateSceneWallPaths(next){
 }
 function setWallTool(mode,pasteOpening=false){
  if(!wallCanEdit())return;
+ wallToolRevision++;resetWallPatternEdit();
  exitTool();
  wallDrag=null;wallPreview=null;wallRoomPick=null;
  wallTool={mode,nodes:[],pasteOpening};
@@ -4709,6 +4810,7 @@ function setWallTool(mode,pasteOpening=false){
  updateWallList();draw();
 }
 function closeWallTool(){
+ wallToolRevision++;resetWallPatternEdit();
  wallTool=null;wallDrag=null;wallPreview=null;wallRoomPick=null;
  el('wallPathPanel').hidden=true;el('wallPathOpen').focus();draw();
 }
@@ -5325,11 +5427,22 @@ function initializeWallPaths(){
    '<button id="wallEdit" type="button">Edit points</button><button id="wallRectangle" type="button">Rectangle partition</button></div>'+
    '<div class="wall-path-actions" style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">'+
    '<button id="wallCopyStyle" type="button">Copy wall style</button>'+
+   '<button id="wallDuplicate" type="button">Duplicate wall</button>'+
    '<button id="wallPaintSelected" type="button">Paint selected walls</button>'+
    '<button id="wallPaintAll" type="button">Paint all walls</button></div>'+
    '<label>Walls <select id="wallPathList" multiple size="4"></select></label>'+
    '<p>Shift-click walls to select several. In Edit points: Control-click deletes a finalized segment; Control+Alt-click deletes a node. Rectangle partition: click opposite corners. Alt bypasses snapping.</p><div id="wallTraceShortcutGuide" style="padding:8px 10px;margin:8px 0;border:1px solid #70e8ff66;border-radius:6px;background:#142c35;color:#e8f8fa;font-size:12px;line-height:1.65"><strong>Wall tracing · Key + click reference</strong><div>Click — add point / drag for curve</div><div>Alt + click — place without snapping</div><div>Command + drag point — move unfinished point</div><div>Control + click point — delete unfinished point</div><div>Shift + click / drag — stop outgoing curve at a sharp corner</div><div>C — halt curve at last point</div><div>Edit points — drag round handles after finalizing; Control + Alt + click deletes a node</div><div>Control + Alt + click — finish current path and begin a separate wall</div><div>Esc / Delete — undo last point (repeat to backtrack)</div><div>Enter — finish current wall</div><div>Finish wall / Done — save or exit deliberately</div></div>'+
    '<form id="wallProperties"><div class="wall-path-fields">'+wallNodeFields(wallPropertyFields,'wp-')+'</div>'+
+   '<fieldset class="wall-pattern-controls"><legend>Custom wall pattern</legend>'+
+   '<input id="wp-patternFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>'+
+   '<p>Custom images are optimized to WebP and uploaded to public GitHub Pages assets. Anyone with the URL can view them.</p>'+
+   '<label>Pattern name <input id="wp-patternName" type="text" maxlength="80"></label>'+
+   '<div id="wpPatternPreview" style="position:relative;width:160px;height:72px;overflow:hidden;border:1px solid #8b9aa0;border-radius:4px;background:#a0a0a0">'+
+   '<img id="wpPatternPreviewImage" alt="Custom wall pattern preview" crossorigin="anonymous" hidden style="width:100%;height:100%;object-fit:contain"></div><span id="wpPatternName">No custom pattern</span> '+
+   '<button id="wpPatternUpload" type="button">Upload Custom Pattern…</button> <button id="wpPatternRemove" type="button">Remove custom pattern</button>'+
+   '<div class="wall-path-fields"><label>Horizontal repeat scale <input id="wp-patternScaleX" type="number" min="0.125" max="16" step="any" value="1" required></label>'+
+   '<label>Vertical repeat scale <input id="wp-patternScaleY" type="number" min="0.125" max="16" step="any" value="1" required></label>'+
+   '<label>Pattern opacity (%) <input id="wp-patternOpacity" type="range" min="0" max="100" step="1" value="100"></label></div></fieldset>'+
    '<button type="submit">Apply changed settings to selected walls</button> <button id="wallDelete" type="button">Delete selected</button></form></div>'+pane('openings')+
  '<div class="wall-path-actions"><button id="wallDoor" type="button">Paint door</button><button id="wallWindow" type="button">Paint window</button> <button id="wallOpeningPaste" type="button" disabled>Paste opening</button><label>New door width (ft) <input id="wallPlacementDoorWidth" type="number" min="1.25" max="40" step="1.25" placeholder="Existing default"></label><small>Path openings support up to 40 ft (8 grid squares).</small></div>'+
    '<label>Openings <select id="wallOpeningList" size="3"></select></label>'+
@@ -5384,6 +5497,54 @@ function initializeWallPaths(){
  };
  for(const id of ['wallRoomColor','wallRoomPattern','wallRoomAccent'])el(id).oninput=()=>{el('wallRoomFloor').checked=true};
  showWallTab('walls');
+ let wallPatternDraft=null,wallPatternDraftUrl=null,wallPatternDraftContext=null,wallPatternRemoveContext=null,wallPatternRemoved=false,wallPatternRevision=0;
+ const currentPatternWall=()=>sceneWallPaths().find(w=>w.id===wallSelection.values().next().value);
+ const discardWallPatternDraft=()=>{wallPatternDraft=null;wallPatternDraftContext=null;if(wallPatternDraftUrl)URL.revokeObjectURL(wallPatternDraftUrl);wallPatternDraftUrl=null};
+ resetWallPatternEdit=()=>{
+  wallPatternRevision++;discardWallPatternDraft();wallPatternRemoved=false;wallPatternRemoveContext=null;
+  el('wp-patternFile').value='';
+ };
+ const wallPatternContext=()=>JSON.stringify([currentSceneId,wallToolRevision,wallSelectionRevision,wallTool?.mode,roomProfile?.token,[...wallSelection]]);
+ const wallPatternContextIsCurrent=(context,revision)=>revision===wallPatternRevision&&context===wallPatternContext();
+ const previewCurrentWallPattern=()=>{
+  const wall=currentPatternWall();updateWallPatternPreview(wallPatternRemoved?null:wall,wallPatternRemoved?null:wallPatternDraftUrl);
+  el('wpPatternPreviewImage').style.opacity=String(el('wp-patternOpacity').valueAsNumber/100);
+  el('wpPatternUpload').disabled=!wall;
+  el('wpPatternRemove').disabled=!wallPatternDraft&&!sceneWallPaths().some(w=>wallSelection.has(w.id)&&w.customPattern);
+  el('wp-patternName').required=!!wallPatternDraft||!!wall?.customPattern&&!wallPatternRemoved;
+  if(!el('wp-patternName').required)el('wp-patternName').setCustomValidity('');
+  if(wallPatternRemoved&&!wallPatternDraft)el('wpPatternName').textContent='Custom pattern will be removed';
+ };
+ el('wpPatternUpload').onclick=()=>el('wp-patternFile').click();
+ el('wp-patternFile').onchange=async()=>{
+  const file=el('wp-patternFile').files[0];if(!file)return;
+  const revision=++wallPatternRevision,context=wallPatternContext();
+  discardWallPatternDraft();wallPatternRemoved=false;wallStatus('Preparing custom wall pattern…');
+  try{
+   const draft=await optimizeWallPattern(file);
+   if(!wallPatternContextIsCurrent(context,revision)){
+    if(revision===wallPatternRevision){el('wp-patternFile').value='';previewCurrentWallPattern();wallStatus('Selection or tool changed. Choose the image again for the current wall.')}
+    return;
+   }
+   wallPatternDraft=draft;wallPatternDraftContext=context;wallPatternDraft.name=file.name.split(/[\\/]/).pop().slice(0,80)||'Custom pattern';
+   el('wp-patternName').value=wallPatternDraft.name;
+   wallPatternDraftUrl=URL.createObjectURL(wallPatternDraft);previewCurrentWallPattern();
+   el('wp-patternFile').value='';
+   wallStatus('Pattern optimized as WebP. Apply settings to upload and save it.');
+  }catch(error){
+   if(!wallPatternContextIsCurrent(context,revision)){
+    if(revision===wallPatternRevision){discardWallPatternDraft();el('wp-patternFile').value='';previewCurrentWallPattern()}
+    return;
+   }
+   discardWallPatternDraft();el('wp-patternFile').value='';previewCurrentWallPattern();wallStatus(error?.message||'Could not process this image. Choose a PNG, JPEG, or WebP file.');
+  }
+ };
+ el('wpPatternRemove').onclick=()=>{wallPatternRevision++;discardWallPatternDraft();wallPatternRemoved=true;wallPatternRemoveContext=wallPatternContext();el('wp-patternFile').value='';previewCurrentWallPattern()};
+ el('wp-color').addEventListener('input',previewCurrentWallPattern);
+ el('wp-patternOpacity').addEventListener('input',previewCurrentWallPattern);
+ el('wp-patternName').addEventListener('input',()=>el('wp-patternName').setCustomValidity(''));
+ el('wpPatternPreviewImage').onerror=()=>{el('wpPatternPreviewImage').hidden=true};
+ previewCurrentWallPattern();
  el('wallPathOpen').onclick=()=>setWallTool('trace');
  el('wallPathTest').onclick=loadWallTest;
  el('wallPlanImage').onclick=()=>{
@@ -5407,7 +5568,7 @@ function initializeWallPaths(){
  el('wallFinish').onclick=()=>{if(wallTool?.mode==='trace')finishWallPath(false)};
  el('wallPathList').onchange=()=>{
   wallSelection.clear();for(const o of el('wallPathList').selectedOptions)wallSelection.add(o.value);
-  wallOpeningIndex=-1;setWallTool('edit');
+  wallOpeningIndex=-1;setWallTool('edit');previewCurrentWallPattern();
  };
  el('wp-texture').onchange=()=>{
   document.querySelectorAll('.mesa-wall-field').forEach(label=>{label.hidden=el('wp-texture').value!=='mesa'});
@@ -5415,7 +5576,8 @@ function initializeWallPaths(){
  for(const id of ['wp-z','wp-height'])el(id).addEventListener('input',()=>updateWallElevationRanges({z:Number(el('wp-z').value)/5,height:Number(el('wp-height').value)/5}));
  el('wallOpeningList').onchange=()=>{wallOpeningIndex=el('wallOpeningList').selectedIndex;updateWallList();draw()};
  let copiedWallStyle=null;
- const wallStyleKeys=['height','thickness','z','color','texture','opacity','light','sight','blocks','hideBack','mesaVariation','mesaJaggedness','mesaStrata'];
+ const wallStyleKeys=['height','thickness','z','color','texture','opacity','light','sight','blocks','hideBack','mesaVariation','mesaJaggedness','mesaStrata',
+  'customPattern','patternScaleX','patternScaleY','patternOpacity'];
  el('wallCopyStyle').onclick=()=>{
   const source=sceneWallPaths().find(w=>wallSelection.has(w.id));
   if(!source){wallStatus('Select a wall to copy its style.');return}
@@ -5432,18 +5594,69 @@ function initializeWallPaths(){
  }
  el('wallPaintSelected').onclick=()=>paintWallStyle(false);
  el('wallPaintAll').onclick=()=>paintWallStyle(true);
- el('wallProperties').onsubmit=event=>{
+ el('wallDuplicate').onclick=()=>{
+  const walls=sceneWallPaths(),source=walls.find(w=>wallSelection.has(w.id));
+  if(!source||wallSelection.size!==1||!wallCanEdit())return;
+  const copy=structuredClone(source);
+  const points=copy.nodes.flatMap(({p,in:incoming,out})=>[p,incoming,out].filter(Boolean));
+  const offset=[[1,0],[-1,0],[0,1],[0,-1]].find(([x,y])=>points.every(([px,py])=>
+   px+x>=-20&&px+x<=120&&py+y>=-20&&py+y<=120));
+  if(!offset){wallStatus('There is no room to offset a copy of this wall.');return}
+  copy.id=crypto.randomUUID();
+  for(const point of points){point[0]+=offset[0];point[1]+=offset[1]}
+  wallSelection.clear();wallSelection.add(copy.id);
+  if(!updateSceneWallPaths([...walls,copy])){wallSelection.clear();wallSelection.add(source.id);return}
+  wallStatus('Wall duplicated.');
+ };
+ let wallPatternUploadBusy=false;
+ el('wallProperties').onsubmit=async event=>{
   event.preventDefault();
-  const selected=sceneWallPaths().find(w=>wallSelection.has(w.id));
+  if(wallPatternUploadBusy)return;
+  const selectedId=wallSelection.values().next().value;
+  const selected=sceneWallPaths().find(w=>w.id===selectedId);
+  const selectedWalls=sceneWallPaths().filter(w=>wallSelection.has(w.id));
   if(!selected)return;
-  const inputs=readWallFields(wallPropertyFields,'wp-');
+  const selectedIds=selectedWalls.map(w=>w.id),context=wallPatternContext(),revision=wallPatternRevision;
+  if(wallPatternRemoved&&wallPatternRemoveContext!==context){wallStatus('Selection, scene, or tool changed. Select the wall again before removing its pattern.');return}
+  const patternName=el('wp-patternName').value.trim();
+  if((wallPatternDraft||selected.customPattern&&!wallPatternRemoved)&&(!patternName||patternName.length>80)){
+   el('wp-patternName').setCustomValidity('Enter a pattern name with 1–80 characters.');el('wp-patternName').reportValidity();
+   wallStatus('Enter a pattern name with 1–80 characters.');return;
+  }
+  el('wp-patternName').setCustomValidity('');
+  const inputs=readWallFields(wallPropertyFields,'wp-',selected);
   // A batch edit changes only fields touched relative to the displayed wall.
   const settings=Object.fromEntries(Object.entries(inputs).filter(([key,v])=>{
    const prior=selected[key]??pathWallDefaults[key];
    return typeof v==='number'?Math.abs(v-prior)>1e-6:v!==prior;
   }));
-  if(!updateSceneWallPaths(sceneWallPaths().map(w=>wallSelection.has(w.id)?{...w,...settings}:w)))
-   wallStatus('Check the height, elevation, and thickness limits.');
+  const scaleX=el('wp-patternScaleX').valueAsNumber,scaleY=el('wp-patternScaleY').valueAsNumber;
+  if(!Number.isFinite(scaleX)||scaleX<.125||scaleX>16||!Number.isFinite(scaleY)||scaleY<.125||scaleY>16){wallStatus('Pattern repeat scales must be from 0.125 to 16.');return}
+  const patternOpacity=el('wp-patternOpacity').valueAsNumber/100;
+  for(const [key,value] of [['patternScaleX',scaleX],['patternScaleY',scaleY],['patternOpacity',patternOpacity]])
+   if(Math.abs(value-(selected[key]??1))>1e-6)settings[key]=value;
+  try{
+   if(wallPatternDraft){
+    if(wallPatternDraftContext!==context||!wallPatternContextIsCurrent(context,revision)){wallStatus('Selection, scene, or tool changed. Choose the image again before applying.');return}
+    wallPatternUploadBusy=true;
+    const controls=[...el('wallProperties').elements],wasDisabled=controls.map(control=>control.disabled);
+    controls.forEach(control=>control.disabled=true);
+    wallStatus('Uploading pattern and waiting for GitHub Pages…');
+    let url;
+    try{url=await hostWallPattern(wallPatternDraft)}
+    finally{controls.forEach((control,index)=>control.disabled=wasDisabled[index]);wallPatternUploadBusy=false}
+    if(!wallPatternContextIsCurrent(context,revision)){wallStatus('Selection, scene, or tool changed during upload. The pattern was uploaded, but no wall settings were changed.');discardWallPatternDraft();wallPatternRemoved=false;wallPatternRemoveContext=null;previewCurrentWallPattern();return}
+    settings.customPattern={url,name:patternName};
+   }else if(wallPatternRemoved&&selectedWalls.some(w=>w.customPattern))settings.customPattern=null;
+  }catch(error){wallStatus(error?.message||'Custom pattern upload failed. Your wall settings were not changed.');return}
+  if(!wallPatternContextIsCurrent(context,revision)){wallStatus('Selection, scene, or tool changed. No wall settings were applied.');return}
+  const renamePattern=!wallPatternDraft&&!wallPatternRemoved&&selected.customPattern&&patternName!==selected.customPattern.name;
+  if(updateSceneWallPaths(sceneWallPaths().map(w=>{
+   if(!selectedIds.includes(w.id))return w;
+   const renamedPattern=renamePattern&&w.customPattern?
+    {customPattern:{...w.customPattern,name:patternName}}:{};
+   return {...w,...settings,...renamedPattern};
+  }))){resetWallPatternEdit();wallStatus('Wall settings applied.');}
  };
  el('wallDelete').onclick=()=>{
   if(!wallSelection.size||!confirm('Delete the selected walls and their openings?'))return;
@@ -9963,8 +10176,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    fogMemoryState.shading.set(face.paintKey,{signature:lightingFrame.terrainLightSignature,patches:saved});
  }
  if(lowGrid&&!cached?.painted)drawLowAngleGrid(paintedGround);
- function paintTerrainPatterns(value,face){
-  drawPatternLayers(value,face,null,2,flatTerrainTextures);
+ function paintTerrainPatterns(value,face,image=null,period=2){
+  drawPatternLayers(value,face,image,period,flatTerrainTextures);
  }
  const floorRooms=areas.filter(a=>a.shape==='room'&&a.floorFinish);
  const tracedFloorRooms=wallRooms().filter(a=>a.floorFinish);
@@ -10035,7 +10248,20 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
    const cameraFade=playerCameraCutaway?.cutawayWallIds?.has(f.wallId);
    ctx.globalAlpha=f.pathWall.opacity*(cameraFade?.16:1);
    polygon(f.projected,f.fill,null);
-   if(showTerrainTextures&&f.pathWall.texture!=='plain'&&(f.projected.length===4||f.capPattern)){
+   const customPattern=f.pathWall.customPattern;
+   const customImage=customPattern&&validWallPatternUrl(customPattern.url)?getArt(customPattern.url):null;
+   if(showTerrainTextures&&customPattern){
+    if(customImage?.naturalWidth&&(f.projected.length===4||f.capPattern)){
+     const scaleX=Number.isFinite(f.pathWall.patternScaleX)?f.pathWall.patternScaleX:1;
+     const scaleY=Number.isFinite(f.pathWall.patternScaleY)?f.pathWall.patternScaleY:1;
+     const periodX=Math.max(.125,Math.min(16,scaleX));
+     const periodY=Math.max(.125,Math.min(16,scaleY))*customImage.naturalHeight/customImage.naturalWidth;
+     ctx.save();
+     ctx.globalAlpha*=Math.max(0,Math.min(1,Number.isFinite(f.pathWall.patternOpacity)?f.pathWall.patternOpacity:1));
+     paintTerrainPatterns(null,f,customImage,{x:periodX,y:periodY});
+     ctx.restore();
+    }
+   }else if(showTerrainTextures&&f.pathWall.texture!=='plain'&&(f.projected.length===4||f.capPattern)){
     const pattern=f.pathWall.texture==='mesa'?[{kind:'mesa',seed:1000+(f.pathWall.mesaStrata??pathWallDefaults.mesaStrata)}]:f.pathWall.texture;
     paintTerrainPatterns(pattern,f);
    }
@@ -11802,6 +12028,30 @@ el('foldedSwap').onclick=()=>{
 for(const id of foldedTrimIds)el(id).oninput=previewFoldedStandee;
 el('foldedCancel').onclick=()=>el('foldedDialog').close();
 el('foldedDialog').onclose=()=>{foldedDraft?.image.close();foldedDraft=null};
+async function hostWallPattern(blob){
+ const profile=roomProfile;
+ if(!profile?.gm)throw Error('Sign in as GM to upload a wall pattern.');
+ const response=await fetch(new URL('/functions/v1/wall-pattern-art',roomApi),{
+  method:'POST',headers:{apikey:roomKey,'Content-Type':'image/webp','x-room-ticket':profile.token},
+  body:blob,signal:AbortSignal.timeout(60000)
+ });
+ const result=await response.json().catch(()=>null);
+ if(!response.ok)throw Error(result?.error||'The wall pattern upload failed.');
+ if(!validWallPatternUrl(result?.url))throw Error('The upload returned an invalid wall pattern URL.');
+ for(let attempt=0;attempt<20&&roomProfile===profile;attempt++){
+  try{
+   const published=await fetch(result.url,{method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(3000)});
+   if(published.ok&&published.headers.get('Content-Type')?.split(';')[0]==='image/webp'){
+    if(roomProfile!==profile)break;
+    const cached=artCache.get(result.url);
+    if(cached?.complete&&!cached.naturalWidth)artCache.delete(result.url);
+    return result.url;
+   }
+  }catch{}
+  if(attempt<19)await new Promise(resolve=>setTimeout(resolve,3000));
+ }
+ throw Error(roomProfile===profile?'GitHub Pages is still publishing this pattern. Choose the same file to retry.':'The GM session changed during this upload.');
+}
 async function hostStandeeImages(images, button, status=button,{waitForPages=true}={}){
  if(!roomProfile?.gm)throw Error('Sign in as GM to upload standee art.');
  button.disabled=true;
@@ -13262,14 +13512,17 @@ function drawPatternLayersImpl(value,face,image=null,period=2,flatColor=false){
  const basis=cap??side;
  const [ax,ay]=basis?.along??[1,0];
  const [ox,oy]=basis?.origin??[0,0];
- const phase=basis?basis.distance%(layers.some(({kind})=>kind==='interwovenRoots')?period*4:period):0;
+ const periodX=typeof period==='object'&&period?period.x:period;
+ const periodY=typeof period==='object'&&period?period.y:period;
+ const phase=basis?basis.distance%(layers.some(({kind})=>kind==='interwovenRoots')?periodX*4:periodX):0;
  const toWorld=side?(u,v)=>[ox+(u-phase)*ax,oy+(u-phase)*ay,-v]:cap?(u,v)=>[ox+(u-phase)*ax-v*ay,oy+(u-phase)*ay+v*ax,world[0][2]]:flat?(u,v)=>[u,v,world[0][2]]:wallAxis===0?(u,v)=>[world[0][0],u,-v]:(u,v)=>[u,world[0][1],-v];
  const [x,y]=point(...toWorld(0,0)),[u,v]=point(...toWorld(1,0)),[j,k]=point(...toWorld(0,1));
  const coords=world.map(p=>basis?
   [(p[0]-ox)*ax+(p[1]-oy)*ay+phase,side?-p[2]:-(p[0]-ox)*ay+(p[1]-oy)*ax]:
   flat?[p[0],p[1]]:[p[1-wallAxis],-p[2]]);
- const pixels=image?.naturalWidth||128;
- const scale=pixels/period;
+ const pixels=image?.naturalWidth||128,pixelsY=image?.naturalHeight||pixels;
+ const scale=pixels/(Number.isFinite(periodX)&&periodX>0?periodX:2);
+ const scaleY=pixelsY/(Number.isFinite(periodY)&&periodY>0?periodY:2);
  const bitmapPatterns=!image&&textureTestEffect!=='legacyPatterns'&&textureTestEffect!=='directPatterns';
  const useClipping=!!basis||!!image||bitmapPatterns||textureTestEffect==='legacyPatterns';
  ctx.save();
@@ -13277,13 +13530,13 @@ function drawPatternLayersImpl(value,face,image=null,period=2,flatColor=false){
   ctx.beginPath();projected.forEach(([px,py],i)=>i?ctx.lineTo(px,py):ctx.moveTo(px,py));ctx.closePath();
   measurePaint('textureClip',()=>ctx.clip());
  }
- ctx.transform((u-x)/scale,(v-y)/scale,(j-x)/scale,(k-y)/scale,x,y);
+ ctx.transform((u-x)/scale,(v-y)/scale,(j-x)/scaleY,(k-y)/scaleY,x,y);
  if(useClipping){
   const xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1]);
   const left=Math.min(...xs),top=Math.min(...ys),width=Math.max(...xs)-left,height=Math.max(...ys)-top;
   if(image){
    ctx.fillStyle=repeatPattern(image);
-   ctx.fillRect(left*pixels/period,top*pixels/period,width*pixels/period,height*pixels/period);
+   ctx.fillRect(left*scale,top*scaleY,width*scale,height*scaleY);
   }
   for(const {kind,seed} of layers){
    const tile=scenePattern(kind,seed);
