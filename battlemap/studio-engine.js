@@ -1580,7 +1580,7 @@ const ambientNames=['Total darkness','Starlight','Moonlight','Overcast','Cloudy'
 const ambientRanges=[0,2,4,5,7,9];
 function interpolateLight(values,level){const n=Math.max(0,Math.min(5,level)),i=Math.floor(n);return values[i]+(values[Math.min(5,i+1)]-values[i])*(n-i)}
 function ambientAt(target,blockers){
- const setting=lightingFrame?lightingFrame.ambientSetting??null:areas.find(a=>a.shape==='appearance')?.appearance?.ambient;
+ const setting=lightingFrame?lightingFrame.ambientSetting??null:activeSceneAmbient();
  const level=Math.max(0,Math.min(5,Number(setting?.enabled?setting.level:5)||0));
  if(!level)return null;
  const dark=roomIsDark(target);
@@ -6028,6 +6028,28 @@ function sceneTerrainControls(){
  return [...form.querySelectorAll('input[id]')].filter(input=>Object.hasOwn(terrainShapeDefaults,input.id)).map(input=>[input.id,input]);
 }
 let appearanceDraft=null,treePreview=null,appearancePreviewFrame=0;
+const sceneModeIds=['light','dark'];
+function sceneModeLabels(style){
+ const labels=style?.floorImageModeLabels||{};
+ return {light:String(labels.light||'Light').trim()||'Light',dark:String(labels.dark||'Dark').trim()||'Dark'};
+}
+function sceneHasModePair(style){return !!((style?.floorImageVariants?.light||style?.groundImage)&&style?.floorImageVariants?.dark)}
+function ambientForSceneMode(style,mode=style?.floorImageVariant){
+ return style?.ambientVariants?.[mode]||style?.ambient||null;
+}
+function activeSceneAppearance(style){
+ let active=style;
+ if(appearanceDraft&&appearancePanel?.open){
+  active={...style,...appearanceDraft};
+  if(appearanceDraft.sceneModePreview)active.floorImageVariant=appearanceDraft.sceneModePreview;
+ }
+ if(!active)return active;
+ return {...active,ambient:ambientForSceneMode(active,active.floorImageVariant||'light')};
+}
+function activeSceneAmbient(){
+ const style=areas.find(area=>area.shape==='appearance')?.appearance;
+ return activeSceneAppearance(style)?.ambient||null;
+}
 const appearancePanel=el('sceneAppearanceDialog');
 const appearanceHandle=appearancePanel.querySelector('.appearance-header');
 appearanceHandle.onpointerdown=e=>{
@@ -6046,6 +6068,59 @@ function readSceneTerrainControls(){
  return {...Object.fromEntries(sceneTerrainControls().map(([id,control])=>[id,Number(control.value)])),
   sceneTreeFoliage:el('sceneTreeFoliage').value};
 }
+let sceneAmbientEditingMode='light';
+function readAmbientControls(){
+ return {enabled:el('ambientEnabled').checked,level:Number(el('ambientLevel').value),color:el('ambientColor').value,
+  hue:Number(el('ambientHue').value),saturation:Number(el('ambientSat').value)};
+}
+function writeAmbientControls(mode=sceneAmbientEditingMode){
+ if(!appearanceDraft)return;
+ const value=readAmbientControls();
+ if(sceneHasModePair(appearanceDraft)){
+  appearanceDraft.ambientVariants={...(appearanceDraft.ambientVariants||{}),[mode]:value};
+  if(mode==='light')appearanceDraft.ambient=value;
+ }else appearanceDraft.ambient=value;
+}
+function loadAmbientControls(mode,style=appearanceDraft){
+ const ambient=ambientForSceneMode(style,mode);
+ el('ambientEnabled').checked=!!ambient?.enabled;
+ el('ambientLevel').value=ambient?.level??5;
+ el('ambientColor').value=ambient?.color||'#fff4da';
+ el('ambientHue').value=ambient?.hue??42;
+ el('ambientSat').value=ambient?.saturation??0;
+ updateAmbientLabel();
+}
+function syncSceneModeLabels(){
+ const labels=sceneModeLabels(appearanceDraft);
+ for(const [id,key] of [['lightModeLabel','light'],['darkModeLabel','dark']]){
+  const input=el(id);if(input&&document.activeElement!==input)input.value=labels[key];
+ }
+ const opts=el('ambientModeEdit');
+ if(opts)for(const option of opts.options)option.textContent=labels[option.value]||option.textContent;
+}
+el('lightModeLabel').oninput=el('darkModeLabel').oninput=()=>{
+ if(!appearanceDraft)return;
+ appearanceDraft.floorImageModeLabels={light:el('lightModeLabel').value.trim()||'Light',dark:el('darkModeLabel').value.trim()||'Dark'};
+ syncSceneModeLabels();
+};
+el('ambientModeEdit').onchange=()=>{
+ if(!appearanceDraft)return;
+ writeAmbientControls(sceneAmbientEditingMode);
+ sceneAmbientEditingMode=el('ambientModeEdit').value;
+ appearanceDraft.sceneModePreview=sceneAmbientEditingMode;
+ loadAmbientControls(sceneAmbientEditingMode);
+ movementRenderCache=null;draw('Scene mode lighting preview');
+};
+for(const id of ['ambientEnabled','ambientLevel','ambientColor','ambientHue','ambientSat']){
+ el(id).addEventListener('input',()=>{
+  if(!appearanceDraft)return;
+  writeAmbientControls();movementRenderCache=null;draw('Scene mode lighting preview');
+ });
+ el(id).addEventListener('change',()=>{
+  if(!appearanceDraft)return;
+  writeAmbientControls();movementRenderCache=null;draw('Scene mode lighting preview');
+ });
+}
 function previewSceneTrees(e){
  if(!appearanceDraft||!e.target.closest('#treeSettings'))return;
  treePreview=readSceneTerrainControls();
@@ -6062,19 +6137,20 @@ appearancePanel.addEventListener('keydown',e=>{
 el('sceneAppearance').onclick=()=>{
  if(playing||roomProfile?.gm===false)return;
  appearanceDraft={...areas.find(a=>a.shape==='appearance')?.appearance};
+ const hasModes=sceneHasModePair(appearanceDraft);
+ el('sceneModeSettings').hidden=!hasModes;el('ambientModeRow').hidden=!hasModes;
+ appearanceDraft.floorImageModeLabels={...sceneModeLabels(appearanceDraft)};
+ syncSceneModeLabels();
+ sceneAmbientEditingMode=sceneModeIds.includes(appearanceDraft.floorImageVariant)?appearanceDraft.floorImageVariant:'light';
+ el('ambientModeEdit').value=sceneAmbientEditingMode;
+ appearanceDraft.sceneModePreview=sceneAmbientEditingMode;
  el('sceneTerrainTheme').value=appearanceDraft.terrainTheme||'';
  const gridAppearance=appearanceDraft.gridDisplay||{};
  el('sceneGridVisible').checked=gridAppearance.visible!==false;
  el('sceneGridColor').value=gridAppearance.color||'#70faff';
  el('sceneGridOpacity').value=gridAppearance.opacity??65;
  el('floorPrintedFeet').value=String(gridAppearance.printedFeet===10?10:5);
- const ambient=appearanceDraft.ambient;
- el('ambientEnabled').checked=!!ambient?.enabled;
- el('ambientLevel').value=ambient?.level??5;
- el('ambientColor').value=ambient?.color??'#fff4da';
- el('ambientHue').value=ambient?.hue??42;
- el('ambientSat').value=ambient?.saturation??0;
- updateAmbientLabel();
+ loadAmbientControls(sceneAmbientEditingMode);
  el('sceneTreeFoliage').value=appearanceDraft.terrainShape?.sceneTreeFoliage||'';
  for(const [id,control] of sceneTerrainControls())control.value=appearanceDraft.terrainShape?.[id]??terrainShapeDefaults[id];
  el('groundStyle').value=appearanceDraft.ground||'';
@@ -6155,8 +6231,8 @@ for(const [field,style] of [['groundImage','groundStyle'],['backdropImage','back
 el('sceneAppearanceForm').onsubmit=e=>{
  e.preventDefault();
  if(!appearanceDraft||playing||roomProfile?.gm===false)return;
- appearanceDraft.ambient={enabled:el('ambientEnabled').checked,level:Number(el('ambientLevel').value),
-  color:el('ambientColor').value,hue:Number(el('ambientHue').value),saturation:Number(el('ambientSat').value)};
+ writeAmbientControls(sceneAmbientEditingMode);
+ appearanceDraft.floorImageModeLabels={light:el('lightModeLabel').value.trim()||'Light',dark:el('darkModeLabel').value.trim()||'Dark'};
  const ground=el('groundStyle').value,backdrop=el('backdropStyle').value;
  if(ground==='image'&&!appearanceDraft.groundImage||backdrop==='image'&&!appearanceDraft.backdropImage){
   el('appearanceStatus').textContent='Upload an image for the selected style.';return;
@@ -6166,7 +6242,8 @@ el('sceneAppearanceForm').onsubmit=e=>{
  const appliedFloorGrid=floorSceneEditing&&floorSceneGridDraft?{...floorSceneGridDraft}:null;
  const appliedCalibration=floorSceneEditing?floorGridCalibrationDraft:undefined;
  stopFloorSceneEditing();
- const appearance={...appearanceDraft,ground,backdrop,terrainTheme:el('sceneTerrainTheme').value,seed:Number(el('groundSeed').value)||0};
+ const {sceneModePreview,...appearanceSettings}=appearanceDraft;
+ const appearance={...appearanceSettings,ground,backdrop,terrainTheme:el('sceneTerrainTheme').value,seed:Number(el('groundSeed').value)||0};
  appearance.gridDisplay={visible:el('sceneGridVisible').checked,color:el('sceneGridColor').value,opacity:Number(el('sceneGridOpacity').value),printedFeet:Number(el('floorPrintedFeet').value)};
  // A printed 10-foot square corresponds to a 2-by-2 subdivision of 5-foot movement cells.
  // The movement grid remains 5 feet; the selected scale is scene metadata and
@@ -6895,7 +6972,7 @@ function sendRepaintRays(){
 function confirmedFogWorkerInputs(prepared,lights){
  if(prepared.preview||prepared.observers.length!==1||activeVisionFamiliar()||
   (lightingFrame?.spellEyeOrigins??spellEyes()).length||!sceneWallPaths().length||wallBenchmarkHybrid)return null;
- const ambient=lightingFrame?.ambientSetting??areas.find(a=>a.shape==='appearance')?.appearance?.ambient;
+ const ambient=lightingFrame?.ambientSetting??activeSceneAmbient();
  if(!ambient?.enabled||Number(ambient.level)!==0)return null;
  const lightInputs=[];
  for(const light of lights){
@@ -7676,7 +7753,7 @@ function startLightingFrame(){
  const spellEyeOrigins=spellEyes(),hasMovingLights=lights.some(light=>light.carried);
  completeSceneRayBlockers=blockers;
  const rooms=areas.filter(area=>area.shape==='room'||area.shape==='opening'||
-  area.shape==='appearance').map(area=>area.shape==='appearance'?area.appearance?.ambient:area);
+  area.shape==='appearance').map(area=>area.shape==='appearance'?activeSceneAmbient():area);
  const observers=tokens.filter(ownsRoomStandee).map(token=>
   [basePoint(token),token.darkvision,token.blindsight,token.incognito,token.conditions]);
  const preview=gmVisionObserver();
@@ -7779,7 +7856,7 @@ function startLightingFrame(){
  fogPrewarmJob=null;
  return {...lightingCache,blockers,lights,terrainLightSignature,movingLightSignature,
   spellEyeOrigins,hasMovingLights,mapFog:!!preview||playerFogEnabled(),fogOverview:playerFogOverview(),
-  ambientSetting:areas.find(a=>a.shape==='appearance')?.appearance?.ambient,visibility:new Map()};
+  ambientSetting:activeSceneAmbient(),visibility:new Map()};
 }
 function timeLighting(work){
  if(!performanceDraw||performanceDraw.timingLighting)return work();
@@ -8243,11 +8320,51 @@ el('performanceTextureTest').onclick=async()=>{
 function activeFloorImageSource(style){return style?.floorImageVariants?.[style.floorImageVariant]||style?.groundImage||style?.floorImageVariants?.light||''}
 let lightOrbitActive=false;
 let cameraDetailTimer=null,cameraPanPreview=false,paintedCamera=null,zoomTransformActive=false,zoomOffset=[0,0],zoomBackgroundBefore='';
-function updateGmLightingControls(){const panel=el("gmLightingControls");panel.hidden=!playing||roomProfile?.gm===false;const a=areas.find(a=>a.shape==="appearance")?.appearance?.ambient;const level=a?.enabled?Math.round((a.level??5)*20):100;if(document.activeElement!==el("gmLightLevel"))el("gmLightLevel").value=level;if(document.activeElement!==el("gmLightColor"))el("gmLightColor").value=a?.color||"#fff4da";el("gmLightReadout").textContent=level+"%";el("gmIgnoreLight").checked=gmIgnoreLighting;const observer=gmVisionObserver();el("gmVisionReadout").textContent=observer?"Viewing as: "+(observer.displayName||observer.name):gmIgnoreLighting?"DM view — unlit override":"Scene lighting preview";const floorControl=el("gmFloorVariantControls"),style=areas.find(a=>a.shape==="appearance")?.appearance,variants=style?.floorImageVariants;floorControl.hidden=roomProfile?.gm===false||!(variants?.light||style?.groundImage)||!variants?.dark;if(!floorControl.hidden&&document.activeElement!==el("gmFloorVariant"))el("gmFloorVariant").value=style.floorImageVariant||"light";}
+function updateGmLightingControls(){
+ const panel=el('gmLightingControls');panel.hidden=!playing||roomProfile?.gm===false;
+ const ambient=activeSceneAmbient(),level=ambient?.enabled?Math.round((ambient.level??5)*20):100;
+ if(document.activeElement!==el('gmLightLevel'))el('gmLightLevel').value=level;
+ if(document.activeElement!==el('gmLightColor'))el('gmLightColor').value=ambient?.color||'#fff4da';
+ el('gmLightReadout').textContent=level+'%';el('gmIgnoreLight').checked=gmIgnoreLighting;
+ const observer=gmVisionObserver();
+ el('gmVisionReadout').textContent=observer?'Viewing as: '+(observer.displayName||observer.name):gmIgnoreLighting?'DM view — unlit override':'Scene lighting preview';
+ const floorControl=el('gmFloorVariantControls'),style=areas.find(area=>area.shape==='appearance')?.appearance;
+ floorControl.hidden=roomProfile?.gm===false||!sceneHasModePair(style);
+ if(floorControl.hidden)return;
+ const labels=sceneModeLabels(style),select=el('gmFloorVariant'),selected=style.floorImageVariant||'light';
+ if(select.options.length!==2||[...select.options].some(option=>option.textContent!==labels[option.value])){
+  select.replaceChildren(...sceneModeIds.map(mode=>new Option(labels[mode],mode)));
+ }
+ if(document.activeElement!==select)select.value=selected;
+}
 let gmAmbientPending=null;
-function setGmAmbient(){if(!playing||roomProfile?.gm===false)return;let area=areas.find(a=>a.shape==="appearance");if(!area){area={shape:"appearance",origin:[0,0,0],angle:0,size:1,appearance:{}};areas.push(area)}area.appearance??={};const color=el("gmLightColor").value,rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255),[r,g,b]=rgb,max=Math.max(...rgb),min=Math.min(...rgb),d=max-min;let hue=d?(max===r?(g-b)/d:max===g?2+(b-r)/d:4+(r-g)/d)*60:0;area.appearance.ambient={enabled:true,level:Number(el("gmLightLevel").value)/20,color,hue:(hue+360)%360,saturation:d?100*d/(1-Math.abs(max+min-1)):0};gmAmbientPending=structuredClone(area.appearance.ambient);draw("GM lighting");scheduleRoomPatch(40);queueRecovery();}
+function setGmAmbient(){
+ if(!playing||roomProfile?.gm===false)return;
+ let area=areas.find(a=>a.shape==='appearance');
+ if(!area){area={shape:'appearance',origin:[0,0,0],angle:0,size:1,appearance:{}};areas.push(area)}
+ area.appearance??={};
+ const color=el('gmLightColor').value,rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255),[r,g,b]=rgb;
+ const max=Math.max(...rgb),min=Math.min(...rgb),d=max-min;
+ let hue=d?(max===r?(g-b)/d:max===g?2+(b-r)/d:4+(r-g)/d)*60:0;
+ const ambient={enabled:true,level:Number(el('gmLightLevel').value)/20,color,hue:(hue+360)%360,
+  saturation:d?100*d/(1-Math.abs(max+min-1)):0};
+ const style=area.appearance,mode=style.floorImageVariant||'light';
+ if(sceneHasModePair(style)){
+  style.ambientVariants={...(style.ambientVariants||{}),[mode]:ambient};
+  if(mode==='light')style.ambient=ambient;
+ }else style.ambient=ambient;
+ gmAmbientPending=structuredClone(ambient);draw('GM lighting');scheduleRoomPatch(40);queueRecovery();
+}
 function finishGmAmbient(){if(!roomProfile?.gm)return;if(!roomDraftAttached||!roomBaseline){message("Lighting is local only: activate or test this scene before sharing changes.");return}clearTimeout(roomPatchTimer);void flushRoomPatch();}
-el("gmFloorVariant").onchange=()=>{if(roomProfile?.gm===false)return;const area=areas.find(a=>a.shape==="appearance"),style=area?.appearance,variant=el("gmFloorVariant").value;if(!area||!activeFloorImageSource({...style,floorImageVariant:variant}))return;remember();style.floorImageVariant=variant;for(const token of tokens)if(['Nitidian Prince','Bodak Assistant'].includes(token.name))token.incognito=variant==='light';movementRenderCache=null;refresh("Ruins floor changed to "+variant);scheduleRoomPatch(40);queueRecovery()};
+el('gmFloorVariant').onchange=()=>{
+ if(roomProfile?.gm===false)return;
+ const area=areas.find(a=>a.shape==='appearance'),style=area?.appearance,variant=el('gmFloorVariant').value;
+ if(!area||!sceneModeIds.includes(variant))return;
+ remember();style.floorImageVariant=variant;
+ for(const token of tokens)if(['Nitidian Prince','Bodak Assistant'].includes(token.name))token.incognito=variant==='light';
+ movementRenderCache=null;updateGmLightingControls();
+ refresh('Scene mode changed to '+sceneModeLabels(style)[variant]);scheduleRoomPatch(40);queueRecovery();
+};
 el("gmLightLevel").onchange=finishGmAmbient;el("gmLightColor").onchange=finishGmAmbient;
 el("gmLightLevel").oninput=setGmAmbient;el("gmLightColor").oninput=setGmAmbient;el("gmIgnoreLight").onchange=()=>{gmIgnoreLighting=el("gmIgnoreLight").checked;gmVisionStandee=null;draw("GM lighting override")};
 let loadedHomeScene=null;
@@ -8971,7 +9088,8 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  const moving=ghost&&carry?carriedMembers():[];
  const resizing=drag?.volume;
  const savedAppearance=areas.find(a=>a.shape==='appearance')?.appearance;
- const appearance=floorSceneEditing&&appearanceDraft?{...savedAppearance,...appearanceDraft,ground:'image',floorImage:readFloorImageSettings()}:savedAppearance;
+ const appearanceBase=floorSceneEditing&&appearanceDraft?{...savedAppearance,...appearanceDraft,ground:'image',floorImage:readFloorImageSettings()}:savedAppearance;
+ const appearance=activeSceneAppearance(appearanceBase);
  const showLighting=(roomProfile?.gm===false||playing&&(!gmIgnoreLighting||!!gmVisionObserver()))&&(wallRooms().some(a=>a.dark)||areas.some(a=>a.shape==='room'&&a.dark)||!!appearance?.ambient?.enabled||tokens.some(t=>t.torch&&!t.incognito));
  const blockers=showLighting||roomProfile?.gm===false?visionBlockers():[];
  const overviewFog=playerFogOverview();
@@ -9285,7 +9403,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  // test, use each face's actual XY bounds, not sampled room darkness.
  // Ambient illumination can reveal distant geometry, so only enable this
  // shortcut when global ambient light is explicitly zero.
- const ambientSetting=areas.find(a=>a.shape==='appearance')?.appearance?.ambient;
+ const ambientSetting=activeSceneAmbient();
  const noAmbient=ambientSetting?.enabled===true&&Number(ambientSetting.level)===0;
  const distancePruneEnabled=roomProfile?.gm===false&&!fogPrepared.preview&&noAmbient&&fogPrepared.observers.length>0;
  const distanceBoundsFar=(bounds,p,r)=>{
@@ -10077,7 +10195,7 @@ function mapComposerQuad(piece){
 function drawMapComposerSelection(){
  if(playing||terrainLocked||roomProfile?.gm===false||!selectedMapComposerPieceId)return;
  const piece=mapComposerPiecesForView().find(item=>item.id===selectedMapComposerPieceId);
- if(!piece){selectedMapComposerPieceId=null;return}
+ if(!piece||piece.locked){selectedMapComposerPieceId=null;return}
  let quad;
  try{quad=mapComposerQuad(piece)}catch{return}
  if(quad.some(vertex=>!vertex.every(Number.isFinite)))return;
@@ -11066,7 +11184,8 @@ function composerSourcePiece(id){
 function composerPointerDown(e,x,y){
  if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||playing||floorSceneEditing||terrainLocked||roomProfile?.gm===false||tool||tokenTool||visionTool||measuring||facingTarget||spellPlacement||panMode)return false;
  const entries=mapComposerPiecesForView().sort((a,b)=>b.order-a.order);
- const selectedPiece=entries.find(piece=>piece.id===selectedMapComposerPieceId);
+ let selectedPiece=entries.find(piece=>piece.id===selectedMapComposerPieceId);
+ if(selectedPiece?.locked){selectedMapComposerPieceId=null;selectedPiece=null}
  let mode=null;
  if(selectedPiece){
   const quad=mapComposerQuad(selectedPiece),scaleHandle=quad[2];
@@ -11077,6 +11196,12 @@ function composerPointerDown(e,x,y){
  let piece=selectedPiece;
  if(!mode){
   piece=entries.find(candidate=>pointInPolygon([x,y],mapComposerQuad(candidate)));
+  // A locked topmost tile is intentionally transparent to editor input. Let
+  // the regular terrain hit-testing target the scene surface beneath it.
+  if(piece?.locked){
+   if(selectedMapComposerPieceId){selectedMapComposerPieceId=null;draw('Locked Map Composer tile pass-through')}
+   return false;
+  }
   if(!piece){
    if(selectedMapComposerPieceId){selectedMapComposerPieceId=null;draw('Map sticker deselected')}
    return false;
@@ -11084,7 +11209,6 @@ function composerPointerDown(e,x,y){
   mode='move';
  }
  selectedMapComposerPieceId=piece.id;
- if(piece.locked){draw('Map sticker selected');return true}
  const source=composerSourcePiece(piece.id);
  if(!source)return true;
  const world=inverse(x,y,piece.z),center=[piece.x,piece.y];

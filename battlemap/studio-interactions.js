@@ -6081,6 +6081,10 @@ el('journalManagedRemove').onclick=()=>{
 if(window.BattlemapMapComposerEditor){
  window.BattlemapMapComposerEditor.mount({host:{
   load:()=>structuredClone(areas.find(a=>a.shape==='appearance')?.appearance?.mapComposerPieces||[]),
+  listModes:()=>{
+   const labels=areas.find(area=>area.shape==='appearance')?.appearance?.floorImageModeLabels||{};
+   return [{value:'light',label:labels.light||'Light'},{value:'dark',label:labels.dark||'Dark'}];
+  },
   listImages:()=>managedImages.filter(item=>typeof item.url==='string'&&item.url).map(item=>({name:item.name,url:item.url})),
   resolveImage:src=>getArt(src),
   uploadFiles:async files=>{
