@@ -23,7 +23,7 @@ async function roomRpc(name,args,accessToken){
  if(sceneAction&&!Object.hasOwn(args,'requested_scene')){
   args={...args,requested_scene:name==='sync'?requestedRoomScene:roomState.sceneId};
  }
- const rpcBase=name==='saved_scene'||name==='journal_grant'?roomApi.replace(/room_$/,''):sceneAction?roomApi.replace(/room_$/,'scene_'):roomApi;
+ const rpcBase=name==='saved_scene'||name==='saved_scene_autosave'||name==='journal_grant'?roomApi.replace(/room_$/,''):sceneAction?roomApi.replace(/room_$/,'scene_'):roomApi;
  let response;
  try{
   response=await fetch(rpcBase+name,{method:'POST',headers:{apikey:roomKey,'Content-Type':'application/json',...(accessToken?{Authorization:'Bearer '+accessToken}:{})},body:JSON.stringify(args),signal:AbortSignal.timeout(name==='workspace'?20000:12000)});
@@ -1121,7 +1121,7 @@ setInterval(()=>{if(roomRetryAt<=Date.now()&&navigator.onLine)keepGmSessionAlive
 window.addEventListener('offline',()=>roomConnection(roomPatchPending?'Offline — changes pending':'Offline',true));
 window.addEventListener('online',()=>{
  roomRetryAt=0;clearTimeout(roomPollTimer);roomPollTimer=null;
- keepGmSessionAlive();announcePlayerPresence();pollRoom().then(ok=>{if(ok)scheduleRoomPatch()});
+ keepGmSessionAlive();announcePlayerPresence();pollRoom().then(ok=>{if(ok){scheduleRoomPatch();scheduleSceneAutosave(0)}});
 });
 async function updateCampaignSpellSharing(operation,ticket){
  const args={ticket,scene_key:null,operation};
@@ -1245,6 +1245,10 @@ async function startRoomScene(operation,scene){
   if(roomPatchBusy||roomPatchPending)throw Error('Wait for pending scene edits to synchronize.');
   if(roomPollTask)await roomPollTask;
   if(operation==='open'||operation==='activate'){
+   if(roomDraftAttached&&currentSceneId!==scene.id&&!await flushOrPreserveDetachedDraft()){
+    message('Scene switch cancelled because the current scene could not be saved.');
+    return false;
+   }
    // Opening selects the one writable encounter for this catalog ID.
    // The server seeds it from the catalog only on first open.
    await roomRpc('test_open',{ticket:roomProfile.token,requested_scene:scene.id});

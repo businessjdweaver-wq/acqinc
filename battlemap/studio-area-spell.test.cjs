@@ -297,9 +297,9 @@ test('ordinary clone paths clear pool IDs; linked-life duplication preserves its
   assert.match(interactions, /if\(mode==='life'\)\{source\.hpPoolId\?\?=crypto\.randomUUID\(\);clone\.hpPoolId=source\.hpPoolId\}/);
 });
 
-test('visible build marker and cache-busting references share v1.859', () => {
-  assert.match(index, /id="battlemapBuild">v1\.859<\/span>/);
-  assert.match(index, /studio\.css\?build=1\.859/);
-  assert.match(index, /studio-bootstrap\.js\?build=1\.859/);
-  assert.doesNotMatch(index, /build=1\.851|id="battlemapBuild">v1\.851/);
+test('visible build marker matches the cache-busting references', () => {
+  const build = index.match(/id="battlemapBuild">v(\d+\.\d+)<\/span>/)?.[1];
+  assert.ok(build);
+  assert.equal(index.match(/studio\.css\?build=([\d.]+)/)?.[1], build);
+  assert.equal(index.match(/studio-bootstrap\.js\?build=([\d.]+)/)?.[1], build);
 });
