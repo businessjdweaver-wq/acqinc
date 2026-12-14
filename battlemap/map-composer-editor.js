@@ -31,7 +31,7 @@ function mount(options={}){
  const dialog=document.createElement('dialog');
  dialog.id='mapComposerDialog';
  dialog.style.cssText='max-width:min(95vw,1000px);width:900px;color:#f6eddb;background:#272a28;border:1px solid #8c806b;border-radius:10px';
- dialog.innerHTML='<h2>Map Composer</h2><p>Place image tiles in the scene and choose which scene mode each tile appears in, or show it in both modes. In Build mode, drag a tile to move it, the orange corner to scale it, or the green handle above it to change its height.</p><label>Preview mode <select data-preview-variant><option value="all">Show both modes</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label> <label>Upload images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
+ dialog.innerHTML='<h2>Map Composer</h2><p>Place image tiles in the scene and choose which scene mode each tile appears in, or show it in both modes. In Build mode, drag a tile to move it, the orange corner to scale it, or the green handle above it to change its height. Snap a tile to a raised block top to keep it aligned with that surface.</p><label>Preview mode <select data-preview-variant><option value="all">Show both modes</option><option value="light">Light mode</option><option value="dark">Dark mode</option></select></label> <label>Upload images <input type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div style="display:flex;gap:12px;flex-wrap:wrap"><div style="flex:2;min-width:280px"><canvas width="700" height="480" style="width:100%;touch-action:none;background:#a79d83;border:1px solid #827760"></canvas></div><div style="flex:1;min-width:180px"><label>Piece <select style="width:100%"></select></label><div class="map-composer-fields"></div><button type="button" data-action="delete">Remove piece</button></div></div><p role="status"></p><button type="button" data-action="close">Close</button>';
  document.body.append(dialog);
  const file=dialog.querySelector('input[type=file]'),canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d'),select=dialog.querySelector('select:not([data-preview-variant])'),previewVariant=dialog.querySelector('[data-preview-variant]'),fields=dialog.querySelector('.map-composer-fields'),status=dialog.querySelector('[role=status]');
  let previewMode='all';
@@ -171,6 +171,25 @@ function mount(options={}){
    variant.value=p.floorVariant||'all';variant.disabled=p.locked;
    variant.onchange=()=>{try{store.update(current,{floorVariant:variant.value});refresh()}catch(error){status.textContent=error.message}};
    variantLabel.append(variant);fields.append(variantLabel);
+   const surfaces=host?.listSurfaces?.()||[];
+   const snapLabel=document.createElement('label');snapLabel.style.cssText='display:block;margin:8px 0';snapLabel.textContent='Snap to raised top ';
+   const snapSelect=document.createElement('select');snapSelect.style.cssText='width:100%;max-width:230px';
+   snapSelect.append(new Option('Choose a raised block top', ''));
+   for(const surface of surfaces)snapSelect.add(new Option(surface.label,surface.id));
+   snapSelect.value=surfaces.some(surface=>surface.id===p.snapToSurfaceId)?p.snapToSurfaceId:'';
+   snapSelect.disabled=p.locked||!surfaces.length;
+   snapLabel.append(snapSelect);fields.append(snapLabel);
+   const snapButton=document.createElement('button');snapButton.type='button';snapButton.textContent='Snap to top';snapButton.disabled=p.locked||!snapSelect.value;
+   snapSelect.onchange=()=>{snapButton.disabled=p.locked||!snapSelect.value};
+   snapButton.onclick=()=>{
+    const surface=surfaces.find(item=>item.id===snapSelect.value);if(!surface)return;
+    try{
+     const next={z:surface.z,snapToSurfaceId:surface.id};
+     store.update(current,next);status.textContent='Sticker raised to '+surface.label+' height. Its X/Y position and size are unchanged.';refresh();
+    }catch(error){status.textContent=error.message}
+   };
+   fields.append(snapButton);
+   if(p.snapToSurfaceId){const detach=document.createElement('button');detach.type='button';detach.textContent='Detach from surface';detach.disabled=p.locked;detach.onclick=()=>{try{store.update(current,{snapToSurfaceId:''});status.textContent='Sticker detached.';refresh()}catch(error){status.textContent=error.message}};fields.append(detach)}
    const lock=document.createElement('label'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=p.locked;
    checkbox.onchange=()=>{store.setLocked(current,checkbox.checked);refresh()};
    lock.append(checkbox,document.createTextNode(' Locked'));fields.append(lock);

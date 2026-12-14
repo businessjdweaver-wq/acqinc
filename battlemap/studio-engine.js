@@ -2536,7 +2536,7 @@ function drawTerrainVolume(p,preview,fill,side){
  const [w,d,h]=dimensions(p),{x,y,z}=p,top=z+h;
  const a=[x,y],b=[x+w,y],c=[x+w,y+d],e=[x,y+d];
  face([a,b,c,e].map(v=>[...v,top]),fill,p,top,preview);
- faces.at(-1).volumeTop=true;
+ Object.assign(faces.at(-1),{volumeTop:true,mapComposerSurfaceId:p.mapComposerSurfaceId||null});
  if(topDown)return;
  const cameraAngle=angle+(p.terrainYaw??0)*Math.PI/180,cos=Math.cos(cameraAngle),sin=Math.sin(cameraAngle);
  for(const [from,to,visibility,edge] of [[a,e,-sin,0],[b,c,sin,1],[a,b,-cos,2],[e,c,cos,3]]){
@@ -9793,6 +9793,18 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   ctx.restore();
  }else drawSceneBackdrop(showTerrainTextures||appearance?.backdrop==='image'?appearance:{outsideColor:appearance?.outsideColor});
  const floorSource=activeFloorImageSource(appearance);
+ let mapComposerEntries=[];
+ try{
+  if(window.BattlemapMapComposer&&Array.isArray(appearance?.mapComposerPieces))mapComposerEntries=appearance.mapComposerPieces.map(piece=>window.BattlemapMapComposer.normalizePiece(piece));
+ }catch(error){console.error('Map Composer rendering failed',error)}
+ const paintMapComposer=shouldPaint=>{
+  if(!mapComposerEntries.length||!window.BattlemapMapComposerRenderer)return;
+  window.BattlemapMapComposerRenderer.paint(mapComposerEntries,{
+   project:(x,y,z)=>point(x,y,z),resolveImage:assetId=>getArt(assetId),
+   mapImage:(image,quad)=>mapImage(image,quad),context:ctx,shouldPaint,
+   floorVariant:appearance?.floorImageVariant||'all'
+  });
+ };
  const groundArt=appearance?.ground==='image'&&floorSource&&!sceneStyle?.floorImageHidden?getArt(floorSource):null;
  const floorImage=!cached?.painted&&groundArt?.naturalWidth&&appearance.floorImage?prepareFloorImage(groundArt,appearance.floorImage):null;
  let paintedGround=false;
@@ -9813,18 +9825,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   if(groundArt)paintGroundImageOverlays(appearance);
   // Map Composer pieces use fixed world coordinates and the existing projector.
   // This optional scene field leaves legacy scenes and their grid unchanged.
-  if(window.BattlemapMapComposerRenderer&&Array.isArray(appearance?.mapComposerPieces)){
-   try{
-    const entries=appearance.mapComposerPieces.map(p=>window.BattlemapMapComposer.normalizePiece(p));
-    window.BattlemapMapComposerRenderer.paint(entries,{
-     project:(x,y,z)=>point(x,y,z),
-     resolveImage:assetId=>getArt(assetId),
-     mapImage:(image,quad)=>mapImage(image,quad),
-     context:ctx,
-     floorVariant:appearance?.floorImageVariant||'all'
-    });
-   }catch(error){console.error('Map Composer rendering failed',error)}
-  }
+  paintMapComposer(piece=>!piece.snapToSurfaceId||!faces.some(face=>face.volumeTop&&face.mapComposerSurfaceId===piece.snapToSurfaceId));
   ctx.restore();
   if(showTerrainTextures&&sceneStyle?.groundTexture&&!floorImage){
    const world=[[0,0,0],[gridLimit(0),0,0],[gridLimit(0),gridLimit(1),0],[0,gridLimit(1),0]];
@@ -10126,6 +10127,9 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
   if(f.volumeTop&&!f.preview)paintNearbyStairCells(f,playerCameraCutaway?.stairCells.get(f.p));
   if(heldGridSurface(f))drawAlignedSurfaceGrid(f);
  }
+ // Snapped stickers belong above terrain in the scene painter. Paint them after
+ // every face so raised side walls cannot cover or crop their display.
+ paintMapComposer(piece=>!!piece.snapToSurfaceId&&faces.some(face=>face.volumeTop&&face.mapComposerSurfaceId===piece.snapToSurfaceId));
  ctx.globalAlpha=1;
  if(performanceDraw){
   delete performanceDraw.collectPaintBreakdown;
@@ -16279,7 +16283,7 @@ function parseBattlemapImport(raw,setContext=()=>{}){
   if(p.platformRailings!==undefined&&(type!=='volume'||p.form!=='cylinder'||typeof p.platformRailings!=='boolean'))throw Error('platformRailings must be a boolean on a cylinder volume.');
   if(p.railingColor!==undefined&&(type!=='volume'||p.form!=='cylinder'||!/^#[0-9a-f]{6}$/i.test(p.railingColor)))throw Error('railingColor must be a hex color on a cylinder volume.');
   if(p.corners!==undefined&&(!Array.isArray(p.corners)||p.corners.length!==4||p.corners.some(pair=>!Array.isArray(pair)||pair.length!==2||pair.some(v=>!Number.isFinite(v)||v<0||v>1))))throw Error('Invalid corners.');
-  incoming.push({type,x,y,z,r,...(type==='ropeBridge'?{...(p.biological===true?{biological:true}:{}),start:p.start,end:p.end,width:p.width,sag:p.sag,plankSpacing:p.plankSpacing,plankThickness:p.plankThickness,ropeThickness:p.ropeThickness,handrails:p.handrails!==false,railHeight:p.railHeight??.38,timberColor:p.timberColor??'#a77b4c',ropeColor:p.ropeColor??'#513b2b'}:{}),...(Number.isFinite(p.terrainYaw)&&p.terrainYaw>=0&&p.terrainYaw<360?{terrainYaw:p.terrainYaw}:{}),...(p.floorAdjusted===true?{floorAdjusted:true}:{}),...(p.wallOverlap===true&&wallVolume(p)?{wallOverlap:true}:{}),...(type==='volume'&&p.openingCut===true?{openingCut:true}:{}),...(type==='volume'&&(p.groundSurface===true||p.floorAdjusted===true&&p.z>0)?{groundSurface:true}:{}),...(type==='volume'&&p.form==='cylinder'?{treeHoleRadius:p.treeHoleRadius??0,platformRailings:p.platformRailings!==false,...(p.railingColor?{railingColor:p.railingColor}:{})}:{}),...(p.terrainNatural?{terrainNatural:{material:p.terrainNatural.material,...(p.terrainNatural.color?{color:p.terrainNatural.color}:{}),textureScale:p.terrainNatural.textureScale??1,variation:p.terrainNatural.variation??15}}:{}),stairTread:type==='volume'&&p.stairTread===true,curvedStair:p.curvedStair===true,stairGroup:typeof p.stairGroup==='string'?p.stairGroup:undefined,terrainShape:type==='column'&&p.terrainShape?cleanFormationSettings(p.terrainShape):undefined,form:p.form,vertices:p.form==='polygon'?p.vertices:undefined,corners:p.corners,extents:type==='volume'?p.extents:undefined,cut:cut&&{kind:cut.kind,depth:cut.depth},cuts,wash,opaquePaint,surfaceTextures,patterns:Array.isArray(p.patterns)?p.patterns.slice(0,5).map(value=>Array.isArray(value)?value.filter(layer=>layer&&typeof layer.kind==='string'&&Number.isFinite(layer.seed)).slice(0,12):typeof value==='string'?value:null):undefined,plainFaces:Array.isArray(p.plainFaces)?p.plainFaces.slice(0,5).map(Boolean):undefined,art:sceneryPiece(p)?p.art:undefined});
+  incoming.push({type,x,y,z,r,...(typeof p.mapComposerSurfaceId==='string'&&p.mapComposerSurfaceId.length<=120?{mapComposerSurfaceId:p.mapComposerSurfaceId}:{}),...(type==='ropeBridge'?{...(p.biological===true?{biological:true}:{}),start:p.start,end:p.end,width:p.width,sag:p.sag,plankSpacing:p.plankSpacing,plankThickness:p.plankThickness,ropeThickness:p.ropeThickness,handrails:p.handrails!==false,railHeight:p.railHeight??.38,timberColor:p.timberColor??'#a77b4c',ropeColor:p.ropeColor??'#513b2b'}:{}),...(Number.isFinite(p.terrainYaw)&&p.terrainYaw>=0&&p.terrainYaw<360?{terrainYaw:p.terrainYaw}:{}),...(p.floorAdjusted===true?{floorAdjusted:true}:{}),...(p.wallOverlap===true&&wallVolume(p)?{wallOverlap:true}:{}),...(type==='volume'&&p.openingCut===true?{openingCut:true}:{}),...(type==='volume'&&(p.groundSurface===true||p.floorAdjusted===true&&p.z>0)?{groundSurface:true}:{}),...(type==='volume'&&p.form==='cylinder'?{treeHoleRadius:p.treeHoleRadius??0,platformRailings:p.platformRailings!==false,...(p.railingColor?{railingColor:p.railingColor}:{})}:{}),...(p.terrainNatural?{terrainNatural:{material:p.terrainNatural.material,...(p.terrainNatural.color?{color:p.terrainNatural.color}:{}),textureScale:p.terrainNatural.textureScale??1,variation:p.terrainNatural.variation??15}}:{}),stairTread:type==='volume'&&p.stairTread===true,curvedStair:p.curvedStair===true,stairGroup:typeof p.stairGroup==='string'?p.stairGroup:undefined,terrainShape:type==='column'&&p.terrainShape?cleanFormationSettings(p.terrainShape):undefined,form:p.form,vertices:p.form==='polygon'?p.vertices:undefined,corners:p.corners,extents:type==='volume'?p.extents:undefined,cut:cut&&{kind:cut.kind,depth:cut.depth},cuts,wash,opaquePaint,surfaceTextures,patterns:Array.isArray(p.patterns)?p.patterns.slice(0,5).map(value=>Array.isArray(value)?value.filter(layer=>layer&&typeof layer.kind==='string'&&Number.isFinite(layer.seed)).slice(0,12):typeof value==='string'?value:null):undefined,plainFaces:Array.isArray(p.plainFaces)?p.plainFaces.slice(0,5).map(Boolean):undefined,art:sceneryPiece(p)?p.art:undefined});
  }
  setContext('Standees');
  const importedTokens=[];
