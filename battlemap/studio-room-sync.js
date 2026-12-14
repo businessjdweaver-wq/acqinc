@@ -31,7 +31,20 @@ async function roomRpc(name,args,accessToken){
   if(error.name==='TimeoutError'||error.name==='AbortError')throw roomProblem('The session request timed out.','timeout',true);
   throw roomProblem('Could not reach the session server. Check your connection.','network',true);
  }
- const data=await response.json().catch(()=>null);
+ let data=await response.json().catch(()=>null);
+ // Read-only lobby and scene sync calls can occasionally receive a successful
+ // HTTP response whose body was cut off when the Supabase worker timed out.
+ // Retry once before surfacing that transient failure to the login screen.
+ if(response.ok&&!data&&(name==='state'||name==='sync')){
+  await new Promise(resolve=>setTimeout(resolve,250));
+  try{
+   response=await fetch(rpcBase+name,{method:'POST',headers:{apikey:roomKey,'Content-Type':'application/json',...(accessToken?{Authorization:'Bearer '+accessToken}:{})},body:JSON.stringify(args),signal:AbortSignal.timeout(name==='workspace'?20000:12000)});
+   data=await response.json().catch(()=>null);
+  }catch(error){
+   if(error.name==='TimeoutError'||error.name==='AbortError')throw roomProblem('The session request timed out.','timeout',true);
+   throw roomProblem('Could not reach the session server. Check your connection.','network',true);
+  }
+ }
  if(!response.ok){
   console.error('Battlemap room request failed',name,response.status,data?.code);
   if(response.status===401)throw roomProblem('Session authentication failed.','authentication');
