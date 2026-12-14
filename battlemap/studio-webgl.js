@@ -836,6 +836,7 @@ function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
  }else if(face.pathWall){
   const pattern=face.pathWall.texture==='mesa'?[{kind:'mesa',seed:1000+(face.pathWall.mesaStrata??58)}]:face.pathWall.texture;
   image=studioWebGLPatternTile(pattern);
+  if(face.pathWall.texture==='interwovenRoots')period=8;
  }else if(face.special&&!face.doorFace&&!face.fixtureFace){
   const themedColumn=theme&&p?.type==='column'&&!face.preview&&!face.biomeShape;
   const textureId=p?.surfaceTextures?.[edge];
