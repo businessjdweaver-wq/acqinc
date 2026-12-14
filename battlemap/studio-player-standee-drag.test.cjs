@@ -60,6 +60,7 @@ function pointerDown({profile = 'owner', paused = false, zoomPreview = false, te
     statusAt: () => null,
     startVolumeResize: () => false,
     hitAreaOrigin: () => null,
+    composerPointerDown: () => false,
     dismissStatus: noop,
     armBoardPing: noop,
     closeStandeeHud: noop,
