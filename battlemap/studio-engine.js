@@ -3077,7 +3077,7 @@ const scenePatterns=new Map();
 function scenePattern(kind,seed){
  const key=kind+':'+seed;
  if(scenePatterns.has(key))return scenePatterns.get(key);
- const tile=document.createElement('canvas');tile.width=tile.height=128;
+ const tile=document.createElement('canvas');tile.width=tile.height=kind==='interwovenRoots'?512:128;
  const g=tile.getContext('2d');
  let state=seed>>>0;
  const rand=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};
@@ -3099,6 +3099,28 @@ function scenePattern(kind,seed){
   for(let y=0;y<128;y+=24)for(let x=-24;x<128;x+=48){const u=x+(Math.floor(y/24)%2)*24;g.strokeStyle='#282920';g.strokeRect(u,y,48,24)}
   g.globalAlpha=1;g.strokeStyle='#374e32';g.fillStyle='#71804b';g.lineWidth=3;g.lineCap='round';
   for(let x=12;x<128;x+=38){const sway=(rand()-.5)*28;g.beginPath();g.moveTo(x,132);g.bezierCurveTo(x-18,92,x+18+sway,62,x+sway,-4);g.stroke();for(let y=18;y<124;y+=24){const side=rand()>.5?1:-1,leafX=x+sway*(1-y/132)+side*9;g.beginPath();g.ellipse(leafX,y,4,8,side*.65,0,Math.PI*2);g.fill()}}
+ }else if(kind==='interwovenRoots'){
+  // Periodic paths, drawn across wrapped edges, preserve continuity on curved walls.
+  const size=512;
+  g.lineCap='round';g.lineJoin='round';
+  const draw=(points,width,tone)=>{
+   for(let dx=-size;dx<=size;dx+=size)for(let dy=-size;dy<=size;dy+=size){
+    g.save();g.translate(dx,dy);
+    const path=(offset=0)=>{g.beginPath();g.moveTo(points[0][0],points[0][1]+offset);for(let i=1;i<points.length-1;i++){const a=points[i],b=points[i+1];g.quadraticCurveTo(a[0],a[1]+offset,(a[0]+b[0])/2,(a[1]+b[1])/2+offset)}const end=points[points.length-1];g.lineTo(end[0],end[1]+offset)};
+    g.strokeStyle='#30241b';g.globalAlpha=.78;g.lineWidth=width+2;path();g.stroke();
+    g.strokeStyle=tone;g.globalAlpha=.86;g.lineWidth=width;path();g.stroke();
+    g.strokeStyle='#b18a60';g.globalAlpha=.32;g.lineWidth=Math.max(.7,width*.12);path(-width*.23);g.stroke();
+    g.restore();
+   }
+  };
+  for(let i=0;i<23;i++){
+   const x=rand()*size,y=rand()*size,length=90+rand()*240,angle=(rand()-.5)*1.7+(i%5===0?Math.PI/2:0),width=5+rand()*15;
+   const points=Array.from({length:7},(_,j)=>{const t=j/6;return [x+Math.cos(angle)*length*t+(rand()-.5)*28,y+Math.sin(angle)*length*t+(rand()-.5)*55]});
+   const tone=['#705038','#806044','#59402e','#96704b'][Math.floor(rand()*4)];
+   draw(points,width,tone);
+   for(let j=1;j<6;j++)if(rand()<.68){const [px,py]=points[j],sign=rand()<.5?-1:1;draw([[px,py],[px+15+rand()*24,py+sign*(12+rand()*24)],[px+35+rand()*55,py+sign*(20+rand()*45)]],1.5+rand()*width*.38,tone)}
+  }
+  for(let i=0;i<180;i++){const x=rand()*size,y=rand()*size;g.globalAlpha=.12+rand()*.15;g.fillStyle=i%2?'#211812':'#c19a65';g.fillRect(x,y,1+rand()*3,1+rand()*2)}g.globalAlpha=1;
  }else if(kind==='roots'){
   // Interwoven, bark-ridged roots on a seamless tile for extruded root walls.
   g.lineCap='round';g.lineJoin='round';
@@ -4446,7 +4468,7 @@ function wallPathValidationIssue(walls){
   if(!number(wall.opacity,0,1))return issue('opacity',wall.opacity,'0–1');
   if(!number(wall.light,0,1))return issue('light',wall.light,'0–1');
   if(!/^#[a-f\d]{6}$/i.test(wall.color))return issue('color',wall.color,'a six-digit hex color');
-  if(!['plain','brick','roughRock','roots','vineBrick','planks','mesa'].includes(wall.texture))return issue('texture',wall.texture,'plain, brick, roughRock, roots, vineBrick, planks, or mesa');
+  if(!['plain','brick','roughRock','roots','interwovenRoots','vineBrick','planks','mesa'].includes(wall.texture))return issue('texture',wall.texture,'plain, brick, roughRock, roots, interwovenRoots, vineBrick, planks, or mesa');
   if(wall.hideBack!==undefined&&typeof wall.hideBack!=='boolean')return issue('hideBack',wall.hideBack,'true or false');
   for(const [field,value] of Object.entries({mesaVariation:wall.mesaVariation??pathWallDefaults.mesaVariation,mesaJaggedness:wall.mesaJaggedness??pathWallDefaults.mesaJaggedness,mesaStrata:wall.mesaStrata??pathWallDefaults.mesaStrata}))
    if(!number(value,0,100))return issue(field,value,'0–100');
@@ -4472,7 +4494,7 @@ function validSceneWallPaths(walls){return wallPathValidationIssue(walls)===null
 
 let wallTool=null,wallDrag=null,wallPreview=null,wallOpeningIndex=-1;
 const wallSelection=new Set();
-const wallPatterns=['plain','brick','roughRock','roots','vineBrick','planks','mesa'];
+const wallPatterns=['plain','brick','roughRock','roots','interwovenRoots','vineBrick','planks','mesa'];
 const wallPropertyFields={
  height:{label:'Height (ft)',min:.5,max:60,step:.05,scale:5},
  thickness:{label:'Thickness (ft)',min:.2,max:15,step:.05,scale:5},
@@ -13056,7 +13078,7 @@ function repeatedPatternBitmap(tile){
  bitmap=document.createElement('canvas');
  bitmap.width=bitmap.height=512;
  const paint=bitmap.getContext('2d');
- for(let y=0;y<512;y+=128)for(let x=0;x<512;x+=128)paint.drawImage(tile,x,y,128,128);
+ for(let y=0;y<512;y+=tile.height)for(let x=0;x<512;x+=tile.width)paint.drawImage(tile,x,y);
  repeatedPatternBitmaps.set(tile,bitmap);
  return bitmap;
 }
@@ -13101,7 +13123,7 @@ function drawPatternLayersImpl(value,face,image=null,period=2,flatColor=false){
  const basis=cap??side;
  const [ax,ay]=basis?.along??[1,0];
  const [ox,oy]=basis?.origin??[0,0];
- const phase=basis?basis.distance%period:0;
+ const phase=basis?basis.distance%(layers.some(({kind})=>kind==='interwovenRoots')?period*4:period):0;
  const toWorld=side?(u,v)=>[ox+(u-phase)*ax,oy+(u-phase)*ay,-v]:cap?(u,v)=>[ox+(u-phase)*ax-v*ay,oy+(u-phase)*ay+v*ax,world[0][2]]:flat?(u,v)=>[u,v,world[0][2]]:wallAxis===0?(u,v)=>[world[0][0],u,-v]:(u,v)=>[u,world[0][1],-v];
  const [x,y]=point(...toWorld(0,0)),[u,v]=point(...toWorld(1,0)),[j,k]=point(...toWorld(0,1));
  const coords=world.map(p=>basis?
