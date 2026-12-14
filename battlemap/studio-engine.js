@@ -85,7 +85,7 @@ let terrainLocked=false;
 try{terrainLocked=localStorage.getItem('battlemap.terrainLocked')==='true'}catch{}
 let group=new Set(), copiedTerrain=[], pointer=null;
 let movementSurfaces=[];
-let selected=null, tool=null, toolForm=null, drag=null, ghost=null, faces=[], angle=-.64, tilt=.69, zoom=1.65, W,H,S,C,D;
+let selected=null, selectedMapComposerPieceId=null, tool=null, toolForm=null, drag=null, ghost=null, faces=[], angle=-.64, tilt=.69, zoom=1.65, W,H,S,C,D;
 const defaultGrid={width:40,depth:40};
 function validSceneGrid(grid){
  return grid&&[grid.width,grid.depth].every(n=>Number.isInteger(n)&&n>=10&&n<=100);
@@ -10030,6 +10030,7 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  updateStandeeTally();
  drawStandeeMarks(useStandeeLayer?faces.filter(face=>!face.preview):faces);
  drawFloorElevationLabels();
+ drawMapComposerSelection();
  if(useStandeeLayer){
   movingStandeeLayer={carry,tokens,pieces,areas,view:standeeLayerViewKey(),lighting:lightingFrame,showLighting,blockers,stationary:faces.filter(face=>!face.preview)};
   paintMovingStandeeLayer(movingStandeeLayer);
@@ -10062,6 +10063,36 @@ function drawBattlefield(simplified,action,cameraPreview,lightOrbit,panFrame=nul
  if(performanceDraw)finishPaintPass('overlayMs');
  if(performanceDraw)performanceDraw.paintMs=Number(Math.max(0,performance.now()-paintStart-(performanceDraw.lightingMs-paintLighting)).toFixed(2));
  }finally{if(overlap)ctx.restore()}
+}
+function mapComposerPiecesForView(){
+ const appearance=areas.find(area=>area.shape==='appearance')?.appearance;
+ if(!window.BattlemapMapComposer||!window.BattlemapMapComposerRenderer||!Array.isArray(appearance?.mapComposerPieces))return [];
+ const variant=appearance.floorImageVariant||'all';
+ return appearance.mapComposerPieces.map(piece=>window.BattlemapMapComposer.normalizePiece(piece))
+  .filter(piece=>piece.visible&& (piece.floorVariant==='all'||piece.floorVariant===variant));
+}
+function mapComposerQuad(piece){
+ return window.BattlemapMapComposerRenderer.projectQuad(piece,point);
+}
+function drawMapComposerSelection(){
+ if(playing||terrainLocked||roomProfile?.gm===false||!selectedMapComposerPieceId)return;
+ const piece=mapComposerPiecesForView().find(item=>item.id===selectedMapComposerPieceId);
+ if(!piece){selectedMapComposerPieceId=null;return}
+ let quad;
+ try{quad=mapComposerQuad(piece)}catch{return}
+ if(quad.some(vertex=>!vertex.every(Number.isFinite)))return;
+ ctx.save();
+ ctx.beginPath();quad.forEach(([x,y],index)=>index?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+ ctx.lineWidth=2;ctx.strokeStyle='#ffd16b';ctx.setLineDash([7,4]);ctx.stroke();ctx.setLineDash([]);
+ for(const [x,y] of quad){ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fillStyle='#f5d38b';ctx.fill();ctx.strokeStyle='#342b20';ctx.lineWidth=1.5;ctx.stroke()}
+ const scaleHandle=quad[2],heightHandle=[(quad[0][0]+quad[1][0])/2,(quad[0][1]+quad[1][1])/2-34];
+ ctx.beginPath();ctx.moveTo((quad[0][0]+quad[1][0])/2,(quad[0][1]+quad[1][1])/2);ctx.lineTo(...heightHandle);
+ ctx.strokeStyle='#f5d38b';ctx.lineWidth=2;ctx.stroke();
+ ctx.beginPath();ctx.arc(...heightHandle,7,0,Math.PI*2);ctx.fillStyle='#81c784';ctx.fill();ctx.strokeStyle='#263b25';ctx.stroke();
+ ctx.beginPath();ctx.arc(...scaleHandle,7,0,Math.PI*2);ctx.fillStyle='#ffb74d';ctx.fill();ctx.strokeStyle='#3b2b16';ctx.stroke();
+ ctx.font='12px system-ui';ctx.textAlign='left';ctx.textBaseline='bottom';ctx.fillStyle='#fff0c2';
+ ctx.fillText('Move · corner scales · green handle adjusts height ('+Number((piece.z*5).toFixed(1))+' ft)',Math.max(8,quad[0][0]),Math.max(18,Math.min(...quad.map(v=>v[1]))-10));
+ ctx.restore();
 }
 // Match the painted base and the projected native base rather than a fixed ellipse.
 function standeeBaseHit(f,x,y){
@@ -11027,6 +11058,71 @@ async function moveRoomStandee(piece,destination,recheck=null){
  }
 }
 function coords(e){const r=canvas.getBoundingClientRect();return [e.clientX-r.left+(zoomTransformActive?zoomOffset[0]:0),e.clientY-r.top+(zoomTransformActive?zoomOffset[1]:0)]}
+function nearMapHandle(x,y,handle,radius=13){return Math.hypot(x-handle[0],y-handle[1])<=radius}
+function composerSourcePiece(id){
+ const source=areas.find(area=>area.shape==='appearance')?.appearance?.mapComposerPieces;
+ return Array.isArray(source)?source.find(piece=>piece.id===id):null;
+}
+function composerPointerDown(e,x,y){
+ if(e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||playing||floorSceneEditing||terrainLocked||roomProfile?.gm===false||tool||tokenTool||visionTool||measuring||facingTarget||spellPlacement||panMode)return false;
+ const entries=mapComposerPiecesForView().sort((a,b)=>b.order-a.order);
+ const selectedPiece=entries.find(piece=>piece.id===selectedMapComposerPieceId);
+ let mode=null;
+ if(selectedPiece){
+  const quad=mapComposerQuad(selectedPiece),scaleHandle=quad[2];
+  const heightHandle=[(quad[0][0]+quad[1][0])/2,(quad[0][1]+quad[1][1])/2-34];
+  if(nearMapHandle(x,y,heightHandle))mode='height';
+  else if(nearMapHandle(x,y,scaleHandle))mode='scale';
+ }
+ let piece=selectedPiece;
+ if(!mode){
+  piece=entries.find(candidate=>pointInPolygon([x,y],mapComposerQuad(candidate)));
+  if(!piece){
+   if(selectedMapComposerPieceId){selectedMapComposerPieceId=null;draw('Map sticker deselected')}
+   return false;
+  }
+  mode='move';
+ }
+ selectedMapComposerPieceId=piece.id;
+ if(piece.locked){draw('Map sticker selected');return true}
+ const source=composerSourcePiece(piece.id);
+ if(!source)return true;
+ const world=inverse(x,y,piece.z),center=[piece.x,piece.y];
+ drag={mapComposer:{piece:source,mode,x,y,world,center,z:piece.z,width:piece.width,depth:piece.depth,
+  radius:Math.max(.001,Math.hypot(world[0]-piece.x,world[1]-piece.y)),changed:false}};
+ canvas.setPointerCapture(e.pointerId);
+ draw(mode==='move'?'Move map sticker':mode==='scale'?'Scale map sticker':'Adjust sticker elevation');
+ return true;
+}
+function moveMapComposerPointer(e,x,y){
+ const state=drag?.mapComposer;
+ if(!state)return false;
+ if(!state.changed&&Math.hypot(x-state.x,y-state.y)<2)return true;
+ if(!state.changed){remember();state.changed=true}
+ const {piece,mode}=state;
+ if(mode==='move'){
+  const world=inverse(x,y,state.z),dx=world[0]-state.world[0],dy=world[1]-state.world[1];
+  piece.x=Math.max(-state.width/2,Math.min(gridLimit(0)+state.width/2,state.center[0]+dx));
+  piece.y=Math.max(-state.depth/2,Math.min(gridLimit(1)+state.depth/2,state.center[1]+dy));
+ }else if(mode==='scale'){
+  const world=inverse(x,y,state.z),factor=Math.max(.25/state.width,Math.min(Math.max(gridLimit(0),gridLimit(1))*2/state.width,
+   Math.hypot(world[0]-state.center[0],world[1]-state.center[1])/state.radius));
+  piece.width=Math.max(.25,state.width*factor);piece.depth=Math.max(.25,state.depth*factor);
+ }else if(mode==='height'){
+  const sensitivity=topDown?30:Math.max(1,S*Math.cos(tilt));
+  piece.z=Math.max(0,Math.min(maxHeight,state.z-(y-state.y)/sensitivity));
+ }
+ movementRenderCache=null;
+ draw(mode==='move'?'Move map sticker':mode==='scale'?'Scale map sticker':'Adjust sticker elevation');
+ return true;
+}
+function finishMapComposerPointer(){
+ if(!drag?.mapComposer)return false;
+ const {mode,changed}=drag.mapComposer;drag=null;
+ if(!changed){draw('Map sticker selected');return true}
+ refresh(mode==='move'?'Map sticker moved':mode==='scale'?'Map sticker resized':'Map sticker elevation updated');
+ return true;
+}
 function expandBattlemapLayout(layout){
  const {width,depth}=layout.grid??defaultGrid;
  if(layout.version!==1||!Array.isArray(layout.blocks)||layout.blocks.length>width*depth)throw Error('Invalid layout blocks.');
@@ -11899,6 +11995,10 @@ canvas.onpointerdown=e=>{
   void movePlayerNoteTo(draft.note,origin);
   return;
  }
+ if(e.button===0&&!carry&&!drag){
+  const [x,y]=coords(e);
+  if(composerPointerDown(e,x,y)){e.preventDefault();e.stopPropagation();return}
+ }
  // Selected template handles take precedence over walls, status marks and camera picking.
  if(e.button===0&&!carry&&!drag&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&
     !panMode&&!cameraFocusHeld&&!measuring&&!facingTarget&&!spellPlacement&&!pendingPolymorph&&!visionTool&&
@@ -12434,6 +12534,7 @@ canvas.onpointermove=e=>{
  }
  if(zoomTransformActive&&!drag?.pan)return;
  const [x,y]=coords(e);pointer=[x,y];
+ if(moveMapComposerPointer(e,x,y))return;
  if(drag?.pan){panX=drag.panX+x-drag.x;panY=drag.panY+y-drag.y;queueCameraPaint('Camera pan');return}
  if(drag?.fixture){
   if(!drag.next&&Math.hypot(x-drag.x,y-drag.y)<5)return;
@@ -12579,6 +12680,7 @@ canvas.onpointerup=e=>{
  if(!drag||(drag.pan&&e.button!==drag.button))return;
  clearTimeout(drag.pingTimer);
  const [x,y]=coords(e);
+ if(finishMapComposerPointer())return;
  if(drag.fixture){
   const {fixture,next,freePlacement}=drag;drag=null;
   if(!next){refresh();return}
@@ -12718,6 +12820,7 @@ canvas.onpointerleave=event=>{
  if(!drag&&!carry&&ghost){ghost=null;draw()}
 };
 canvas.onpointercancel=()=>{
+ if(finishMapComposerPointer())return;
  if(drag?.pan&&!carry){finishCameraPan();return}
  if(carry)endMovementPreview();
  drag=null;ghost=null;if(carry){route=carry.previousRoute;carry=null}refresh();
