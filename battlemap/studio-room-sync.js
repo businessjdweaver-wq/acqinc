@@ -4,7 +4,7 @@ const roomKey="sb_publishable_eKBLY77ZQR4GKCKAuuMu_g_NCYupdt1";
 let restoreActiveRoom=false;
 let roomProfile=null,roomRevision=-1,roomState={},roomMoving=false,roomDraftTitle='Battlemap',roomDraftAttached=false;
 const roomBackoff=(failures,base=450)=>Math.round(Math.min(20000,base*2**Math.min(6,Math.max(0,failures-1)))*(.8+Math.random()*.4));
-let roomFailureCount=0,roomRetryAt=0,roomPatchPending=false,roomPatchFailures=0;
+let roomFailureCount=0,roomRetryAt=0,roomPatchPending=false,roomPatchFailures=0,roomPatchAcknowledged=null;
 function roomConnection(label,issue=false){
  const indicator=el('roomConnection');
  if(indicator.textContent!==label)indicator.textContent=label;
@@ -364,6 +364,8 @@ async function flushRoomPatch(){
   await inheritStandeeOwners(changes.filter(change=>change.bucket==='tokens'&&!existingIds.has(change.id)).map(change=>change.item));
   if(!attached())return;
   await roomRpc('publish',{ticket,requested_scene:sceneId,operation:'patch',payload:{revision,changes}});
+  if(attached()&&roomBaseline===baseline&&roomRevision===revision)
+   roomPatchAcknowledged={ticket,sceneId,baseline,revision,changes};
   roomPatchFailures=0;retry=true;published=true;
   if(gmAmbientPending&&changes.some(c=>c.bucket==="areas"&&canonicalSceneValue(c.item?.appearance?.ambient)===canonicalSceneValue(gmAmbientPending))){gmAmbientPending=null;message("Scene lighting synchronized.");}
  }catch(error){
@@ -716,6 +718,19 @@ function hasCompleteRoomDeltas(update,revision){
  }
  return revision===update.revision;
 }
+function reconcileRoomPatchSnapshot(update){
+ const acknowledged=roomPatchAcknowledged;
+ if(!acknowledged)return;
+ if(acknowledged.ticket!==roomProfile?.token||acknowledged.sceneId!==update.sceneId||
+    acknowledged.baseline!==roomBaseline||acknowledged.revision!==roomRevision){
+  roomPatchAcknowledged=null;return;
+ }
+ if(update.revision<=roomRevision)return;
+ // A gap snapshot has no ordered events for this write. Use the accepted
+ // edits as the merge base so the snapshot can supersede them.
+ if(update.scene)for(const change of acknowledged.changes)applySceneChange(roomBaseline,change);
+ roomPatchAcknowledged=null;
+}
 let roomPollTask=null,roomPollTimer=null;
 const seenRoomPings=new Map();
 function queueRoomPoll(delay=130){
@@ -907,6 +922,7 @@ async function syncRoomOnce(){
    if(update.scene||!ready)restoreActiveRoom=false;
    if(update.scene&&roomDraftAttached)scheduleRoomPatch();
    preloadQueuedScenes();
+   reconcileRoomPatchSnapshot(update);
    if(update.scene&&roomDraftAttached){
     const remotePlayerAreas=(update.scene.areas||[]).filter(area=>area.areaOwner);
     const remotePlayerIds=new Set(remotePlayerAreas.map(area=>area.roomId));

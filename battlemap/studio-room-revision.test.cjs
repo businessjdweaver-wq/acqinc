@@ -39,7 +39,7 @@ test('a room patch stays pending through an older poll and its post-publish ackn
   roomProfile: { gm: true, token: 'ticket' }, roomDraftAttached: true,
   roomState: { sceneId: 'room' }, currentSceneId: 'room', roomBaseline: baseline,
   roomRevision: 4, roomRetryAt: 0, roomPatchBusy: false, roomPatchPending: false,
-  roomPatchFailures: 0, gmAmbientPending: null, roomPollTask: olderPoll,
+  roomPatchFailures: 0, gmAmbientPending: null, roomPollTask: olderPoll, roomPatchAcknowledged: null,
   navigator: { onLine: true }, roomSnapshot: () => ({}), sceneDelta: () => changes,
   inheritStandeeOwners: async () => {},
   roomRpc: async (name, args) => { calls.push(name); assert.equal(args.requested_scene, 'room'); assert.equal(args.payload.revision, 4); },
@@ -64,6 +64,25 @@ test('a room patch stays pending through an older poll and its post-publish ackn
  assert.deepEqual(calls, ['publish', 'sync', 'autosave']);
  assert.equal(state.roomPatchBusy, false);
  assert.equal(state.roomPatchPending, false);
+});
+
+test('a gap snapshot uses the accepted room patch as its merge base', () => {
+ const baseline = { areas: [{ roomId: 'door', open: true }] };
+ const change = { bucket: 'areas', id: 'door', item: { roomId: 'door', open: false } };
+ const state = vm.createContext({
+  roomProfile: { token: 'ticket' }, roomRevision: 4, roomBaseline: baseline,
+  roomPatchAcknowledged: { ticket: 'ticket', sceneId: 'room', baseline, revision: 4, changes: [change] },
+  applySceneChange: (scene, delta) => { scene.areas[0] = delta.item; },
+ });
+ const start = source.indexOf('function reconcileRoomPatchSnapshot(');
+ const end = source.indexOf('\nlet roomPollTask', start);
+ assert.ok(start >= 0 && end > start);
+ vm.runInContext(source.slice(start, end), state);
+ state.reconcileRoomPatchSnapshot({ sceneId: 'room', revision: 4 });
+ assert.equal(baseline.areas[0].open, true);
+ state.reconcileRoomPatchSnapshot({ sceneId: 'room', revision: 6, scene: { areas: [{ roomId: 'door', open: true }] } });
+ assert.equal(baseline.areas[0].open, false);
+ assert.equal(state.roomPatchAcknowledged, null);
 });
 
 test('conflict recovery reuses an advancing poll and rejects stale or different scenes', async () => {
