@@ -16259,7 +16259,7 @@ function openVisionActions(object,button,admin){
   if(!object.locked||admin&&object.kind!=='Window'){
    const action=object.doorStyle==='portcullis'?(object.open?'Lower portcullis':'Raise portcullis'):
     (object.open?'Close':'Open')+(object.kind==='Window'?' window':'');
-   add(action,()=>{object.open=!object.open});
+   add(action,()=>{object.open=!object.open;if(object.kind==='Door'&&object.open)object.secret=false;});
   }
   else strip.textContent='Locked';
   if(object.kind==='Window')add(object.shaded?'Raise shade':'Lower shade',()=>{object.shaded=!object.shaded});
