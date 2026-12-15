@@ -39,9 +39,10 @@ PNG or JPEG base-color maps. It supports opaque and cutout materials. Files are
 limited to 24 MiB, 200,000 vertices, 600,000 indices, 64 primitives, and
 4,194,304 decoded base-color pixels with a maximum dimension of 2,048 pixels.
 The import worker validates geometry and decodes textures. A supported
-Unity bundle is converted in the worker. The app supports UnityFS version 6
-exports created with Unity 2019.1–2019.3, with one static mesh, one opaque or
-cutout material, and an embedded DXT1 or DXT5 base-color map. The file limit
+Unity bundle is converted in the worker. The app supports UnityFS format 6
+exports created with Unity 2019.1–2019.3 and format 8 exports from Unity 6.0
+final releases. Both require one static mesh, one opaque or cutout material,
+and an embedded DXT1 or DXT5 base-color map. The file limit
 also applies to the original Unity bundle, and the expanded bundle is capped
 at 32 MiB. Model bytes are
 stored separately in IndexedDB. Visible duplicates share GPU resources, and
