@@ -6,7 +6,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  layer.id='studioWebGL';
  layer.hidden=true;
  layer.setAttribute('aria-hidden','true');
- const gl=layer.getContext('webgl2',{antialias:true,alpha:false});
+ const gl=layer.getContext('webgl2',{antialias:true,alpha:false,stencil:true});
  if(!gl)throw new Error('WebGL 2 is unavailable.');
  if(!studioWebGLContextIds.has(gl))studioWebGLContextIds.set(gl,'studio-webgl-'+(++studioWebGLContextSequence));
  const contextId=studioWebGLContextIds.get(gl);
@@ -119,6 +119,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  const terrainOpacity=gl.getUniformLocation(program,'terrainOpacity');
  const gridColor=gl.getUniformLocation(program,'gridColor');
  const miniaturePass=createStudioMiniaturePass(gl,shader,redrawStudioMiniatureGeometry);
+ const standeePass=gl.getContextAttributes().stencil?createStudioWebGLStandeePass(gl,shader):null;
  const floorTexture=gl.createTexture();
  gl.bindTexture(gl.TEXTURE_2D,floorTexture);
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -179,11 +180,12 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  function render(now){
   frame=0;
   if(layer.hidden||!lastView)return;
-  const {matrix,background,gridColor:lineColor,miniatures}=lastView;
+  const {matrix,background,gridColor:lineColor,miniatures,standees}=lastView;
   const weight=blendWeight(now);
   gl.viewport(0,0,layer.width,layer.height);
   gl.clearColor(...background,1);
-  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|(standees.length?gl.STENCIL_BUFFER_BIT:0));
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,floorTexture);
   gl.useProgram(program);
   gl.uniformMatrix4fv(camera,false,matrix);
   gl.uniform1i(heldGrid,Number(!!lastView.heldGrid));
@@ -203,7 +205,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,visibleBuffer);
    gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,0);
   }
-  miniaturePass.draw(matrix,miniatures);
+  miniaturePass.draw(matrix,miniatures,standees.length>0);
   if(cutawayKey&&fadeCount){
    gl.useProgram(program);
    gl.enable(gl.BLEND);
@@ -215,6 +217,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
    gl.depthMask(true);
    gl.disable(gl.BLEND);
   }
+  if(standees.length)standeePass.draw(standees,layer.width,layer.height);
   if(weight<1)frame=requestAnimationFrame(time=>{
    blendAt??=time;
    render(time);
@@ -365,6 +368,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   if(layer.width!==view.width)layer.width=view.width;
   if(layer.height!==view.height)layer.height=view.height;
   lastView=view;
+  standeePass?.trim(view.standees.length);
   layer.hidden=false;
   cancelAnimationFrame(frame);
   render(performance.now());
@@ -375,6 +379,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   cancelAnimationFrame(frame);
   frame=0;
   lastView=null;
+  standeePass?.trim(0);
   miniaturePass.retain(new Set());
  }
  function destroy(){
@@ -383,6 +388,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   hide();
   layer.remove();
   miniaturePass.destroy();
+  standeePass?.destroy();
   gl.deleteTexture(floorTexture);gl.deleteTexture(atlas);gl.deleteBuffer(cutawayBuffer);
   gl.deleteBuffer(positionBuffer);gl.deleteBuffer(styleBuffer);gl.deleteBuffer(visibleBuffer);gl.deleteProgram(program);
  }
@@ -392,7 +398,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  }
  layer.addEventListener('webglcontextlost',contextLost);
  layer.addEventListener('webglcontextrestored',onContextRestored);
- return {layer,contextId,isLost:()=>gl.isContextLost(),setFloor,setCutaway,upload,draw,hide,destroy,resetTerrainCache,miniaturePass,
+ return {layer,contextId,isLost:()=>gl.isContextLost(),setFloor,setCutaway,upload,draw,hide,destroy,resetTerrainCache,miniaturePass,standeePass,
   diagnostics:()=>{
    const ext=gl.getExtension('WEBGL_debug_renderer_info');
    return {contextId,lost:gl.isContextLost(),vendor:gl.getParameter(ext?ext.UNMASKED_VENDOR_WEBGL:gl.VENDOR),
@@ -407,6 +413,77 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
    return ()=>ext.restoreContext();
   }
  };
+}
+function createStudioWebGLStandeePass(gl,shader){
+ const vertex=shader(gl.VERTEX_SHADER,`#version 300 es
+ uniform vec4 bounds;
+ uniform float depth;
+ out vec2 uv;
+ void main(){
+  uv=vec2(gl_VertexID&1,gl_VertexID>>1);
+  gl_Position=vec4(mix(bounds.xy,bounds.zw,uv),depth,1.);
+ }`);
+ const fragment=shader(gl.FRAGMENT_SHADER,`#version 300 es
+ precision highp float;
+ uniform sampler2D art;
+ in vec2 uv;
+ out vec4 pixel;
+ void main(){
+  pixel=texture(art,uv);
+ }`);
+ const program=gl.createProgram();
+ gl.attachShader(program,vertex);gl.attachShader(program,fragment);gl.linkProgram(program);
+ gl.deleteShader(vertex);gl.deleteShader(fragment);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
+ const bounds=gl.getUniformLocation(program,'bounds'),depth=gl.getUniformLocation(program,'depth');
+ const vao=gl.createVertexArray(),textures=[];
+ function trim(count){
+  while(textures.length>count)gl.deleteTexture(textures.pop());
+ }
+ function upload(source,index){
+  let texture=textures[index];
+  gl.activeTexture(gl.TEXTURE0);
+  if(!texture){
+   texture=textures[index]=gl.createTexture();
+   gl.bindTexture(gl.TEXTURE_2D,texture);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  }else gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
+  try{
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,source);
+   return texture;
+  }catch(error){
+   if(error.name!=='SecurityError')throw error;
+   return null;
+  }finally{
+   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+  }
+ }
+ function draw(standees,width,height){
+  // Preserve the existing Canvas2D terrain clipping. Only pixels occupied by
+  // an opaque 3D standee or base need a new depth comparison.
+  gl.useProgram(program);gl.bindVertexArray(vao);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.enable(gl.STENCIL_TEST);gl.stencilMask(0);
+  gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+  for(const {texture,left,top,right,bottom,depth:standeeDepth} of standees){
+   gl.bindTexture(gl.TEXTURE_2D,texture);
+   gl.uniform4f(bounds,2*left/width-1,1-2*top/height,2*right/width-1,1-2*bottom/height);
+   gl.uniform1f(depth,-standeeDepth/512);
+   gl.stencilFunc(gl.EQUAL,0,1);gl.depthFunc(gl.ALWAYS);
+   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+   gl.stencilFunc(gl.EQUAL,1,1);gl.depthFunc(gl.LEQUAL);
+   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  }
+  gl.depthMask(true);gl.disable(gl.BLEND);
+  gl.disable(gl.STENCIL_TEST);gl.stencilMask(1);
+  gl.bindVertexArray(null);
+ }
+ return {upload,draw,trim,destroy(){trim(0);gl.deleteVertexArray(vao);gl.deleteProgram(program)}};
 }
 
 // Project planar faces to their dominant plane before triangulating. Path
@@ -690,7 +767,7 @@ function studioWebGLBackgroundColor(appearance){
  if(mapFogEnabled()&&!playerFogOverview())return '#23272a';
  return /^#[\da-f]{6}$/i.test(appearance?.outsideColor||'')?appearance.outsideColor:'#c4b99f';
 }
-function studioWebGLDrawTerrain(appearance,{origin,axes},miniatures){
+function studioWebGLDrawTerrain(appearance,{origin,axes},miniatures,standees){
  const matrix=[];
  for(const [x,y,d] of axes)matrix.push(2*x/W,-2*y/H,-d/512,0);
  matrix.push(2*origin[0]/W-1,1-2*origin[1]/H,-origin[2]/512,1);
@@ -698,7 +775,7 @@ function studioWebGLDrawTerrain(appearance,{origin,axes},miniatures){
  const heldGridMapping=new Float32Array([gx[0]-g0[0],gx[1]-g0[1],0,gy[0]-g0[0],gy[1]-g0[1],0,g0[0],g0[1],1]);
  studioWebGL.draw({heldGrid:localGridOverride,heldGridMapping,matrix:new Float32Array(matrix),width:canvas.width,height:canvas.height,
   background:studioWebGLColor(studioWebGLBackgroundColor(appearance)).slice(0,3),
-  gridColor:studioWebGLColor(gridColor()).slice(0,3),miniatures});
+  gridColor:studioWebGLColor(gridColor()).slice(0,3),miniatures,standees});
  canvas.classList.add('studioWebGLActive');
 }
 let studioWebGLFloorSource=null;
@@ -1045,6 +1122,29 @@ function studioWebGLStandeeOverlay(visibleTokens,focal,preview,carried){
  if(focal&&!matches(focal,preview)&&!(preview&&!preview.roomId&&focal===carried))allowed.push(focal);
  return {allowed,focalOverlay:focal&&(matches(focal,preview)||preview&&!preview.roomId&&focal===carried?preview:focal)};
 }
+let studioWebGLStandeeSurface=null;
+function captureStudioWebGLStandee(face,ratio,index,paint){
+ const [x0,y0,x1,y1]=projectedBounds(face.projected);
+ // Include the base, facing arrow, and selection outline around the art.
+ const margin=standeeGridPixelSize()*face.p.size*.8+12;
+ const left=Math.max(0,Math.floor((x0-margin)*ratio)),top=Math.max(0,Math.floor((y0-8)*ratio));
+ const right=Math.min(canvas.width,Math.ceil((x1+margin)*ratio)),bottom=Math.min(canvas.height,Math.ceil((y1+margin)*ratio));
+ if(right<=left||bottom<=top)return null;
+ const surface=studioWebGLStandeeSurface??=document.createElement('canvas');
+ if(surface.width!==right-left||surface.height!==bottom-top){
+  surface.width=right-left;surface.height=bottom-top;
+ }
+ const brush=surface.getContext('2d'),previous=ctx;
+ brush.setTransform(1,0,0,1,0,0);
+ brush.clearRect(0,0,surface.width,surface.height);
+ brush.setTransform(ratio,0,0,ratio,-left,-top);
+ ctx=brush;
+ try{paint(face)}finally{ctx=previous}
+ const texture=studioWebGL.standeePass.upload(surface,index);
+ // Non-CORS artwork still works on the Canvas2D overlay.
+ if(!texture){surface.width=0;return null}
+ return {texture,left,top,right,bottom,depth:face.depth};
+}
 function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  const {terrain,movement,visibleTokens,blockers,appearance}=frame;
  let phaseStarted=performanceDraw?performance.now():0;
@@ -1084,11 +1184,6 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
  try{
  const {instances,rendered,markAnchors,nativeBases}=frame.pendingTerrain?{instances:[],rendered:new Set(),markAnchors:new Map(),nativeBases:new Set()}:studioWebGLMiniatures(studioWebGLOverlayTokens,frame);
  recordPhase('webGLMiniatureSetupMs');
- if(!retainTerrain||instances.length||studioWebGLHadMiniatures){
-  studioWebGLDrawTerrain(appearance,projector,instances);
-  studioWebGLHadMiniatures=!!instances.length;
- }
- recordPhase('webGLSubmitMs');
  for(const token of allowed)if(visiblePiece(token))drawStandee(token,false);
  if(preview&&visiblePiece(preview))drawStandee(preview,!confirmed);
  const standees=faces.sort((a,b)=>a.depth-b.depth);
@@ -1116,7 +1211,8 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
   paintRaisedPlatformOutline(outline);
   ctx.restore();
  }
- for(const f of standees){
+ const depthStandees=[];
+ function paintStandeeFace(f){
   ctx.save();ctx.globalAlpha=f.preview?.72:1;
   if(hideBehindTerrain(f)){
    const [left,top,right,bottom]=projectedBounds(f.projected);
@@ -1137,7 +1233,20 @@ function drawStudioWebGLFrame(frame,ratio,destination=null,retainTerrain=false){
   else {f.nativeBase=nativeBases.has(f.p);paintBattlefieldStandee(f,frame.showLighting,blockers);}
   ctx.restore();
  }
+ for(const f of standees){
+  if(rendered.size&&studioWebGL.standeePass&&f.standee&&!rendered.has(f.p)){
+   const sprite=captureStudioWebGLStandee(f,ratio,depthStandees.length,paintStandeeFace);
+   if(sprite){depthStandees.push(sprite);continue}
+  }
+  paintStandeeFace(f);
+ }
  recordPhase('webGLStandeePaintMs');
+ if(!retainTerrain||instances.length||studioWebGLHadMiniatures){
+  studioWebGLDrawTerrain(appearance,projector,instances,depthStandees);
+  studioWebGLHadMiniatures=!!instances.length;
+ }
+ recordPhase('webGLSubmitMs');
+
  const overlayParts=performanceDraw?(performanceDraw.webGLOverlayParts={}):null;
  const overlay=(name,paint)=>{
   if(!overlayParts)return paint();
