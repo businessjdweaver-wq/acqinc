@@ -8796,7 +8796,7 @@ function draw(action,reusePan=false){
      return;
     }
     console.error('Battlemap WebGL trial failed:',error);
-    disableStudioWebGL('WebGL trial failed. Restored the standard view.');
+    disableStudioWebGL('WebGL trial failed. Restored the standard view.',error);
     studioWebGLCapture=false;
     studioWebGLBoundedCapture=false;
     draw('WebGL fallback');

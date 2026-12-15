@@ -72,6 +72,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  uniform float floorOpacity;
  uniform vec3 floorBase;
  uniform highp sampler2DArray terrainTextures;
+ uniform bool skipCustomWallPattern;
  uniform float terrainOpacity;
  uniform vec3 gridColor;
  flat in float drawGrid;
@@ -82,7 +83,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   vec2 cell=abs(tile-round(tile))/max(fwidth(tile),vec2(.0001));
   float line=drawGrid*(1.-smoothstep(.08,.85,min(cell.x,cell.y)));
   vec3 surface=tint;
-  if(materialIndex>=0.){
+  if(materialIndex>=0.&&(!skipCustomWallPattern||materialCutout<=2.5)){
    vec4 art=texture(terrainTextures,vec3(materialUV,materialIndex));
    if(materialCutout>.5&&materialCutout<1.5&&art.a<.15)discard;
    vec3 materialColor=art.rgb*textureTint;
@@ -118,6 +119,8 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  const floorBase=gl.getUniformLocation(program,'floorBase');
  const terrainOpacity=gl.getUniformLocation(program,'terrainOpacity');
  const gridColor=gl.getUniformLocation(program,'gridColor');
+ const skipCustomWallPattern=gl.getUniformLocation(program,'skipCustomWallPattern');
+ const terrainTextures=gl.getUniformLocation(program,'terrainTextures');
  const miniaturePass=createStudioMiniaturePass(gl,shader,redrawStudioMiniatureGeometry);
  const standeePass=gl.getContextAttributes().stencil?createStudioWebGLStandeePass(gl,shader):null;
  const floorTexture=gl.createTexture();
@@ -130,6 +133,153 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  const atlas=gl.createTexture(),tileSize=128;
  const maxTiles=Math.min(256,gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS));
  const tiles=new Map();
+ const wallUploadFailures=new WeakMap(),wallUploadRetryImages=new Set();
+ let wallUploadRetryTimer=null,wallUploadReadbackFbo=null;
+ let wallProbeArmed=false,wallProbeUploadErrors=[];
+ function probeErrors(){
+  const errors=[];
+  for(let error=gl.getError();error!==gl.NO_ERROR&&errors.length<16;error=gl.getError())errors.push(error);
+  return errors;
+ }
+ function readAtlasLayer(index){
+  const previous=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+  wallUploadReadbackFbo??=gl.createFramebuffer();
+  try{
+   gl.bindFramebuffer(gl.READ_FRAMEBUFFER,wallUploadReadbackFbo);
+   gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,atlas,0,index);
+   const status=gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER);
+   if(status!==gl.FRAMEBUFFER_COMPLETE)return {status,errors:probeErrors()};
+   const bytes=new Uint8Array(tileSize*tileSize*4);
+   gl.readPixels(0,0,tileSize,tileSize,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+   return {bytes,errors:probeErrors()};
+  }finally{gl.bindFramebuffer(gl.READ_FRAMEBUFFER,previous);}
+ }
+ function uploadWallPattern(image,index,expected,retrying){
+  const attempts=retrying?1:2;
+  let result={ok:false};
+  for(let attempt=0;attempt<attempts;attempt++){
+   if(gl.isContextLost()){result={ok:false,contextLost:true};break;}
+   probeErrors();
+   gl.activeTexture(gl.TEXTURE1);
+   gl.bindTexture(gl.TEXTURE_2D_ARRAY,atlas);
+   try{gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,index,tileSize,tileSize,1,gl.RGBA,gl.UNSIGNED_BYTE,expected);}
+   catch(error){result={ok:false,error:error.name||String(error)};break;}
+   finally{gl.activeTexture(gl.TEXTURE0);}
+   const uploadErrors=probeErrors();
+   if(wallProbeArmed&&uploadErrors.length)wallProbeUploadErrors.push({index,errors:uploadErrors});
+   const {bytes,status,errors:readErrors}=readAtlasLayer(index);
+   // WebGL can leave the candidate layer empty or retain old bytes without
+   // throwing. Compare the layer before publishing its index to any face.
+   const matches=bytes?.every((byte,i)=>byte===expected[i]);
+   if(!uploadErrors.length&&!readErrors.length&&matches){
+    tiles.set(image,index);
+    wallUploadFailures.delete(image);
+    return index;
+   }
+   result={status,uploadErrors,readErrors,contentMismatch:matches===false};
+  }
+  if(!retrying&&!result.contextLost&&result.error!=='SecurityError'){
+   wallUploadFailures.set(image,'waiting');
+   wallUploadRetryImages.add(image);
+   if(!wallUploadRetryTimer)wallUploadRetryTimer=setTimeout(()=>{
+    wallUploadRetryTimer=null;
+    for(const pending of wallUploadRetryImages)wallUploadFailures.set(pending,'retry');
+    wallUploadRetryImages.clear();
+    if(studioWebGL?.contextId===contextId&&!gl.isContextLost()){
+     if(!layer.hidden&&studioWebGLEnabled)redrawStudioWallPattern('Wall pattern upload retry');
+     else studioWebGLFrame=null;
+    }
+   },250);
+  }else{
+   wallUploadFailures.set(image,'failed');
+   console.warn('[Battlemap WebGL] Custom wall atlas layer verification failed',image.currentSrc||image.src||image,{index,...result});
+  }
+  return -1;
+ }
+ function probeAtlas(){
+  const layers=[];
+  for(const [image,index] of tiles){
+   const url=image.src;
+   if(!validWallPatternUrl(url))continue;
+   const {bytes,status,errors}=readAtlasLayer(index);
+   if(!bytes){layers.push({index,url,status,errors});continue;}
+   let hash=2166136261;
+   let nonzeroBytes=0,nonzeroAlpha=0;
+   for(let i=0;i<bytes.length;i++){
+    const byte=bytes[i];
+    hash=Math.imul(hash^byte,16777619);
+    if(byte)nonzeroBytes++;
+    if(i%4===3&&byte)nonzeroAlpha++;
+   }
+   layers.push({index,url,fingerprint:(hash>>>0).toString(16).padStart(8,'0'),nonzeroBytes,nonzeroAlpha,errors});
+  }
+  return layers;
+ }
+ function probeSampler(){
+  const unit=gl.getUniform(program,terrainTextures),previous=gl.getParameter(gl.ACTIVE_TEXTURE);
+  gl.activeTexture(gl.TEXTURE0+unit);
+  const atlasBound=gl.getParameter(gl.TEXTURE_BINDING_2D_ARRAY)===atlas;
+  gl.activeTexture(previous);
+  return {unit,atlasBound};
+ }
+ function captureWallProbe(point,event){
+  // Read a small patch so a click through one transparent root texel can
+  // still detect pattern contribution in the surrounding pixels.
+  const left=Math.max(0,point.x-4),bottom=Math.max(0,point.y-4);
+  const width=Math.min(layer.width,point.x+5)-left,height=Math.min(layer.height,point.y+5)-bottom;
+  const center=((point.y-bottom)*width+point.x-left)*4;
+  const read=()=>{
+   const pixels=new Uint8Array(width*height*4);
+   gl.readPixels(left,bottom,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+   return {pixels,errors:probeErrors()};
+  };
+  const weight=blendWeight(performance.now());
+  const sampler=probeSampler();
+  const withPattern=paintScene(weight,read);
+  let withoutPattern;
+  try{
+   withoutPattern=paintScene(weight,read,true);
+  }finally{
+   paintScene(weight,null,false);
+  }
+  const stages={};
+  for(const [stage,{pixels,errors}] of Object.entries(withPattern)){
+   const bypass=withoutPattern[stage];
+   let changedPixels=0;
+   for(let i=0;i<pixels.length;i+=4){
+    if(pixels[i]!==bypass.pixels[i]||pixels[i+1]!==bypass.pixels[i+1]||pixels[i+2]!==bypass.pixels[i+2])changedPixels++;
+   }
+   stages[stage]={rgba:[...pixels.subarray(center,center+4)],withoutPattern:[...bypass.pixels.subarray(center,center+4)],
+    changedPixels,errors,withoutPatternErrors:bypass.errors};
+  }
+  let overlay;
+  try{
+   const rect=canvas.getBoundingClientRect();
+   const x=Math.floor((event.clientX-rect.left)*canvas.width/rect.width);
+   const y=Math.floor((event.clientY-rect.top)*canvas.height/rect.height);
+   overlay=[...ctx.getImageData(x,y,1,1).data];
+  }catch(error){overlay={unavailable:error.name||String(error)};}
+  console.info('Battlemap WebGL Wall Probe',JSON.stringify({
+   capture:'forced redraw at clicked point',contextId,point,samplePixels:width*height,stages,overlay,sampler,
+   uploadErrorsSinceArming:wallProbeUploadErrors,atlas:probeAtlas()
+  }));
+  wallProbeUploadErrors=[];
+ }
+ function onProbePointerDown(event){
+  if(event.button!==0||!lastView||layer.hidden||!layer.width||!layer.height)return;
+  const rect=layer.getBoundingClientRect();
+  if(event.clientX<rect.left||event.clientX>=rect.right||event.clientY<rect.top||event.clientY>=rect.bottom)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  stopWallProbe();
+  const point={x:Math.floor((event.clientX-rect.left)*layer.width/rect.width),
+   y:layer.height-1-Math.floor((event.clientY-rect.top)*layer.height/rect.height)};
+  try{captureWallProbe(point,event)}catch(error){console.warn('Battlemap WebGL Wall Probe failed',error);}
+ }
+ function stopWallProbe(){
+  if(!wallProbeArmed)return;
+  window.removeEventListener('pointerdown',onProbePointerDown,true);
+  wallProbeArmed=false;
+ }
  const tile=document.createElement('canvas');
  tile.width=tile.height=tileSize;
  const tileBrush=tile.getContext('2d');
@@ -140,16 +290,36 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
  gl.activeTexture(gl.TEXTURE0);
  gl.useProgram(program);
- gl.uniform1i(gl.getUniformLocation(program,'terrainTextures'),1);
+ gl.uniform1i(terrainTextures,1);
  function tileIndex(image){
   if(!image)return -1;
-  if(tiles.has(image))return tiles.get(image);
+  const resident=tiles.get(image);
+  if(resident!==undefined)return resident;
+  const failure=wallUploadFailures.get(image);
+  if(failure==='failed'||failure==='waiting')return -1;
   if(tiles.size>=maxTiles){console.warn('[Battlemap WebGL] Terrain texture atlas full',image.src||image);return -1;}
   const index=tiles.size;
   tileBrush.clearRect(0,0,tileSize,tileSize);
   tileBrush.drawImage(image,0,0,tileSize,tileSize);
+  if(validWallPatternUrl(image.src)){
+   let bytes;
+   try{
+    const pixels=tileBrush.getImageData(0,0,tileSize,tileSize).data;
+    bytes=new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
+   }catch(error){
+    wallUploadFailures.set(image,'failed');
+    console.warn('[Battlemap WebGL] Custom wall staging readback failed',image.src,error);
+    return -1;
+   }
+   return uploadWallPattern(image,index,bytes,failure==='retry');
+  }
   gl.activeTexture(gl.TEXTURE1);
-  try{gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,index,tileSize,tileSize,1,gl.RGBA,gl.UNSIGNED_BYTE,tile)}
+  try{
+   gl.bindTexture(gl.TEXTURE_2D_ARRAY,atlas);
+   if(wallProbeArmed)probeErrors();
+   gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,index,tileSize,tileSize,1,gl.RGBA,gl.UNSIGNED_BYTE,tile);
+   if(wallProbeArmed){const errors=probeErrors();if(errors.length)wallProbeUploadErrors.push({index,errors});}
+  }
   catch(error){
    if(error.name!=='SecurityError')throw error;
    console.warn('[Battlemap WebGL] Terrain texture upload rejected',image.src||image,error);
@@ -178,16 +348,14 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  let residentPositions=new Float32Array(0),residentStyles=new Float32Array(0);
  const residentVertexLimit=196608;
  const blendWeight=now=>blendAt===null?0:Math.min(1,Math.max(0,(now-blendAt)/130));
- function render(now){
-  frame=0;
-  if(layer.hidden||!lastView)return;
+ function paintScene(weight,read,skipCustom){
   const {matrix,background,gridColor:lineColor,miniatures,standees}=lastView;
-  const weight=blendWeight(now);
   gl.viewport(0,0,layer.width,layer.height);
   gl.clearColor(...background,1);
   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|(standees.length?gl.STENCIL_BUFFER_BIT:0));
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,floorTexture);
   gl.useProgram(program);
+  if(skipCustom!==undefined)gl.uniform1i(skipCustomWallPattern,Number(skipCustom));
   gl.uniformMatrix4fv(camera,false,matrix);
   gl.uniform1i(heldGrid,Number(!!lastView.heldGrid));
   gl.uniformMatrix3fv(heldGridMapping,false,lastView.heldGridMapping||[1,0,0,0,1,0,0,0,1]);
@@ -206,7 +374,9 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,visibleBuffer);
    gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,0);
   }
+  const stages=read?{terrain:read()}:null;
   miniaturePass.draw(matrix,miniatures,standees.length>0);
+  if(stages)stages.afterMiniatures=read();
   if(cutawayKey&&fadeCount){
    gl.useProgram(program);
    gl.enable(gl.BLEND);
@@ -218,7 +388,16 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
    gl.depthMask(true);
    gl.disable(gl.BLEND);
   }
+  if(stages)stages.afterCutaway=read();
   if(standees.length)standeePass.draw(standees,layer.width,layer.height);
+  if(stages)stages.final=read();
+  return stages;
+ }
+ function render(now){
+  frame=0;
+  if(layer.hidden||!lastView)return;
+  const weight=blendWeight(now);
+  paintScene(weight);
   if(weight<1)frame=requestAnimationFrame(time=>{
    blendAt??=time;
    render(time);
@@ -247,7 +426,10 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   let tessellationHits=0,texturedFaces=0;
   const now=performance.now();
   const weight=blendWeight(now);
-  const needed=new Set(surfaces.map(surface=>surface.material?.image).filter(image=>image&&!tiles.has(image)));
+  const needed=new Set(surfaces.map(surface=>surface.material?.image).filter(image=>{
+   const status=wallUploadFailures.get(image);
+   return image&&!tiles.has(image)&&status!=='failed'&&status!=='waiting';
+  }));
   if(needed.size&&tiles.size+needed.size>maxTiles)tiles.clear();
   ranges=[];
   for(const {world,color,textureLight=[1,1,1],grid,key,floorSurface=false,material,face,ghostTerrain=false} of surfaces){
@@ -376,6 +558,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  }
  function resetTerrainCache(){residentScene=null}
  function hide(){
+  stopWallProbe();
   layer.hidden=true;
   cancelAnimationFrame(frame);
   frame=0;
@@ -384,12 +567,14 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   miniaturePass.retain(new Set());
  }
  function destroy(){
+  clearTimeout(wallUploadRetryTimer);wallUploadRetryTimer=null;wallUploadRetryImages.clear();
   layer.removeEventListener('webglcontextlost',contextLost);
   layer.removeEventListener('webglcontextrestored',onContextRestored);
   hide();
   layer.remove();
   miniaturePass.destroy();
   standeePass?.destroy();
+  if(wallUploadReadbackFbo)gl.deleteFramebuffer(wallUploadReadbackFbo);
   gl.deleteTexture(floorTexture);gl.deleteTexture(atlas);gl.deleteBuffer(cutawayBuffer);
   gl.deleteBuffer(positionBuffer);gl.deleteBuffer(styleBuffer);gl.deleteBuffer(visibleBuffer);gl.deleteProgram(program);
  }
@@ -400,6 +585,11 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  layer.addEventListener('webglcontextlost',contextLost);
  layer.addEventListener('webglcontextrestored',onContextRestored);
  return {layer,contextId,isLost:()=>gl.isContextLost(),setFloor,setCutaway,upload,draw,hide,destroy,resetTerrainCache,miniaturePass,standeePass,
+  armWallProbe(){
+   wallProbeUploadErrors=[];wallProbeArmed=true;
+   window.addEventListener('pointerdown',onProbePointerDown,true);
+   console.info('WebGL wall probe armed; click a wall in the 3D canvas.');
+  },
   diagnostics:()=>{
    const ext=gl.getExtension('WEBGL_debug_renderer_info');
    return {contextId,lost:gl.isContextLost(),vendor:gl.getParameter(ext?ext.UNMASKED_VENDOR_WEBGL:gl.VENDOR),
@@ -525,6 +715,10 @@ function studioWebGLTriangles(points){
 let studioWebGLEnabled=true,studioWebGL=null,studioWebGLFrame=null,studioWebGLCapture=false;
 let studioWebGLOverlayTokens=null;
 const studioWebGLWallPatternLoads=new WeakSet();
+function redrawStudioWallPattern(action){
+ studioWebGLFrame=null;
+ draw(action);
+}
 const studioGraphicsMaxAttempts=3;
 let studioGraphicsLastFailure=null,studioGraphicsFailures=0;
 let studioGraphicsRecovery={state:'idle',attempts:0};
@@ -632,6 +826,23 @@ function discardStudioWebGL(){
  studioWebGLHadMiniatures=false;
  canvas.classList.remove('studioWebGLActive');
 }
+function studioWebGLProbe(){
+ if(studioWebGL&&!studioWebGL.layer.hidden&&!studioWebGL.isLost()){
+  studioWebGL.armWallProbe();
+  return;
+ }
+ const {build,renderer,webglEnabled,lastFailure,recovery,canRetry}=studioGraphicsReport();
+ const reason=studioWebGLUnavailableReason()||
+  (recovery.state==='waiting'||recovery.state==='attempting'?'WebGL recovery is in progress.':null)||
+  (!webglEnabled&&lastFailure&&recovery.state==='failed'?lastFailure.reason:null)||
+  (!webglEnabled?'The Standard renderer is selected.':'WebGL has no visible frame yet.');
+ const report={capture:'renderer unavailable',build,renderer,playing,webglEnabled,
+  canSwitchRenderer:roomProfile?.gm!==false,reason,canRetry,lastFailure,
+  recovery:{state:recovery.state,outcome:recovery.outcome??null}};
+ console.info('Battlemap WebGL Wall Probe',JSON.stringify(report));
+ return report;
+}
+window.studioWebGLProbe=studioWebGLProbe;
 function studioGraphicsContextLost(renderer){
  if(studioWebGL!==renderer||!studioWebGLEnabled)return;
  studioGraphicsStopTimer();
@@ -719,8 +930,9 @@ function toggleStudioWebGL(){
  studioWebGLFrame=null;
  draw('WebGL toggle');
 }
-function disableStudioWebGL(text){
+function disableStudioWebGL(text,error){
  studioGraphicsLastFailure={time:new Date().toISOString(),reason:String(text),simulated:false,contextId:studioWebGL?.contextId??null};
+ if(error)studioGraphicsLastFailure.detail=error.message||String(error);
  studioGraphicsFailures++;
  studioWebGLEnabled=false;
  studioGraphicsStopTimer();
@@ -931,7 +1143,7 @@ function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
     studioWebGLWallPatternLoads.add(loaded);
     if(loaded.complete)console.warn('[Battlemap WebGL] Wall pattern unavailable',custom.url);
     else loaded.addEventListener('error',()=>console.warn('[Battlemap WebGL] Wall pattern failed to load',custom.url),{once:true});
-    loaded.addEventListener('load',()=>{studioWebGLFrame=null;draw('Wall pattern loaded')},{once:true});
+    loaded.addEventListener('load',()=>redrawStudioWallPattern('Wall pattern loaded'),{once:true});
    }
   }
  }else if(face.pathWall){
@@ -1103,7 +1315,7 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
    drawStudioWebGLFrame(frame,canvas.width/W,carry?.piece?.type==='standee'&&!carry.light&&!carry.arcaneEye?ghost:null);
   }catch(error){
    console.error('Battlemap terrain upload failed:',error);
-   disableStudioWebGL('Terrain upload failed. Restored the standard view.');
+   disableStudioWebGL('Terrain upload failed. Restored the standard view.',error);
    draw('WebGL fallback');
   }
  }));
