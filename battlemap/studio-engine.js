@@ -4743,9 +4743,10 @@ function updateWallList(){
   if(door){
    const spec=wallDoorAppearance();
    const defaults=Object.fromEntries(Object.entries(spec).map(([key,field])=>[key,field.options?.[0]??false]));
-   writeWallFields(spec,'wd-',{...defaults,...opening,...opening.details});
+   writeWallFields(spec,'wd-',{...defaults,...gateDefaults,...opening,...opening.details});
    const updateDoorFields=()=>document.querySelectorAll('#wallDoorAppearance .portcullis-field,#wallDoorAppearance .ordinary-door-field').forEach(label=>{
     label.hidden=label.classList.contains('portcullis-field')?el('wd-doorStyle').value!=='portcullis':el('wd-doorStyle').value==='portcullis';
+    label.querySelector('input,select').disabled=label.hidden;
    });
    el('wd-doorStyle').onchange=updateDoorFields;updateDoorFields();
   }else writeWallFields(wallWindowAppearance,'ww-',{...wallWindowDefaults,...opening});

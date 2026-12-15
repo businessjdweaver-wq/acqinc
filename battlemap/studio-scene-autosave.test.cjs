@@ -39,6 +39,7 @@ function makeHarness({
  gm = true,
  attached = true,
  active = false,
+ testPreview = false,
  rpcResult = { catalogVersion: 2, revision: 9, changed: true },
  rpcError = null,
  rpcMutation = null,
@@ -57,14 +58,15 @@ function makeHarness({
   currentSceneId: 'scene-a',
   roomDraftAttached: attached,
   recoveryReady: true,
-  roomState: { active, sceneId: 'scene-a' },
+  roomState: { active, testPreview, sceneId: 'scene-a', activeSceneId: testPreview ? 'scene-b' : 'scene-a' },
   roomRevision: 4,
   roomBaseline: { tokens: [], pieces: [], areas: [] },
   roomPatchBusy: false,
   roomPatchPending: false,
   sceneAutosaveBusy: false,
   sceneAutosaveFailures: 0,
-  sceneAutosaveFailureFingerprint: null,
+  sceneAutosaveRetryAt: 0,
+  sceneAutosaveLiveConflict: null,
   sceneAutosaveAgain: false,
   sceneAutosaveTimer: null,
   sceneAutosaveGeneration: 0,
@@ -77,7 +79,11 @@ function makeHarness({
   tokens: structuredClone(currentMap.tokens || []),
   areas: structuredClone(currentMap.areas || []),
   savePanelView: () => structuredClone(currentMap.view || {}),
-  roomSnapshot: () => structuredClone(currentMap),
+  roomSnapshot: () => structuredClone({
+   pieces: context.pieces,
+   tokens: context.tokens,
+   areas: context.areas,
+  }),
   sceneDelta: () => [],
   roomRpc: async (name, args) => {
    calls.push({ name, args });
@@ -85,6 +91,7 @@ function makeHarness({
    if (rpcError) throw rpcError;
    return rpcResult;
   },
+  recoverSceneAutosaveRevision: async () => false,
   storeValue: async () => {},
   renderScenes() {},
   el: () => ({ open: false }),
@@ -175,26 +182,143 @@ test('autosave requires a catalog acknowledgment and reports conflicts while ret
  }
 });
 
-test('stale live revisions retry, while permanent conflicts do not retry automatically', async () => {
+const makeLiveRevisionConflict = () => Object.assign(
+ new Error('The live scene revision changed. Try autosave again.'),
+ { kind: 'live_revision', transient: true },
+);
+
+test('a stale live revision refreshes synchronization and rebuilds the terrain and token changes', async () => {
+ const before = {
+  pieces: [{ roomId: 'floor', height: 3 }],
+  tokens: [{ roomId: 'hero', x: 1, hp: 10 }],
+  areas: [{ roomId: 'appearance', shape: 'appearance', wallPaths: [{ id: 'wall', openings: [
+   { kind: 'Door', material: 'Wood', doorStyle: 'single' },
+  ] }] }],
+  view: {},
+ };
+ const after = structuredClone(before);
+ after.areas[0].wallPaths[0].openings[0].material = 'Iron';
+ const { context, calls, messages, scheduled, errors } = makeHarness({ sceneMap: before, currentMap: after });
+ const saveRpc = context.roomRpc;
+ context.roomRpc = async (name, args) => {
+  const result = await saveRpc(name, args);
+  if (calls.length === 1) throw makeLiveRevisionConflict();
+  return result;
+ };
+ const recovery = [];
+ context.recoverSceneAutosaveRevision = async args => {
+  recovery.push(args);
+  context.roomRevision = 5;
+  context.tokens[0].x = 2; // A remote move reconciled by room sync.
+  context.pieces[0].height = 4; // A GM terrain edit while autosave is in flight.
+  context.roomBaseline = context.roomSnapshot();
+  return true;
+ };
+ assert.equal(await context.flushSceneAutosave(), true, errors.join('\n'));
+ assert.deepEqual(recovery.map(({ ticket, sceneId, revision }) => [ticket, sceneId, revision]), [['gm-ticket', 'scene-a', 4]]);
+ assert.deepEqual(calls.map(({ name, args }) => [name, args.live_revision]), [
+  ['saved_scene_autosave', 4], ['saved_scene_autosave', 5],
+ ]);
+ assert.equal(calls[0].args.changes.length, 1);
+ assert.deepEqual(Array.from(calls[1].args.changes, change => Array.from(change.path)), [
+  ['pieces', '0', 'height'], ['tokens', '0', 'x'], ['areas', '0', 'wallPaths'],
+ ]);
+ assert.deepEqual(context.scenes[0].map, { ...after, pieces: [{ roomId: 'floor', height: 4 }], tokens: [{ roomId: 'hero', x: 2, hp: 10 }] });
+ assert.deepEqual(messages, []);
+ assert.deepEqual(scheduled, []);
+});
+
+test('repeated live revision conflicts back off without resending a stale snapshot', async () => {
+ const before = { pieces: [], tokens: [{ roomId: 'hero', hp: 10 }], areas: [], view: {} };
+ const after = structuredClone(before);
+ after.tokens[0].hp = 9;
+ const { context, calls, scheduled } = makeHarness({ sceneMap: before, currentMap: after, rpcError: makeLiveRevisionConflict() });
+ const recovery = [];
+ context.recoverSceneAutosaveRevision = async ({ revision }) => {
+  recovery.push(revision);
+  if (revision !== 4) return false;
+  context.roomRevision = 5;
+  return true;
+ };
+ assert.equal(await context.flushSceneAutosave(), false);
+ assert.deepEqual(calls.map(({ args }) => args.live_revision), [4, 5]);
+ assert.deepEqual(scheduled, [1200]);
+ assert.equal(await context.flushSceneAutosave(), false);
+ assert.deepEqual(recovery, [4, 5]);
+ assert.deepEqual(calls.map(({ args }) => args.live_revision), [4, 5]);
+ assert.deepEqual(scheduled, [1200, 2400]);
+ assert.equal(context.scenes[0].map.tokens[0].hp, 10);
+ assert.equal(context.tokens[0].hp, 9);
+});
+
+test('a terrain edit made during recovery waits for its room patch acknowledgment', async () => {
+ const before = { pieces: [{ roomId: 'floor', height: 3 }], tokens: [], areas: [], view: {} };
+ const after = structuredClone(before);
+ after.pieces[0].height = 4;
+ const { context, calls, scheduled } = makeHarness({ sceneMap: before, currentMap: after });
+ const saveRpc = context.roomRpc;
+ context.roomRpc = async (name, args) => {
+  const result = await saveRpc(name, args);
+  if (calls.length === 1) throw makeLiveRevisionConflict();
+  return result;
+ };
+ context.recoverSceneAutosaveRevision = async () => {
+  context.roomRevision = 5;
+  context.pieces[0].height = 6;
+  context.roomPatchPending = true;
+  return true;
+ };
+ assert.equal(await context.flushSceneAutosave(), false);
+ assert.deepEqual(calls.map(({ args }) => args.live_revision), [4]);
+ assert.deepEqual(scheduled, [1500]);
+ assert.equal(context.pieces[0].height, 6);
+ assert.equal(context.scenes[0].map.pieces[0].height, 3);
+
+ context.roomPatchPending = false;
+ context.roomRevision = 6;
+ context.roomBaseline = context.roomSnapshot();
+ assert.equal(await context.flushSceneAutosave(), true);
+ assert.deepEqual(calls.map(({ args }) => args.live_revision), [4, 6]);
+ assert.equal(calls[1].args.changes[0].after, 6);
+ assert.equal(context.scenes[0].map.pieces[0].height, 6);
+});
+
+test('a catalog conflict after live synchronization stops retrying and retains the local edit', async () => {
+ const before = { pieces: [], tokens: [{ roomId: 'hero', hp: 10 }], areas: [], view: {} };
+ const after = structuredClone(before);
+ after.tokens[0].hp = 9;
+ const { context, calls, messages, scheduled } = makeHarness({ sceneMap: before, currentMap: after });
+ const saveRpc = context.roomRpc;
+ context.roomRpc = async (name, args) => {
+  await saveRpc(name, args);
+  if (calls.length === 1) throw makeLiveRevisionConflict();
+  throw Object.assign(new Error('Saved scene changed on another device. Reload before saving.'), { kind: 'conflict', transient: true });
+ };
+ context.recoverSceneAutosaveRevision = async () => {
+  context.roomRevision = 5;
+  return true;
+ };
+ assert.equal(await context.flushSceneAutosave(), false);
+ assert.deepEqual(calls.map(({ args }) => args.live_revision), [4, 5]);
+ assert.deepEqual(scheduled, []);
+ assert.ok(messages.some(message => message.includes('Saved scene changed on another device')));
+ assert.equal(context.workspaceVersions.get(context.scenesKey), 1);
+ assert.equal(context.scenes[0].map.tokens[0].hp, 10);
+ assert.equal(context.tokens[0].hp, 9);
+});
+
+test('transient network failures retry', async () => {
  const oldMap = { pieces: [], tokens: [{ roomId: 'hero', hp: 10 }], areas: [], view: {} };
  const newMap = structuredClone(oldMap);
  newMap.tokens[0].hp = 9;
  const transient = makeHarness({
   sceneMap: oldMap,
   currentMap: newMap,
-  rpcError: Object.assign(new Error('The live scene revision changed. Try autosave again.'), { kind: 'conflict', transient: true }),
+  rpcError: Object.assign(new Error('Network unavailable'), { transient: true }),
  });
  assert.equal(await transient.context.flushSceneAutosave(), false);
  assert.equal(transient.calls[0].args.live_revision, 4);
  assert.deepEqual(transient.scheduled, [1200]);
-
- const permanent = makeHarness({
-  sceneMap: oldMap,
-  currentMap: newMap,
-  rpcError: Object.assign(new Error('Saved scene changed on another device. Reload before saving.'), { kind: 'conflict', transient: true }),
- });
- assert.equal(await permanent.context.flushSceneAutosave(), false);
- assert.deepEqual(permanent.scheduled, []);
 });
 
 test('a live revision change during the RPC schedules a fresh snapshot', async () => {
@@ -293,4 +417,16 @@ test('player and detached drafts do not start catalog persistence', async () => 
   assert.equal(await context.flushSceneAutosave(), true);
   assert.equal(calls.length, 0);
  }
+});
+
+test('terrain changes in an attached inactive shared scene use its acknowledged revision', async () => {
+ const sceneMap = { pieces: [{ roomId: 'column', height: 2 }], tokens: [], areas: [], view: {} };
+ const currentMap = structuredClone(sceneMap);
+ currentMap.pieces[0].height = 3;
+ const { context, calls } = makeHarness({ sceneMap, currentMap, active: true, testPreview: true });
+ assert.equal(await context.flushSceneAutosave(), true);
+ assert.equal(calls.length, 1);
+ assert.equal(calls[0].args.live_revision, 4);
+ assert.equal(calls[0].args.changes[0].after, 3);
+ assert.equal(context.scenes[0].map.pieces[0].height, 3);
 });

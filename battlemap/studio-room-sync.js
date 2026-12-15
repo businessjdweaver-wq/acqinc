@@ -58,6 +58,10 @@ async function roomRpc(name,args,accessToken){
  }
  if(!data)throw roomProblem('The session server returned an incomplete response.','network',true);
  if(data.error){
+  if(name==='saved_scene_autosave'){
+   if(data.error==='The live scene revision changed. Try autosave again.')throw roomProblem(data.error,'live_revision',true);
+   if(data.error==='Saved scene changed on another device. Reload before saving.')throw roomProblem(data.error,'catalog_conflict');
+  }
   const kind=/scene changed|workspace changed|revision/i.test(data.error)?'conflict':
    /session expired|password|choose your profile/i.test(data.error)?'authentication':
    /does not have|unavailable|sign in as gm|not allowed/i.test(data.error)?'authorization':'request';
@@ -347,30 +351,35 @@ async function inheritStandeeOwners(placements){
 async function flushRoomPatch(){
  if(roomPatchBusy||!roomProfile?.gm||!roomDraftAttached||!roomBaseline||currentSceneId!==roomState.sceneId)return;
  if(roomRetryAt>Date.now()){scheduleRoomPatch();return}
- const baseline=roomBaseline,revision=roomRevision;
+ const baseline=roomBaseline,revision=roomRevision,ticket=roomProfile.token,sceneId=currentSceneId;
+ const attached=()=>roomProfile?.token===ticket&&roomDraftAttached&&currentSceneId===sceneId&&roomState.sceneId===sceneId;
  const changes=sceneDelta(baseline,roomSnapshot());
  if(!changes.length){roomPatchPending=false;roomPatchFailures=0;gmAmbientPending=null;return}
  roomPatchPending=true;
  if(!navigator.onLine){roomConnection('Offline — changes pending',true);queueRecovery();return}
  roomPatchBusy=true;
- let retry=false;
+ let retry=false,published=false;
  try{
   const existingIds=new Set((baseline.tokens||[]).map(t=>t.roomId));
   await inheritStandeeOwners(changes.filter(change=>change.bucket==='tokens'&&!existingIds.has(change.id)).map(change=>change.item));
-  await roomRpc('publish',{ticket:roomProfile.token,operation:'patch',payload:{revision,changes}});
-  if(roomBaseline===baseline&&roomRevision===revision)
-   for(const change of changes)applySceneChange(baseline,change);
-  roomPatchFailures=0;roomPatchPending=false;retry=true;
-  // Persist the acknowledged live state into the scene catalog as well.
-  scheduleSceneAutosave(800);
+  if(!attached())return;
+  await roomRpc('publish',{ticket,requested_scene:sceneId,operation:'patch',payload:{revision,changes}});
+  roomPatchFailures=0;retry=true;published=true;
   if(gmAmbientPending&&changes.some(c=>c.bucket==="areas"&&canonicalSceneValue(c.item?.appearance?.ambient)===canonicalSceneValue(gmAmbientPending))){gmAmbientPending=null;message("Scene lighting synchronized.");}
  }catch(error){
   message(error.message);retry=!!error.transient;
   if(retry){roomPatchFailures++;roomConnection(navigator.onLine?'Reconnecting':'Offline — changes pending',true)}
   else roomConnection('Connection failed',true);
  }finally{
-  roomPatchBusy=false;
-  await pollRoom();
+  // A poll already in flight may have read the pre-publish revision. Keep
+  // autosave blocked until a new read can acknowledge the patch and revision.
+  try{
+   if(roomPollTask)await roomPollTask;
+   if(attached()&&await pollRoom()&&published&&attached()){
+    roomPatchPending=false;
+    scheduleSceneAutosave(800);
+   }
+  }finally{roomPatchBusy=false}
   if(retry)scheduleRoomPatch(roomPatchFailures?roomBackoff(roomPatchFailures):180);
  }
 }
@@ -723,6 +732,19 @@ function pollRoom(){
   if(roomSyncAgain){roomSyncAgain=false;queueRoomPoll()}
  });
  return roomPollTask;
+}
+async function recoverSceneAutosaveRevision({ticket,sceneId,revision}){
+ const attached=()=>roomProfile?.token===ticket&&roomProfile.gm&&roomDraftAttached&&
+  !restoreActiveRoom&&currentSceneId===sceneId&&roomState.sceneId===sceneId&&requestedRoomScene===sceneId;
+ const recovered=()=>attached()&&!!roomBaseline&&Number.isSafeInteger(roomRevision)&&roomRevision>revision;
+ if(!attached())return false;
+ if(recovered())return true;
+ // Let an existing delta read satisfy recovery before requesting another.
+ if(roomPollTask)await roomPollTask;
+ if(recovered())return true;
+ if(!attached())return false;
+ await pollRoom();
+ return recovered();
 }
 function isDungeonRunScene(sceneId){
  const scene=scenes.find(item=>item.id===sceneId);

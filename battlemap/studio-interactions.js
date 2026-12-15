@@ -1269,6 +1269,7 @@ async function changeScenes(next,{throwOnError=false}={}){
 // A live encounter remains authoritative on the session server; this is a backup,
 // never a replacement for live state or a reason to detach the GM.
 let sceneAutosaveTimer=null,sceneAutosaveBusy=false,sceneAutosaveAgain=false,sceneAutosaveFailures=0,sceneAutosaveRetryAt=0,creatingWorkingScene=false;
+let sceneAutosaveLiveConflict=null;
 async function ensureNamedWorkingScene(){
  if(creatingWorkingScene||currentSceneId||!roomProfile?.gm||roomState.active)return;
  creatingWorkingScene=true;
@@ -1296,7 +1297,7 @@ async function flushSceneAutosave(){
   if(sceneAutosaveBusy)return false;
  }
  if(!roomProfile?.gm||!currentSceneId||!roomDraftAttached)return true;
- const id=currentSceneId;
+ const id=currentSceneId,ticket=roomProfile.token;
  if(!scenes.some(item=>item.id===id))return true;
  sceneAutosaveBusy=true;
  try{
@@ -1305,15 +1306,8 @@ async function flushSceneAutosave(){
    savingScenes=true;
    try{
     await workspaceQueue;
-    const ticket=roomProfile?.token;
-    if(!ticket||!roomProfile?.gm||currentSceneId!==id||!roomDraftAttached)throw Error('Scene changed during autosave.');
-    const scene=scenes.find(item=>item.id===id);
-    if(!scene)return true;
-    if(roomDraftAttached&&roomState.sceneId===id&&
-      (roomPatchBusy||roomPatchPending||!roomBaseline||sceneDelta(roomBaseline,roomSnapshot()).length)){
-     scheduleSceneAutosave(1500);return false;
-    }
-    const map=structuredClone({...scene.map,pieces,tokens,areas,view:savePanelView()});
+    if(sceneAutosaveLiveConflict&&(sceneAutosaveLiveConflict.ticket!==ticket||sceneAutosaveLiveConflict.sceneId!==id))
+     sceneAutosaveLiveConflict=null;
     const cleanMap=value=>{
      const copy=structuredClone(value||{});
      for(const token of copy.tokens||[])if(token?.miniature)delete token.miniature.paint;
@@ -1321,55 +1315,78 @@ async function flushSceneAutosave(){
     };
     const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
     const same=(before,after)=>JSON.stringify(canonical(before))===JSON.stringify(canonical(after));
-    const left=cleanMap(scene.map),right=cleanMap(map),changes=[];
-    const liveRevision=roomDraftAttached&&roomState.sceneId===id&&roomState.testPreview!==true&&Number.isSafeInteger(roomRevision)&&roomRevision>=0?roomRevision:null;
-    const diff=(before,after,path,roomId)=>{
-     if(same(before,after))return;
-     if(before&&after&&!Array.isArray(before)&&!Array.isArray(after)&&typeof before==='object'&&typeof after==='object'){
-      for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
-       diff(Object.hasOwn(before,key)?before[key]:undefined,Object.hasOwn(after,key)?after[key]:undefined,[...path,key],roomId);
-      }
-      return;
+    for(let attempt=0;attempt<2;attempt++){
+     if(!ticket||roomProfile?.token!==ticket||!roomProfile?.gm||currentSceneId!==id||!roomDraftAttached)throw Error('Scene changed during autosave.');
+     if(sceneAutosaveLiveConflict){
+      const conflict=sceneAutosaveLiveConflict;
+      if(!await recoverSceneAutosaveRevision(conflict))throw conflict.error;
+      sceneAutosaveLiveConflict=null;
+      if(roomProfile?.token!==ticket||currentSceneId!==id||!roomDraftAttached||roomState.sceneId!==id)
+       throw Error('Scene changed during autosave.');
      }
-     // JSON null is a stored value. Omit a key to represent an absent value.
-     const change={path};
-     if(before!==undefined)change.before=before;
-     if(after!==undefined)change.after=after;
-     if(roomId!==undefined)change.roomId=roomId;
-     changes.push(change);
-    };
-    for(const key of ['pieces','tokens','areas','view']){
-     const before=left[key],after=right[key];
-     if(['pieces','tokens','areas'].includes(key)&&Array.isArray(before)&&Array.isArray(after)){
-      const ids=items=>items.map(item=>item?.roomId);
-      const beforeIds=ids(before),afterIds=ids(after);
-      const stable=beforeIds.length===afterIds.length&&beforeIds.every((id,index)=>typeof id==='string'&&id&&id===afterIds[index])&&new Set(beforeIds).size===beforeIds.length;
-      if(stable)before.forEach((item,index)=>diff(item,after[index],[key,String(index)],item.roomId));
-      else diff(before,after,[key]);
-     }else diff(before,after,[key]);
+     const scene=scenes.find(item=>item.id===id);
+     if(!scene)return true;
+     if(roomState.sceneId!==id||roomPatchBusy||roomPatchPending||!roomBaseline||sceneDelta(roomBaseline,roomSnapshot()).length){
+      scheduleSceneAutosave(1500);return false;
+     }
+     const map=structuredClone({...scene.map,pieces,tokens,areas,view:savePanelView()});
+     const left=cleanMap(scene.map),right=cleanMap(map),changes=[];
+     const liveRevision=roomRevision;
+     if(!Number.isSafeInteger(liveRevision)||liveRevision<0)throw Error('The live scene has not synchronized yet.');
+     const diff=(before,after,path,roomId)=>{
+      if(same(before,after))return;
+      if(before&&after&&!Array.isArray(before)&&!Array.isArray(after)&&typeof before==='object'&&typeof after==='object'){
+       for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
+        diff(Object.hasOwn(before,key)?before[key]:undefined,Object.hasOwn(after,key)?after[key]:undefined,[...path,key],roomId);
+       }
+       return;
+      }
+      // JSON null is a stored value. Omit a key to represent an absent value.
+      const change={path};
+      if(before!==undefined)change.before=before;
+      if(after!==undefined)change.after=after;
+      if(roomId!==undefined)change.roomId=roomId;
+      changes.push(change);
+     };
+     for(const key of ['pieces','tokens','areas','view']){
+      const before=left[key],after=right[key];
+      if(['pieces','tokens','areas'].includes(key)&&Array.isArray(before)&&Array.isArray(after)){
+       const ids=items=>items.map(item=>item?.roomId);
+       const beforeIds=ids(before),afterIds=ids(after);
+       const stable=beforeIds.length===afterIds.length&&beforeIds.every((id,index)=>typeof id==='string'&&id&&id===afterIds[index])&&new Set(beforeIds).size===beforeIds.length;
+       if(stable)before.forEach((item,index)=>diff(item,after[index],[key,String(index)],item.roomId));
+       else diff(before,after,[key]);
+      }else diff(before,after,[key]);
+     }
+     if(!changes.length)return true;
+     if(roomProfile?.token!==ticket||currentSceneId!==id||!roomDraftAttached)throw Error('Scene changed during autosave.');
+     let result;
+     try{result=await roomRpc('saved_scene_autosave',{ticket,requested_scene:id,changes,live_revision:liveRevision})}
+     catch(error){
+      if(error?.kind!=='live_revision'||roomProfile?.token!==ticket||currentSceneId!==id||!roomDraftAttached)throw error;
+      sceneAutosaveLiveConflict={ticket,sceneId:id,revision:liveRevision,error};
+      if(attempt>0)throw error;
+      continue;
+     }
+     if(roomProfile?.token!==ticket)throw Error('GM session changed during autosave.');
+     if(!Number.isSafeInteger(result?.catalogVersion)||!Number.isSafeInteger(result.revision)||typeof result.changed!=='boolean')throw Error('Scene save returned an incomplete acknowledgment.');
+     // Do not advance the catalog CAS over unrelated edits by another GM.
+     if(result.changed===true&&result.catalogVersion===workspaceVersions.get(scenesKey)+1)workspaceVersions.set(scenesKey,result.catalogVersion);
+     scenes=scenes.map(item=>item.id===id?{...item,map}:item);
+     if(el('sceneDialog').open)renderScenes();
+     await storeValue(scenesKey,scenes,{skipWorkspace:true});
+     sceneAutosaveFailures=0;sceneAutosaveRetryAt=0;
+     const currentMap=cleanMap({pieces,tokens,areas,view:savePanelView()});
+     const sameTrackedMap=['pieces','tokens','areas','view'].every(key=>same(currentMap[key],right[key]));
+     if(currentSceneId===id&&(!sameTrackedMap||roomRevision!==liveRevision))sceneAutosaveAgain=true;
+     return true;
     }
-    if(!changes.length)return true;
-    if(roomProfile?.token!==ticket||currentSceneId!==id||!roomDraftAttached)throw Error('Scene changed during autosave.');
-    const attachedToLiveScene=roomDraftAttached&&roomState.sceneId===id&&roomState.testPreview!==true;
-    if(attachedToLiveScene&&liveRevision===null)throw Error('The live scene has not synchronized yet.');
-    const result=await roomRpc('saved_scene_autosave',{ticket,requested_scene:id,changes,live_revision:liveRevision});
-    if(roomProfile?.token!==ticket)throw Error('GM session changed during autosave.');
-    if(!Number.isSafeInteger(result.catalogVersion)||!Number.isSafeInteger(result.revision)||typeof result.changed!=='boolean')throw Error('Scene save returned an incomplete acknowledgment.');
-    // Do not advance the catalog CAS over unrelated edits by another GM.
-    if(result.changed===true&&result.catalogVersion===workspaceVersions.get(scenesKey)+1)workspaceVersions.set(scenesKey,result.catalogVersion);
-    scenes=scenes.map(item=>item.id===id?{...item,map}:item);
-    if(el('sceneDialog').open)renderScenes();
-    await storeValue(scenesKey,scenes,{skipWorkspace:true});
-    sceneAutosaveFailures=0;sceneAutosaveRetryAt=0;
-    const currentMap=cleanMap({pieces,tokens,areas,view:savePanelView()});
-    const sameTrackedMap=['pieces','tokens','areas','view'].every(key=>same(currentMap[key],right[key]));
-    if(currentSceneId===id&&(!sameTrackedMap||liveRevision!==null&&roomRevision!==liveRevision))sceneAutosaveAgain=true;
    }finally{savingScenes=false}
   }catch(error){
    console.error('Scene catalog autosave failed',error);
    message('Scene autosave failed: '+(error?.message||String(error))+'. Your changes remain in session recovery.');
    const catalogConflict=error?.message==='Saved scene changed on another device. Reload before saving.';
-   if(error?.transient&&!catalogConflict&&currentSceneId===id&&roomProfile?.gm&&roomDraftAttached){
+   if(error?.transient&&!catalogConflict&&currentSceneId===id&&roomProfile?.token===ticket&&roomProfile.gm&&roomDraftAttached){
     sceneAutosaveFailures=Math.min(sceneAutosaveFailures+1,6);
     const retryDelay=Math.min(20000,1200*2**(sceneAutosaveFailures-1));
     sceneAutosaveRetryAt=Date.now()+retryDelay;
