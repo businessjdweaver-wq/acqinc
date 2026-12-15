@@ -10,20 +10,28 @@ function unityBundleError(detail){
 function validateStudioUnityBundle(bytes,decompressLz4){
  if(bytes.length<50||!isStudioUnityBundle(bytes))throw unityBundleError('Expected a UnityFS .unity3d file.');
  const header=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
- if(header.getUint32(8)!==6)throw unityBundleError('This UnityFS version is unsupported.');
+ const format=header.getUint32(8),isFormat8=format===8;
+ if(format!==6&&!isFormat8)throw unityBundleError('This UnityFS version is unsupported.');
  const engineEnd=bytes.indexOf(0,12),revisionEnd=bytes.indexOf(0,engineEnd+1);
  if(engineEnd<13||revisionEnd<=engineEnd+1||revisionEnd>128||revisionEnd+21>bytes.length)
   throw unityBundleError('Invalid bundle header.');
  const version=new TextDecoder().decode(bytes.subarray(engineEnd+1,revisionEnd));
- if(!/^2019\.[1-3]\./.test(version))throw unityBundleError('Expected a Unity 2019.1–2019.3 tabletop bundle.');
+ if(isFormat8){
+  if(!/^6000\.0\.\d+f\d+$/.test(version))throw unityBundleError('Expected a Unity 6.0 tabletop bundle.');
+ }else if(!/^2019\.[1-3]\./.test(version))throw unityBundleError('Expected a Unity 2019.1–2019.3 tabletop bundle.');
  const base=revisionEnd+1;
  const packedInfo=header.getUint32(base+8),unpackedInfo=header.getUint32(base+12),flags=header.getUint32(base+16);
  const compression=flags&63;
+ const align16=offset=>Math.ceil(offset/16)*16;
+ const headerEnd=isFormat8?align16(base+20):base+20;
+ // In Unity 6, 0x200 marks padding before the first data block.
+ const allowedFlags=isFormat8?0x2c3:0xc3;
  if(header.getBigUint64(base)!==BigInt(bytes.length)||!packedInfo||packedInfo>unpackedInfo+1024||
-  unpackedInfo<20||unpackedInfo>65536||![0,2,3].includes(compression)||(flags&~0xc3)||!(flags&64))
+  unpackedInfo<20||unpackedInfo>65536||![0,2,3].includes(compression)||(flags&~allowedFlags)||!(flags&64))
   throw unityBundleError('Invalid or unsupported bundle metadata.');
- const infoAt=flags&128?bytes.length-packedInfo:base+20;
- if(infoAt<base+20||infoAt+packedInfo>bytes.length)throw unityBundleError('Truncated bundle metadata.');
+ const infoAtEnd=(flags&128)!==0;
+ const infoAt=infoAtEnd?bytes.length-packedInfo:headerEnd;
+ if(infoAt<headerEnd||infoAt+packedInfo>bytes.length)throw unityBundleError('Truncated bundle metadata.');
  const packed=bytes.subarray(infoAt,infoAt+packedInfo);
  const infoBytes=compression?decompressLz4(packed,unpackedInfo):packed;
  if(infoBytes.length!==unpackedInfo)throw unityBundleError('Invalid metadata size.');
@@ -31,17 +39,19 @@ function validateStudioUnityBundle(bytes,decompressLz4){
  const blockCount=info.getUint32(16);
  if(blockCount<1||blockCount>1024||20+blockCount*10+4>infoBytes.length)throw unityBundleError('Invalid block count.');
  let offset=20,expanded=0,compressed=0;
- const dataAt=base+20+(flags&128?0:packedInfo);
+ const dataStart=infoAtEnd?headerEnd:infoAt+packedInfo;
+ const dataAt=flags&512?align16(dataStart):dataStart;
+ const dataEnd=infoAtEnd?infoAt:bytes.length;
  for(let i=0;i<blockCount;i++,offset+=10){
   const size=info.getUint32(offset),stored=info.getUint32(offset+4),type=info.getUint16(offset+8)&63;
   const start=dataAt+compressed;
-  if(!size||!stored||![0,1,2,3].includes(type)||(type===0&&size!==stored)||start+stored>bytes.length)
+  if(!size||!stored||![0,1,2,3].includes(type)||(type===0&&size!==stored)||start+stored>dataEnd)
    throw unityBundleError('Unsupported data block.');
   if(type===1&&(stored<=5||header.getUint32(start+1,true)>unityMiniatureBundleLimit))
    throw unityBundleError('LZMA dictionary exceeds the expansion limit.');
   expanded+=size;compressed+=stored;
  }
- if(expanded>unityMiniatureBundleLimit||compressed!==bytes.length-base-20-packedInfo)
+ if(expanded>unityMiniatureBundleLimit||compressed!==dataEnd-dataAt)
   throw unityBundleError('Bundle exceeds the expansion limit or is truncated.');
  const files=info.getUint32(offset);
  if(files<1||files>8)throw unityBundleError('Unsupported number of embedded files.');
