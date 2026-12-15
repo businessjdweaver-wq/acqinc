@@ -40,7 +40,7 @@ test('a room patch stays pending through an older poll and its post-publish ackn
   roomState: { sceneId: 'room' }, currentSceneId: 'room', roomBaseline: baseline,
   roomRevision: 4, roomRetryAt: 0, roomPatchBusy: false, roomPatchPending: false,
   roomPatchFailures: 0, gmAmbientPending: null, roomPollTask: olderPoll, roomPatchAcknowledged: null,
-  navigator: { onLine: true }, roomSnapshot: () => ({}), sceneDelta: () => changes,
+  navigator: { onLine: true }, roomSnapshot: () => ({}), sceneDelta: () => state.roomRevision===4?changes:[],
   inheritStandeeOwners: async () => {},
   roomRpc: async (name, args) => { calls.push(name); assert.equal(args.requested_scene, 'room'); assert.equal(args.payload.revision, 4); },
   pollRoom: () => { calls.push('sync'); return acknowledgment; },
@@ -64,6 +64,31 @@ test('a room patch stays pending through an older poll and its post-publish ackn
  assert.deepEqual(calls, ['publish', 'sync', 'autosave']);
  assert.equal(state.roomPatchBusy, false);
  assert.equal(state.roomPatchPending, false);
+});
+
+test('lighting-only patches preserve map geometry and count toward the shared revision', () => {
+ const context=vm.createContext({structuredClone});
+ const helpers=source.slice(source.indexOf('function canonicalSceneValue('),source.indexOf('function applySceneChange('));
+ const continuity=source.slice(source.indexOf('function hasCompleteRoomDeltas('),source.indexOf('function reconcileRoomPatchSnapshot('));
+ vm.runInContext(helpers+continuity,context);
+ const prior={roomId:'appearance',shape:'appearance',appearance:{ambient:{level:1},fogOfWar:true,wallPaths:[{id:'wall'}]}};
+ const local=structuredClone(prior);
+ const next=structuredClone(prior);
+ next.appearance.ambient.level=2;
+ const settings=JSON.parse(JSON.stringify(context.compactAppearanceSettings(prior,next)));
+ assert.deepEqual(settings,{ambient:{level:2}});
+ const event={kind:'lighting',body:{revision:5,areaId:'appearance',settings}};
+ assert.equal(context.hasCompleteRoomDeltas({revision:5,events:[event]},4),true);
+ assert.equal(context.hasCompleteRoomDeltas({revision:5,events:[]},4),false);
+ context.mergeRoomLightingSettings(local,prior,settings);
+ assert.equal(local.appearance.ambient.level,2);
+ assert.deepEqual(local.appearance.wallPaths,[{id:'wall'}]);
+ assert.equal(local.appearance.fogOfWar,true);
+ local.appearance.ambient.level=3;
+ context.mergeRoomLightingSettings(local,next,{ambient:{level:4}});
+ assert.equal(local.appearance.ambient.level,3,'a later local change stays pending');
+ next.appearance.wallPaths[0].id='other-wall';
+ assert.equal(context.compactAppearanceSettings(prior,next),null);
 });
 
 test('a gap snapshot uses the accepted room patch as its merge base', () => {
