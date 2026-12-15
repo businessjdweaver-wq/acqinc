@@ -127,12 +127,16 @@ function showDungeonFlowchart(run){
     await roomRpc('dungeon_activate',{...args,...confirmation});
     selection.hidden=true;
     if(roomPollTask)await roomPollTask;
-    // Refresh the two records changed by this transaction before attaching the destination.
-    const affected=[...new Set([confirmation.expected_source,id].filter(Boolean))];
-    const records=await Promise.all(affected.map(requested_scene=>roomRpc('saved_scene',{ticket,operation:'load',requested_scene})));
-    const replacements=new Map(records.map(record=>[record.scene.id,record.scene]));
-    scenes=scenes.map(item=>replacements.get(item.id)??item);
     const refreshed=await refreshSceneCatalog();
+    if(roomProfile?.token!==ticket)return;
+    if(!refreshed){
+     // If the catalog read fails, recover the transferred scenes before attaching.
+     const affected=[...new Set([confirmation.expected_source,id].filter(Boolean))];
+     const records=await Promise.all(affected.map(requested_scene=>roomRpc('saved_scene',{ticket,operation:'load',requested_scene})));
+     if(roomProfile?.token!==ticket)return;
+     const replacements=new Map(records.map(record=>[record.scene.id,record.scene]));
+     scenes=scenes.map(item=>replacements.get(item.id)??item);
+    }
     viewRoomScene(id);
     await pollRoom();
     for(const [sceneId,card] of cards){

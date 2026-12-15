@@ -88,7 +88,7 @@ test('door detail texture precedes graphics quality fallback while fog still tak
  assert.ok(start>=0&&end>start);
  assert.ok(method.indexOf('if(face.rememberedFog||face.flatColumn)return null;')>=0);
  assert.ok(method.indexOf('studioWebGLDoorUV(face.world)')>0);
- assert.ok(method.indexOf('if(preferences.graphicsQuality===3)return null;')>
+ assert.ok(method.indexOf('if(preferences.graphicsQuality===3&&!face.pathWall)return null;')>
   method.indexOf('studioWebGLDoorUV(face.world)'));
  assert.ok(method.includes('if(image)return {image,uv:doorUV};'));
 });

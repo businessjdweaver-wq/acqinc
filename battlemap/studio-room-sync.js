@@ -26,7 +26,7 @@ async function roomRpc(name,args,accessToken){
  const rpcBase=name==='saved_scene'||name==='saved_scene_autosave'||name==='journal_grant'?roomApi.replace(/room_$/,''):sceneAction?roomApi.replace(/room_$/,'scene_'):roomApi;
  let response;
  try{
-  response=await fetch(rpcBase+name,{method:'POST',headers:{apikey:roomKey,'Content-Type':'application/json',...(accessToken?{Authorization:'Bearer '+accessToken}:{})},body:JSON.stringify(args),signal:AbortSignal.timeout(name==='workspace'?20000:12000)});
+  response=await fetch(rpcBase+name,{method:'POST',headers:{apikey:roomKey,'Content-Type':'application/json',...(accessToken?{Authorization:'Bearer '+accessToken}:{})},body:JSON.stringify(args),signal:AbortSignal.timeout(name==='workspace'||name==='workspace_read'?20000:12000)});
  }catch(error){
   if(error.name==='TimeoutError'||error.name==='AbortError')throw roomProblem('The session request timed out.','timeout',true);
   throw roomProblem('Could not reach the session server. Check your connection.','network',true);
@@ -46,6 +46,7 @@ async function roomRpc(name,args,accessToken){
   }
  }
  if(!response.ok){
+  if(name==='workspace_read'&&response.status===404&&data?.code==='PGRST202')throw roomProblem('Versioned workspace reads are unavailable.','workspace_read_missing');
   console.error('Battlemap room request failed',name,response.status,data?.code);
   if(response.status===401)throw roomProblem('Session authentication failed.','authentication');
   if(name==='dungeon_entry'&&response.status===404)throw roomProblem('Party-average entry needs the dungeon-run database migration before it can be used in this shared session.','request');
@@ -1126,6 +1127,7 @@ async function syncRoomOnce(){
 const workspaceKeys=new Set([scenesKey,sceneFoldersKey,standeeLibraryKey,componentKey,accountCatalogKey]);
 let workspaceLoad=null,workspaceQueue=Promise.resolve(),preferenceTimer,workspaceRetryTimer=null,workspaceFailures=0;
 const workspaceVersions=new Map();
+let workspaceCatalog=null;
 function workspacePreferences(){return {...preferences,dmLaptopPlay,terrainLocked,topDown,pathKey}}
 function saveWorkspaceItem(key,value,reportError=false){
  if(!roomProfile?.gm)return Promise.resolve(true);
@@ -1144,19 +1146,49 @@ function saveWorkspaceItem(key,value,reportError=false){
  });
  workspaceQueue=save.catch(()=>false);return save;
 }
+async function readWorkspace(ticket,catalogOnly=false){
+ const cached=workspaceCatalog?.ticket===ticket?workspaceCatalog:null;
+ let result;
+ try{
+  result=await roomRpc('workspace_read',{ticket,catalog_only:catalogOnly,
+   known_catalog_version:cached?.version??null,
+   known_scene_versions:cached?Object.fromEntries(cached.versions):null});
+ }catch(error){
+  if(error.kind!=='workspace_read_missing')throw error;
+  return {items:await roomRpc('workspace',{ticket}),catalog:null};
+ }
+ const {items,catalog}=result;
+ if(catalog===null)return {items,catalog};
+ if(!Number.isSafeInteger(catalog?.version))throw Error('Invalid saved scene catalog version.');
+ if(catalog.version===cached?.version)return {items,catalog:cached};
+ if(!Array.isArray(catalog.records)||!Array.isArray(catalog.changed))throw Error('Incomplete saved scene catalog.');
+ const changed=new Map(catalog.changed.map(scene=>[scene.id,scene]));
+ const versions=new Map(),records=new Map();
+ for(const {id,version} of catalog.records){
+  const record=changed.get(id)??(cached?.versions.get(id)===version?cached.records.get(id):null);
+  if(!record||versions.has(id))throw Error('Incomplete saved scene catalog.');
+  versions.set(id,version);records.set(id,record);
+ }
+ return {items,catalog:{ticket,version:catalog.version,versions,records}};
+}
+function applyWorkspaceCatalog({items,catalog},ticket){
+ const item=items[scenesKey];
+ const version=catalog?.version??item?.version;
+ if(roomProfile?.token!==ticket||!Number.isSafeInteger(version)||version<(workspaceVersions.get(scenesKey)??0))return false;
+ if(!catalog&&!Array.isArray(item.value))return false;
+ // Keep the last server snapshot separate from the editor's mutable scene objects.
+ scenes=catalog?structuredClone([...catalog.records.values()]):item.value;
+ workspaceCatalog=catalog;
+ workspaceVersions.set(scenesKey,version);
+ return true;
+}
 async function refreshSceneCatalog(){
- if(!roomProfile?.gm||savingScenes)return true;
+ if(!roomProfile?.gm||savingScenes)return false;
  const ticket=roomProfile.token,previous=scenes;
  try{
-  const remote=await roomRpc('workspace',{ticket});
-  const item=remote?.[scenesKey];
-  if(roomProfile?.token!==ticket||scenes!==previous||savingScenes)return true;
-  if(!Array.isArray(item?.value)||!Number.isSafeInteger(item.version))return false;
-  if(item.version>=(workspaceVersions.get(scenesKey)??0)){
-   scenes=item.value;
-   workspaceVersions.set(scenesKey,item.version);
-  }
-  return true;
+  const result=await readWorkspace(ticket,true);
+  if(roomProfile?.token!==ticket||scenes!==previous||savingScenes)return false;
+  return applyWorkspaceCatalog(result,ticket);
  }catch{return false}
 }
 function queueWorkspacePreferences(){
@@ -1166,18 +1198,21 @@ function queueWorkspacePreferences(){
 }
 async function loadWorkspace(ticket){
  try{
-  const remote=await roomRpc('workspace',{ticket});
+  const result=await readWorkspace(ticket),remote=result.items;
   const local=new Map([[scenesKey,scenes],[sceneFoldersKey,sceneFolders],[standeeLibraryKey,standeeLibrary],
    [componentKey,componentTemplates],[accountCatalogKey,[...accountCatalog.values()]],['preferences',workspacePreferences()]]);
   for(const [key,value] of local){
    if(roomProfile?.token!==ticket)return;
+   if(key===scenesKey&&(result.catalog||remote[key])){
+    applyWorkspaceCatalog(result,ticket);
+    continue;
+   }
    if(!remote[key]){
     const result=await roomRpc('workspace',{ticket,item_key:key,item_value:value,expected_version:0});
     workspaceVersions.set(key,result.version);
    }else workspaceVersions.set(key,remote[key].version);
   }
   if(roomProfile?.token!==ticket)return;
-  if(remote[scenesKey])scenes=remote[scenesKey].value;
   if(remote[sceneFoldersKey])sceneFolders=remote[sceneFoldersKey].value;
   if(el('sceneDialog').open)renderScenes();
   if(remote[standeeLibraryKey])standeeLibrary=remote[standeeLibraryKey].value;
@@ -1285,6 +1320,7 @@ campaignSpellButtons[0].onclick=()=>changeCampaignSpellSharing('share');
 campaignSpellButtons[1].onclick=()=>changeCampaignSpellSharing('unshare');
 
 function enterRoom(profile){
+ if(workspaceCatalog?.ticket!==profile.token)workspaceCatalog=null;
  if(el('scenePauseIndicator'))el('scenePauseIndicator').hidden=true;
  sessionStorage.removeItem('battlemap.signOutNotice');
  if(roomProfile?.token!==profile.token&&typeof resetSharedStandeeBaseCache==='function')resetSharedStandeeBaseCache();
