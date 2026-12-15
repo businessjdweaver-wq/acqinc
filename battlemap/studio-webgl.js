@@ -602,7 +602,7 @@ function openStudioGraphicsDiagnostics(){
 let studioWebGLBoundedCapture=false;
 function studioWebGLCoverageContains(coverage,view){
  if(!coverage)return true;
- return coverage.angle===view.angle&&coverage.tilt===view.tilt&&coverage.zoom===view.zoom&&
+ return coverage.topDown===view.topDown&&coverage.angle===view.angle&&coverage.tilt===view.tilt&&coverage.zoom===view.zoom&&
   coverage.width===view.width&&coverage.height===view.height&&
   Math.abs(coverage.panX-view.panX)<=coverage.margin&&Math.abs(coverage.panY-view.panY)<=coverage.margin;
 }
@@ -611,7 +611,7 @@ function studioWebGLCaptureMargin(){
  return studioWebGLBoundedCapture==='post move'?Math.ceil(Math.min(W,H)*.2):Math.ceil(Math.max(W,H)*.25);
 }
 function studioWebGLView(){
- return {angle,tilt,zoom,panX,panY,width:canvas.clientWidth,height:canvas.clientHeight};
+ return {angle,tilt,zoom,panX,panY,topDown,width:canvas.clientWidth,height:canvas.clientHeight};
 }
 const studioWebGLCameraAction=/^(Camera (pan|rotation|zoom|settled|focus|elevation focus)|Compass rotation|Test: (Orbit|Pan|Zoom)( .*)?)$/;
 const studioWebGLColors=new Map();
@@ -728,7 +728,7 @@ function disableStudioWebGL(text){
  studioGraphicsRecoveryEvent('failed',{message:String(text),outcome:'render-failure'});
 }
 function studioWebGLUnavailableReason(){
- if(!playing||topDown)return 'WebGL is available in 3D Play.';
+ if(!playing)return 'WebGL is available in Play.';
  if(floorEdit||floorSceneEditing||windowPreview)return 'Finish the current edit to switch renderers.';
  const appearance=areas.find(area=>area.shape==='appearance')?.appearance;
  if(appearance?.mapComposerPieces?.length)
@@ -740,7 +740,7 @@ function studioWebGLUnavailableReason(){
 }
 function studioWebGLKey(){
  // A camera-only draw can reuse only the last authoritative scene inputs.
- return [currentSceneId,roomProfile,roomRevision,pieces,areas,tokens,gmVisionObserver(),
+ return [currentSceneId,roomProfile,roomRevision,pieces,areas,tokens,gmVisionObserver(),topDown,
   gmIgnoreLighting,playerFogOverview(),preferences.fogMemory,showThroughTerrain,playerShowAllies,focusCutaway,cutawayHeight,preferences.graphicsQuality,enhancedMiniatureFinishesEnabled(),localGridOverride,portcullisViewKey()];
 }
 function studioWebGLColor(value){
