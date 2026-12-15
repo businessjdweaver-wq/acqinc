@@ -4,7 +4,7 @@ const roomKey="sb_publishable_eKBLY77ZQR4GKCKAuuMu_g_NCYupdt1";
 let restoreActiveRoom=false;
 let roomProfile=null,roomRevision=-1,roomState={},roomMoving=false,roomDraftTitle='Battlemap',roomDraftAttached=false;
 const roomBackoff=(failures,base=450)=>Math.round(Math.min(20000,base*2**Math.min(6,Math.max(0,failures-1)))*(.8+Math.random()*.4));
-let roomFailureCount=0,roomRetryAt=0,roomPatchPending=false,roomPatchFailures=0;
+let roomFailureCount=0,roomRetryAt=0,roomPatchPending=false,roomPatchFailures=0,roomPatchAcknowledged=null;
 function roomConnection(label,issue=false){
  const indicator=el('roomConnection');
  if(indicator.textContent!==label)indicator.textContent=label;
@@ -58,6 +58,10 @@ async function roomRpc(name,args,accessToken){
  }
  if(!data)throw roomProblem('The session server returned an incomplete response.','network',true);
  if(data.error){
+  if(name==='saved_scene_autosave'){
+   if(data.error==='The live scene revision changed. Try autosave again.')throw roomProblem(data.error,'live_revision',true);
+   if(data.error==='Saved scene changed on another device. Reload before saving.')throw roomProblem(data.error,'catalog_conflict');
+  }
   const kind=/scene changed|workspace changed|revision/i.test(data.error)?'conflict':
    /session expired|password|choose your profile/i.test(data.error)?'authentication':
    /does not have|unavailable|sign in as gm|not allowed/i.test(data.error)?'authorization':'request';
@@ -347,30 +351,37 @@ async function inheritStandeeOwners(placements){
 async function flushRoomPatch(){
  if(roomPatchBusy||!roomProfile?.gm||!roomDraftAttached||!roomBaseline||currentSceneId!==roomState.sceneId)return;
  if(roomRetryAt>Date.now()){scheduleRoomPatch();return}
- const baseline=roomBaseline,revision=roomRevision;
+ const baseline=roomBaseline,revision=roomRevision,ticket=roomProfile.token,sceneId=currentSceneId;
+ const attached=()=>roomProfile?.token===ticket&&roomDraftAttached&&currentSceneId===sceneId&&roomState.sceneId===sceneId;
  const changes=sceneDelta(baseline,roomSnapshot());
  if(!changes.length){roomPatchPending=false;roomPatchFailures=0;gmAmbientPending=null;return}
  roomPatchPending=true;
  if(!navigator.onLine){roomConnection('Offline — changes pending',true);queueRecovery();return}
  roomPatchBusy=true;
- let retry=false;
+ let retry=false,published=false;
  try{
   const existingIds=new Set((baseline.tokens||[]).map(t=>t.roomId));
   await inheritStandeeOwners(changes.filter(change=>change.bucket==='tokens'&&!existingIds.has(change.id)).map(change=>change.item));
-  await roomRpc('publish',{ticket:roomProfile.token,operation:'patch',payload:{revision,changes}});
-  if(roomBaseline===baseline&&roomRevision===revision)
-   for(const change of changes)applySceneChange(baseline,change);
-  roomPatchFailures=0;roomPatchPending=false;retry=true;
-  // Persist the acknowledged live state into the scene catalog as well.
-  scheduleSceneAutosave(800);
+  if(!attached())return;
+  await roomRpc('publish',{ticket,requested_scene:sceneId,operation:'patch',payload:{revision,changes}});
+  if(attached()&&roomBaseline===baseline&&roomRevision===revision)
+   roomPatchAcknowledged={ticket,sceneId,baseline,revision,changes};
+  roomPatchFailures=0;retry=true;published=true;
   if(gmAmbientPending&&changes.some(c=>c.bucket==="areas"&&canonicalSceneValue(c.item?.appearance?.ambient)===canonicalSceneValue(gmAmbientPending))){gmAmbientPending=null;message("Scene lighting synchronized.");}
  }catch(error){
   message(error.message);retry=!!error.transient;
   if(retry){roomPatchFailures++;roomConnection(navigator.onLine?'Reconnecting':'Offline — changes pending',true)}
   else roomConnection('Connection failed',true);
  }finally{
-  roomPatchBusy=false;
-  await pollRoom();
+  // A poll already in flight may have read the pre-publish revision. Keep
+  // autosave blocked until a new read can acknowledge the patch and revision.
+  try{
+   if(roomPollTask)await roomPollTask;
+   if(attached()&&await pollRoom()&&published&&attached()){
+    roomPatchPending=false;
+    scheduleSceneAutosave(800);
+   }
+  }finally{roomPatchBusy=false}
   if(retry)scheduleRoomPatch(roomPatchFailures?roomBackoff(roomPatchFailures):180);
  }
 }
@@ -707,6 +718,19 @@ function hasCompleteRoomDeltas(update,revision){
  }
  return revision===update.revision;
 }
+function reconcileRoomPatchSnapshot(update){
+ const acknowledged=roomPatchAcknowledged;
+ if(!acknowledged)return;
+ if(acknowledged.ticket!==roomProfile?.token||acknowledged.sceneId!==update.sceneId||
+    acknowledged.baseline!==roomBaseline||acknowledged.revision!==roomRevision){
+  roomPatchAcknowledged=null;return;
+ }
+ if(update.revision<=roomRevision)return;
+ // A gap snapshot has no ordered events for this write. Use the accepted
+ // edits as the merge base so the snapshot can supersede them.
+ if(update.scene)for(const change of acknowledged.changes)applySceneChange(roomBaseline,change);
+ roomPatchAcknowledged=null;
+}
 let roomPollTask=null,roomPollTimer=null;
 const seenRoomPings=new Map();
 function queueRoomPoll(delay=130){
@@ -723,6 +747,19 @@ function pollRoom(){
   if(roomSyncAgain){roomSyncAgain=false;queueRoomPoll()}
  });
  return roomPollTask;
+}
+async function recoverSceneAutosaveRevision({ticket,sceneId,revision}){
+ const attached=()=>roomProfile?.token===ticket&&roomProfile.gm&&roomDraftAttached&&
+  !restoreActiveRoom&&currentSceneId===sceneId&&roomState.sceneId===sceneId&&requestedRoomScene===sceneId;
+ const recovered=()=>attached()&&!!roomBaseline&&Number.isSafeInteger(roomRevision)&&roomRevision>revision;
+ if(!attached())return false;
+ if(recovered())return true;
+ // Let an existing delta read satisfy recovery before requesting another.
+ if(roomPollTask)await roomPollTask;
+ if(recovered())return true;
+ if(!attached())return false;
+ await pollRoom();
+ return recovered();
 }
 function isDungeonRunScene(sceneId){
  const scene=scenes.find(item=>item.id===sceneId);
@@ -885,6 +922,7 @@ async function syncRoomOnce(){
    if(update.scene||!ready)restoreActiveRoom=false;
    if(update.scene&&roomDraftAttached)scheduleRoomPatch();
    preloadQueuedScenes();
+   reconcileRoomPatchSnapshot(update);
    if(update.scene&&roomDraftAttached){
     const remotePlayerAreas=(update.scene.areas||[]).filter(area=>area.areaOwner);
     const remotePlayerIds=new Set(remotePlayerAreas.map(area=>area.roomId));

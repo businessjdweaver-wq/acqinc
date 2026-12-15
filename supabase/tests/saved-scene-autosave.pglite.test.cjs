@@ -129,3 +129,33 @@ test('legacy JSON and scene-only changes round-trip, keeping missing and null di
  assert.equal((await save(changes, { live: null })).changed, false);
  assert.deepEqual(await read(), saved);
 });
+
+test('wall-path door edits, placement and subsequent edits persist across shared encounter revisions', async t => {
+ const { db, save, read } = await fixture(t);
+ const originalDoor = { kind: 'Door', at: 0.25, width: 1, material: 'Wood', doorStyle: 'single' };
+ const wall = { id: 'wall', nodes: [{ p: [0, 0] }, { p: [8, 0] }], openings: [originalDoor] };
+ const appearance = { roomId: 'appearance', shape: 'appearance', wallPaths: [wall] };
+ const areas = [...scene.map.areas, appearance];
+ await db.query("update battlemap_room.saved_scene_records set scene=jsonb_set(scene, '{map,areas}', $1) where scene_id='encounter'",
+  [JSON.stringify(areas)]);
+
+ const patchWall = (before, after) => ({
+  path: ['areas', '1', 'wallPaths'], roomId: 'appearance', before: [before], after: [after],
+ });
+ const editedDoor = { ...originalDoor, material: 'Iron' };
+ const edited = { ...wall, openings: [editedDoor] };
+ assert.equal((await save([patchWall(wall, edited)])).changed, true);
+ assert.deepEqual((await read()).scene.map.areas[1].wallPaths, [edited]);
+
+ const placedDoor = { ...originalDoor, at: 0.75 };
+ const placed = { ...edited, openings: [...edited.openings, placedDoor] };
+ await db.exec("update battlemap_room.encounters set revision=16 where scene_id='encounter'");
+ assert.match((await save([patchWall(edited, placed)])).error, /live scene revision changed/);
+ assert.deepEqual((await read()).scene.map.areas[1].wallPaths, [edited]);
+ assert.equal((await save([patchWall(edited, placed)], { live: 16 })).changed, true);
+
+ const finished = { ...placed, openings: [editedDoor, { ...placedDoor, material: 'Stone', doorStyle: 'double' }] };
+ assert.match((await save([patchWall(placed, finished)], { live: null })).error, /live scene revision changed/);
+ assert.equal((await save([patchWall(placed, finished)], { live: 16 })).changed, true);
+ assert.deepEqual((await read()).scene.map.areas, [areas[0], { ...appearance, wallPaths: [finished] }]);
+});
