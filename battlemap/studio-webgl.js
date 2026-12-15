@@ -898,7 +898,8 @@ function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
   const image=studioWebGLDoorTile(face);
   if(image)return {image,uv:doorUV};
  }
- if(preferences.graphicsQuality===3)return null;
+ // Authored wall finishes are part of the scene, not optional terrain detail.
+ if(preferences.graphicsQuality===3&&!face.pathWall)return null;
  const {world,p,capPattern,sidePattern}=face,edge=face.edge??4;
  const flat=world.every(point=>Math.abs(point[2]-world[0][2])<1e-6);
  const groundTop=!p||face.z!==null&&p.groundSurface;
