@@ -1316,10 +1316,11 @@ function studioWebGLMiniatures(candidates,{showLighting,blockers}){
   (playing&&tokens.includes(selected)&&selected?.type==='standee'?selected:null);
  const ordered=orderStudioWebGLMiniatureCandidates(candidates,focal,token=>point(...basePoint(token)),[W/2,H/2]);
  for(const token of ordered){
-  if(topDown||token.incognito||invisibleEnemyForPlayer(token)||token.conditions?.includes('dead')||
+  if(token.incognito||invisibleEnemyForPlayer(token)||token.conditions?.includes('dead')||
    !visiblePiece(token)||standeeObscured(token)||dimensionDoorHidden.has(token.roomId))continue;
   const settings=sceneMiniatureSettings(token);
   if(!settings){
+   if(topDown)continue;
    const look=activeStandeeLook(token);
    const legacyBase=look?.base?miniatureBaseSettings({base:look.base}):null;
    const base=standeeBaseWithSharedOverride(token,legacyBase);
