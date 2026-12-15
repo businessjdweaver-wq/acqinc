@@ -125,3 +125,56 @@ test('WebGL shader composites custom pattern alpha over the wall base with its o
   assert.match(webgl, /materialCutout>2\.5\?art\.a\*clamp\(materialCutout-3\.,0\.,1\.\):art\.a/);
   assert.match(webgl, /material\?\.opacity!==undefined\?3\+Math\.max\(0,Math\.min\(1,material\.opacity\)\)/);
 });
+
+test('WebGL rejects an empty wall atlas layer and retries before caching it', () => {
+  const image = { src: 'https://patterns.test/wall.webp' };
+  const expected = new Uint8Array([0, 0, 0, 255]);
+  let layer = new Uint8Array(4);
+  let dropCount = 2;
+  let framebuffer = 'previous';
+  const redraws = [];
+  const timers = [];
+  const gl = {
+    FRAMEBUFFER_COMPLETE: 1,
+    isContextLost: () => false,
+    activeTexture() {},
+    bindTexture() {},
+    texSubImage3D(...args) {
+      assert.equal(args.length, 11);
+      if (dropCount-- <= 0) layer = args.at(-1).slice();
+    },
+    createFramebuffer: () => 'readback',
+    getParameter: () => framebuffer,
+    bindFramebuffer(_target, value) { framebuffer = value; },
+    framebufferTextureLayer() { assert.equal(framebuffer, 'readback'); },
+    checkFramebufferStatus: () => gl.FRAMEBUFFER_COMPLETE,
+    readPixels(...args) { args.at(-1).set(layer); }
+  };
+  const sandbox = {
+    gl, atlas: {}, tileSize: 1, tiles: new Map(), contextId: 'renderer',
+    wallUploadReadbackFbo: null, wallUploadRetryTimer: null, studioWebGLFrame: {},
+    wallUploadFailures: new WeakMap(), wallUploadRetryImages: new Set(),
+    wallProbeArmed: false, probeErrors: () => [],
+    studioWebGL: { contextId: 'renderer' }, studioWebGLEnabled: true, layer: { hidden: false },
+    setTimeout(callback) { timers.push(callback); return timers.length; },
+    draw(action) { redraws.push(action); }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(functionBlock(webgl, 'readAtlasLayer', 'probeAtlas') +
+    functionBlock(webgl, 'redrawStudioWallPattern', 'studioGraphicsRecoveryEvent'), sandbox);
+  assert.equal(sandbox.uploadWallPattern(image, 0, expected, false), -1);
+  assert.equal(sandbox.tiles.has(image), false);
+  assert.equal(sandbox.wallUploadFailures.get(image), 'waiting');
+  assert.equal(framebuffer, 'previous');
+  assert.equal(timers.length, 1);
+
+  timers[0]();
+  assert.equal(sandbox.studioWebGLFrame, null);
+  assert.deepEqual(redraws, ['Wall pattern upload retry']);
+  assert.equal(sandbox.wallUploadFailures.get(image), 'retry');
+  assert.equal(sandbox.uploadWallPattern(image, 0, expected, true), 0);
+  assert.equal(sandbox.tiles.get(image), 0);
+  assert.equal(sandbox.wallUploadFailures.has(image), false);
+  assert.equal(framebuffer, 'previous');
+  assert.equal(timers.length, 1);
+});
