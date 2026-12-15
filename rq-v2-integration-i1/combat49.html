@@ -4229,8 +4229,9 @@ const SWIPE_THRESHOLD=23;
 let specialHoldTimer=null,specialHoldTriggered=false;
 function isInspectableSpecial(t){return !!(t&&(t.threeStarStatus||t.minionCountdown||t.corvinEcho||t.smoke||t.special||t.effectFortified||t.fortified||t.sporeSlumber||t.sporeBloom||t.lumberFire||isAshenFire(t)||t.sluiceGear||t.sluiceWaterlock||t.groveRoot||t.groveVillager||t.towerBrazier||t.trap||t.rat||t.lore||t.hay||t.hiddenTrap));}
 function dismissSpecialTileModal(){const modal=$('specialTileModal');modal.classList.add('hidden');modal.style.display='none';}
+function boardPowerTargetActive(){return !!(pendingCardPattern||threeStarPick||target||convertTarget||lineTarget||backgroundTarget||supportTarget||ashenBrigadeTarget||lumberTarget||merrixLightningTarget||enemyTarget);}
 function openSpecialTileModal(t){
- if(!isInspectableSpecial(t))return;
+ if(boardPowerTargetActive()||!isInspectableSpecial(t))return;
  const title=$('specialTileModalTitle'),body=$('specialTileModalBody');
  if(t.threeStarStatus){const cd=t.threeStarStatus;title.textContent='⏳ '+cd.name;body.textContent=''+cd.remaining+' enemy turn(s) remaining. '+(t.locked?'Countdown paused while locked. ':'')+(cd.kind==='ash'?'On expiry, restore up to '+cd.amount+' HP to the most wounded ally. ':'The effect can end early when used. ')+'Matching or removing the tile ends the effect.';}
  else if(t.minionCountdown){const cd=t.minionCountdown;title.textContent='⏳ '+cd.power.name+' · '+(enemies[cd.owner]?.name||'Minion');body.textContent=(t.locked?'Paused while locked. ':'')+'Detonates in '+cd.remaining+' enemy turn(s). '+RQMinionWaves.describe(cd.power,labels)+' Match or remove this tile, defeat its owner, or counterspell the activation to prevent it.';}
@@ -4274,13 +4275,14 @@ board.addEventListener('pointerdown',e=>{
  if(e.button!==undefined&&e.button!==0)return;
  if(tileAtPointerEvent(e))e.preventDefault();
  const t=tileAtPointerEvent(e);
+ cancelSpecialHold();specialHoldTriggered=false;
  if(tileDevMode&&t){e.preventDefault();e.stopPropagation();swipeGesture=null;suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);void handleTileDevPick(t);return;}
  if(threeStarPick&&t){e.preventDefault();e.stopPropagation();swipeGesture=null;suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);resolveThreeStarTile(t);return;}
  if(pendingCardPattern&&t){e.preventDefault();e.stopPropagation();suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);void commitCardPatternCenter(t);return;}
  if(!t||ended||busy||side!=='player'||enemyTarget)return;
- if(target||convertTarget||lineTarget||backgroundTarget){swipeGesture=null;return;}
+ if(boardPowerTargetActive()){swipeGesture=null;suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);void pick(t);return;}
  specialHoldTriggered=false;cancelSpecialHold();
- if(isInspectableSpecial(t))specialHoldTimer=setTimeout(()=>{specialHoldTimer=null;specialHoldTriggered=true;swipeGesture=null;openSpecialTileModal(t);},550);
+ if(isInspectableSpecial(t))specialHoldTimer=setTimeout(()=>{specialHoldTimer=null;if(boardPowerTargetActive())return;specialHoldTriggered=true;swipeGesture=null;openSpecialTileModal(t);},550);
  swipeGesture={id:e.pointerId,t,x:e.clientX,y:e.clientY,moved:false};
  try{board.setPointerCapture(e.pointerId);}catch(_){}
 });
@@ -4498,6 +4500,7 @@ $('tileDevGrant').onclick=()=>{if(ended||$('game').classList.contains('hidden'))
 async function pick(t){
  if(threeStarPick){resolveThreeStarTile(t);return;}
  if(ashenBrigadeTarget){extinguishAshenFire(t);return;}
+ if(pendingCardPattern){await commitCardPatternCenter(t);return;}
  if(isAshenFire(t)){
   if(t.ashenMobileFire&&!t.ashenStationaryFire&&backgroundTarget&&side==='player'&&!enemyTarget&&party[backgroundTarget.i]?.powers[backgroundTarget.j]?.[4]==='consume-special'){await pickBackgroundTarget(t);return;}
   if(!busy&&!ended){
