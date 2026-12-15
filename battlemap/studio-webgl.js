@@ -144,7 +144,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  function tileIndex(image){
   if(!image)return -1;
   if(tiles.has(image))return tiles.get(image);
-  if(tiles.size>=maxTiles)return -1;
+  if(tiles.size>=maxTiles){console.warn('[Battlemap WebGL] Terrain texture atlas full',image.src||image);return -1;}
   const index=tiles.size;
   tileBrush.clearRect(0,0,tileSize,tileSize);
   tileBrush.drawImage(image,0,0,tileSize,tileSize);
@@ -152,6 +152,7 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   try{gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,index,tileSize,tileSize,1,gl.RGBA,gl.UNSIGNED_BYTE,tile)}
   catch(error){
    if(error.name!=='SecurityError')throw error;
+   console.warn('[Battlemap WebGL] Terrain texture upload rejected',image.src||image,error);
    tile.width=tileSize;
    return -1;
   }
@@ -928,6 +929,8 @@ function studioWebGLMaterial(face,appearance,style,theme,floorRooms){
     patternOpacity=Number.isFinite(face.pathWall.patternOpacity)?face.pathWall.patternOpacity:1;
    }else if(!studioWebGLWallPatternLoads.has(loaded)){
     studioWebGLWallPatternLoads.add(loaded);
+    if(loaded.complete)console.warn('[Battlemap WebGL] Wall pattern unavailable',custom.url);
+    else loaded.addEventListener('error',()=>console.warn('[Battlemap WebGL] Wall pattern failed to load',custom.url),{once:true});
     loaded.addEventListener('load',()=>{studioWebGLFrame=null;draw('Wall pattern loaded')},{once:true});
    }
   }
