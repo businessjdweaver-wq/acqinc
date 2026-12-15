@@ -383,7 +383,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
    mesh.contourCount=data.length/7;mesh.contourLevel=level;
   }
  }
- function draw(matrix,instances){
+ function draw(matrix,instances,markDepth=false){
   const wanted=new Set(),missing=new Set();
   for(const {resource,finishes} of instances)if(finishes&&(finishes.washStrength>0||finishes.dryBrushStrength>0)){
    for(const mesh of resource.meshes){
@@ -405,12 +405,18 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
   const originalBlend=gl.isEnabled(gl.BLEND),originalDepthMask=gl.getParameter(gl.DEPTH_WRITEMASK);
   const originalBlendFunc=[gl.BLEND_SRC_RGB,gl.BLEND_DST_RGB,gl.BLEND_SRC_ALPHA,gl.BLEND_DST_ALPHA].map(k=>gl.getParameter(k));
   try{
+   if(markDepth){
+    gl.enable(gl.STENCIL_TEST);
+    gl.stencilFunc(gl.ALWAYS,1,1);
+    gl.stencilOp(gl.KEEP,gl.KEEP,gl.REPLACE);
+   }
    if(instances.some(i=>i.finishes)){
     const x=-matrix[2],y=-matrix[6],z=-matrix[10];
     const length=Math.hypot(x,y,z)||1;
     gl.uniform3f(uniforms.viewDirection,x/length,y/length,z/length);
    }
    for(const {resource,transform,light,desaturate,doubleSided,forceOpaque,colors,paint,sculptShade,inspectionDirection,inspectionIntensity,finishes,combatTint,opacity=1} of [...instances].sort((a,b)=>(b.opacity??1)-(a.opacity??1))){
+    if(markDepth)gl.stencilMask(opacity===1?1:0);
     gl.uniform1f(uniforms.modelOpacity,opacity);
     if(opacity<1){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);}
     else{gl.disable(gl.BLEND);gl.depthMask(true);}
@@ -450,6 +456,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
      gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,0);
     }
    }
+   if(markDepth)gl.disable(gl.STENCIL_TEST);
    gl.depthMask(originalDepthMask);gl.blendFuncSeparate(...originalBlendFunc);if(originalBlend)gl.enable(gl.BLEND);else gl.disable(gl.BLEND);
    if(!outlined.length)return;
    const viewport=gl.getParameter(gl.VIEWPORT),blend=gl.isEnabled(gl.BLEND),depthMask=gl.getParameter(gl.DEPTH_WRITEMASK);
@@ -492,6 +499,7 @@ function createStudioMiniaturePass(gl, compile, onFinishReady=()=>{}) {
     }
    }finally{gl.depthMask(depthMask);gl.blendFuncSeparate(...blendState);if(!blend)gl.disable(gl.BLEND);gl.useProgram(program);}
   }finally{
+   if(markDepth){gl.disable(gl.STENCIL_TEST);gl.stencilMask(1);}
    gl.depthMask(originalDepthMask);gl.blendFuncSeparate(...originalBlendFunc);if(originalBlend)gl.enable(gl.BLEND);else gl.disable(gl.BLEND);
    gl.bindVertexArray(null);
    gl.activeTexture(gl.TEXTURE0);
