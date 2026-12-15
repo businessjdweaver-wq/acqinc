@@ -14,7 +14,7 @@ function roomProblem(message,kind,transient=false){
  return Object.assign(Error(message),{kind,transient});
 }
 let requestedRoomScene=sessionStorage.getItem('battlemap.viewedScene')||null;
-const sceneActionNames=new Set(['manage','list','sync','publish','test_open','move','opening','customize','gm_eye','polymorph','ping']);
+const sceneActionNames=new Set(['manage','list','sync','publish','lighting','test_open','move','opening','customize','gm_eye','polymorph','ping']);
 function isSharedInactiveScene(){
  return !!roomState.sceneId&&roomState.sceneId!==roomState.activeSceneId;
 }
@@ -306,6 +306,45 @@ function sceneDelta(before,after){
  }
  return changes;
 }
+const sharedAppearanceSettingKeys=['ambient','ambientVariants','floorImageVariant'];
+function compactAppearanceSettings(before,after){
+ if(!before||before.shape!=='appearance'||after?.shape!=='appearance'||before.roomId!==after.roomId)return null;
+ const stripSettings=item=>{
+  const copy=structuredClone(item);
+  if(copy.appearance&&typeof copy.appearance==='object'){
+   for(const key of sharedAppearanceSettingKeys)delete copy.appearance[key];
+   if(!Object.keys(copy.appearance).length)delete copy.appearance;
+  }
+  return copy;
+ };
+ if(canonicalSceneValue(stripSettings(before))!==canonicalSceneValue(stripSettings(after)))return null;
+ const previous=before.appearance||{},next=after.appearance||{},settings={};
+ for(const key of sharedAppearanceSettingKeys){
+  const had=Object.hasOwn(previous,key),has=Object.hasOwn(next,key);
+  if(had===has&&canonicalSceneValue(previous[key])===canonicalSceneValue(next[key]))continue;
+  settings[key]=has?structuredClone(next[key]):null;
+ }
+ return Object.keys(settings).length?settings:null;
+}
+function applyRoomLightingSettings(area,settings){
+ if(!area||!settings||typeof settings!=='object'||Array.isArray(settings))return;
+ const appearance=area.appearance??={};
+ for(const [key,value] of Object.entries(settings)){
+  if(!sharedAppearanceSettingKeys.includes(key))continue;
+  if(value===null)delete appearance[key];
+  else appearance[key]=structuredClone(value);
+ }
+}
+function mergeRoomLightingSettings(local,prior,settings){
+ if(!local||!prior)return;
+ const before=prior.appearance||{},current=local.appearance||{};
+ for(const [key,value] of Object.entries(settings||{})){
+  if(!sharedAppearanceSettingKeys.includes(key))continue;
+  if(Object.hasOwn(before,key)!==Object.hasOwn(current,key)||
+     canonicalSceneValue(before[key])!==canonicalSceneValue(current[key]))continue;
+  applyRoomLightingSettings(local,{[key]:value});
+ }
+}
 function applySceneChange(scene,change){
  const list=scene[change.bucket];
  if(!list)return;
@@ -363,11 +402,29 @@ async function flushRoomPatch(){
   const existingIds=new Set((baseline.tokens||[]).map(t=>t.roomId));
   await inheritStandeeOwners(changes.filter(change=>change.bucket==='tokens'&&!existingIds.has(change.id)).map(change=>change.item));
   if(!attached())return;
-  await roomRpc('publish',{ticket,requested_scene:sceneId,operation:'patch',payload:{revision,changes}});
-  if(attached()&&roomBaseline===baseline&&roomRevision===revision)
-   roomPatchAcknowledged={ticket,sceneId,baseline,revision,changes};
+  let compactLighting=null;
+  for(const change of changes){
+   if(change.bucket!=='areas'||change.item?.shape!=='appearance')continue;
+   const settings=compactAppearanceSettings(baseline.areas?.find(area=>area.roomId===change.id),change.item);
+   if(settings){compactLighting={change,settings};break}
+  }
+  let sentChanges=changes;
+  let unchangedLighting=false;
+  if(compactLighting){
+   const {change,settings}=compactLighting;
+   sentChanges=[change];
+   const result=await roomRpc('lighting',{ticket,requested_scene:sceneId,expected_revision:revision,area_id:change.id,settings});
+   if(result?.ok!==true||![revision,revision+1].includes(result.revision))throw Error('Lighting update returned an incomplete acknowledgment.');
+   unchangedLighting=result.revision===revision;
+  }else await roomRpc('publish',{ticket,requested_scene:sceneId,operation:'patch',payload:{revision,changes}});
+  if(attached()&&roomBaseline===baseline&&roomRevision===revision){
+   if(unchangedLighting){
+    applySceneChange(baseline,compactLighting.change);
+    roomPatchAcknowledged=null;
+   }else roomPatchAcknowledged={ticket,sceneId,baseline,revision,changes:sentChanges};
+  }
   roomPatchFailures=0;retry=true;published=true;
-  if(gmAmbientPending&&changes.some(c=>c.bucket==="areas"&&canonicalSceneValue(c.item?.appearance?.ambient)===canonicalSceneValue(gmAmbientPending))){gmAmbientPending=null;message("Scene lighting synchronized.");}
+  if(gmAmbientPending&&sentChanges.some(c=>c.bucket==="areas"&&canonicalSceneValue(c.item?.appearance?.ambient)===canonicalSceneValue(gmAmbientPending))){gmAmbientPending=null;message("Scene lighting synchronized.");}
  }catch(error){
   message(error.message);retry=!!error.transient;
   if(retry){roomPatchFailures++;roomConnection(navigator.onLine?'Reconnecting':'Offline — changes pending',true)}
@@ -378,8 +435,10 @@ async function flushRoomPatch(){
   try{
    if(roomPollTask)await roomPollTask;
    if(attached()&&await pollRoom()&&published&&attached()){
-    roomPatchPending=false;
-    scheduleSceneAutosave(800);
+    const remaining=sceneDelta(roomBaseline,roomSnapshot());
+    roomPatchPending=remaining.length>0;
+    if(roomPatchPending)scheduleRoomPatch(180);
+    else scheduleSceneAutosave(800);
    }
   }finally{roomPatchBusy=false}
   if(retry)scheduleRoomPatch(roomPatchFailures?roomBackoff(roomPatchFailures):180);
@@ -462,6 +521,10 @@ function mergeRoomOpeningState(local,prior,remote){
     if(Object.hasOwn(remote.appearance??{},key))settings[key]=remote.appearance[key];
     else delete settings[key];
    }
+   const previousVariant=settings.floorImageVariant;
+   const lighting=Object.fromEntries(sharedAppearanceSettingKeys.map(key=>[key,remote.appearance?.[key]??null]));
+   mergeRoomLightingSettings(local,prior,lighting);
+   if(settings.floorImageVariant!==previousVariant)movementRenderCache=null;
   }
   return;
  }
@@ -664,6 +727,23 @@ function applyRoomEvents(events,reset,fromRevision){
      redraw=true;
     }else drawBoardPings();
    }
+  }else if(event.kind==='lighting'&&event.body?.revision>fromRevision){
+   const {areaId,settings}=event.body;
+   if(typeof areaId!=='string'||!settings||typeof settings!=='object'||Array.isArray(settings))continue;
+   const keys=Object.keys(settings);
+   if(!keys.length||keys.some(key=>!sharedAppearanceSettingKeys.includes(key)))continue;
+   if(roomProfile.gm){
+    if(!roomDraftAttached||!roomBaseline)continue;
+    const prior=roomBaseline.areas?.find(area=>area.roomId===areaId&&area.shape==='appearance');
+    const local=areas.find(area=>area.roomId===areaId&&area.shape==='appearance');
+    mergeRoomLightingSettings(local,prior,settings);
+    applyRoomLightingSettings(prior,settings);
+   }else{
+    const local=areas.find(area=>area.roomId===areaId&&area.shape==='appearance');
+    applyRoomLightingSettings(local,settings);
+   }
+   if(Object.hasOwn(settings,'floorImageVariant'))movementRenderCache=null;
+   redraw=true;
   }else if(event.kind==='delta'&&event.body.revision>fromRevision){
    for(const change of event.body.changes||[]){
     if(roomProfile.gm){
@@ -712,8 +792,11 @@ function hasCompleteRoomDeltas(update,revision){
  if(update.revision<=revision)return true;
  if(update.reset)return false;
  for(const event of update.events){
-  if(event.kind!=='delta'||event.body?.revision<=revision)continue;
-  if(event.body?.revision!==revision+1||!Array.isArray(event.body.changes))return false;
+  if(!['delta','lighting'].includes(event.kind)||event.body?.revision<=revision)continue;
+  if(event.body?.revision!==revision+1)return false;
+  if(event.kind==='delta'&&!Array.isArray(event.body.changes))return false;
+  if(event.kind==='lighting'&&(typeof event.body.areaId!=='string'||!event.body.settings||typeof event.body.settings!=='object'||Array.isArray(event.body.settings)||
+   !Object.keys(event.body.settings).length||Object.keys(event.body.settings).some(key=>!sharedAppearanceSettingKeys.includes(key))))return false;
   revision=event.body.revision;
  }
  return revision===update.revision;
