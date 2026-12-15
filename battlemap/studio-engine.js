@@ -14116,6 +14116,12 @@ el('lowAngle').onclick=()=>{
 };
 el('topDown').onclick=()=>{
  if(drag)return;
+ const pivot=dmCompassPivot();
+ if(pivot){
+  saveCameraZoneView();topDown=!topDown;queueWorkspacePreferences();
+  try{localStorage.setItem('battlemap.topDown',String(topDown))}catch{}
+  frameCompassView('Camera preset',pivot);return;
+ }
  saveCameraZoneView();
  viewCameras[Number(topDown)]={zoom,panX,panY,focusElevation:cameraFocusElevation};
  topDown=!topDown;queueWorkspacePreferences();
@@ -14237,8 +14243,17 @@ function compassFocusStandee(){
  }
  return selected?.type==='standee'&&!standeeHidden(selected)?selected:null;
 }
-function frameCompassView(action){
+function dmCompassPivot(){
+ return roomProfile?.gm!==false&&W&&H&&S?inverse(W/2,H/2,cameraFocusElevation):null;
+}
+function frameCompassView(action,pivot=null){
  C=Math.cos(angle);D=Math.sin(angle);
+ if(pivot){
+  cameraViewportPivot=null;
+  const [x,y]=point(pivot[0],pivot[1],cameraFocusElevation);
+  panX+=W/2-x;panY+=H/2-y;
+  rememberCubeAngle();draw(action);return;
+ }
  const preferred=Number(preferences.focusZoom)/100;
  zoom=Number.isFinite(preferred)?Math.max(.45,Math.min(12,preferred)):1;
  S=Math.min(W/(gridLimit(0)+17),H/(gridLimit(1)+6))*zoom;
@@ -14260,18 +14275,20 @@ function frameCompassView(action){
 }
 for(const button of el('viewCube').querySelectorAll('[data-view]'))button.onclick=()=>{
  if(drag||carry)return;
+ const pivot=dmCompassPivot();
  const name=button.dataset.view;
  if(name==='Top')topDown=true;
  else{topDown=false;angle={N:0,NE:Math.PI/4,E:Math.PI/2,SE:Math.PI*3/4,S:Math.PI,SW:Math.PI*5/4,W:Math.PI*1.5,NW:-Math.PI/4}[name];tilt=roomProfile?.gm!==false&&['NE','SE','SW','NW'].includes(name)?Math.asin(1/Math.sqrt(3)):.69}
- frameCompassView('Camera preset');
+ frameCompassView('Camera preset',pivot);
 };
 // Rotation arrows use the same safe recenter and preferred zoom behavior.
 for(const [id,delta] of [['cubeRotateLeft',-Math.PI/4],['cubeRotateRight',Math.PI/4]]){
  el(id).onclick=()=>{
   if(drag||carry)return;
+  const pivot=dmCompassPivot();
   angle=(angle+delta+Math.PI*2)%(Math.PI*2);
   topDown=false;
-  frameCompassView('Compass rotation');
+  frameCompassView('Compass rotation',pivot);
  };
 }
 el('playerShowAllies').onclick=()=>{
