@@ -1063,6 +1063,17 @@ function uploadStudioWebGLFrame(blockers,showLighting,appearance,action){
  const pendingTerrain=nearby.length<surfaces.length;
  const uploadStarted=performanceDraw?performance.now():0;
  const upload=studioWebGL.upload(nearby,blend,key[0]);
+ if(!prior||prior.key[0]!==key[0]||action==='Wall pattern loaded'){
+  const walls=surfaces.filter(s=>s.face.pathWall);
+  console.info('Battlemap WebGL Wall Audit',JSON.stringify({
+   terrainFaces:terrain.length,wallFaces:walls.length,
+   customFaces:walls.filter(s=>s.face.pathWall.customPattern).length,
+   assignedFaces:walls.filter(s=>s.material?.image).length,
+   fogFaces:walls.filter(s=>s.face.fogOverview||s.face.rememberedFog).length,
+   patterns:[...new Set(walls.map(s=>JSON.stringify({texture:s.face.pathWall.texture,custom:s.face.pathWall.customPattern?.url,opacity:s.face.pathWall.patternOpacity,assigned:!!s.material?.image,imageWidth:s.material?.image?.naturalWidth??s.material?.image?.width})))].map(s=>JSON.parse(s)),
+   totalTexturedFaces:upload.texturedFaces,graphicsQuality:preferences.graphicsQuality
+  }));
+ }
  const coverage=studioWebGLBoundedCapture?{...studioWebGLView(),margin:studioWebGLCaptureMargin()}:null;
  if(performanceDraw){
   performanceDraw.webGLFogScope=coverage?'Viewport plus margin':'Full scene';
