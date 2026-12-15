@@ -11857,15 +11857,12 @@ function foldedHalf(image,{x,y,width,height,turns}){
  }
  return {tile,left,top,width:right-left+1,height:bottom-top+1};
 }
-function foldedRegions({width,height},layout){
- if(layout==='side-by-side'){
-  const half=Math.floor(width/2);
-  if(!half)throw new Error('The image needs a left and right half.');
-  return [{x:0,y:0,width:half,height,turns:0},{x:width-half,y:0,width:half,height,turns:0}];
- }
- const half=Math.floor(height/2);
- if(!half)throw new Error('The image needs a top and bottom half.');
- return [{x:0,y:height-half,width,height:half,turns:0},{x:0,y:0,width,height:half,turns:2}];
+function foldedRegions({width,height},layout,boundary){
+ const sideways=layout==='side-by-side',extent=sideways?width:height;
+ if(extent<2)throw new Error(sideways?'The image needs a left and right half.':'The image needs a top and bottom half.');
+ const split=Math.max(1,Math.min(extent-1,Number.isFinite(boundary)?Math.round(boundary):Math.floor(extent/2)));
+ if(sideways)return [{x:0,y:0,width:split,height,turns:0},{x:split,y:0,width:width-split,height,turns:0}];
+ return [{x:0,y:split,width,height:height-split,turns:0},{x:0,y:0,width,height:split,turns:2}];
 }
 function alignFoldedViews(originals,trims){
  const halves=originals.map((half,i)=>{
