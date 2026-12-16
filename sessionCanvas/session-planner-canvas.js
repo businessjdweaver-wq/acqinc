@@ -335,8 +335,10 @@ async function sbFetch(path, opts = {}) {
   });
   let res = await doFetch(token);
   if (res.status === 401 && auth && auth.refresh_token) {
+    if (spcCloudGuard.blocked) throw new Error('Cloud paused by safety switch');
     const ok = await rqRefreshToken();
     if (ok) {
+      if (spcCloudGuard.blocked) throw new Error('Cloud paused by safety switch');
       const fresh = rqGetAuth();
       res = await doFetch(fresh.access_token);
     }
@@ -4669,6 +4671,7 @@ async function attemptArcAutosave() {
       arc.blocks = payload;
     }
     sessionState.arcLastSavedGen = sessionState.arcSaveGen;
+    if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
     setCanvasSavedState('saved');
   } catch (e) {
     if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
@@ -4720,6 +4723,7 @@ async function attemptCampaignAutosave() {
     });
     if (camp) camp.blocks = payload;
     sessionState.campaignLastSavedGen = sessionState.campaignSaveGen;
+    if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
     setCanvasSavedState('saved');
   } catch (e) {
     if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
@@ -20716,7 +20720,9 @@ async function spcRestoreGuardedSession(key) {
       request.onsuccess = () => resolve(request.result?.backup);
       request.onerror = () => reject(request.error);
     });
-    if (!backup) throw new Error('Local snapshot was not found.');
+    if (!backup?.session?.blocks || !Array.isArray(backup.session.blocks.nodes)) {
+      throw new Error('Local snapshot was not found or is incomplete.');
+    }
     rqHideLogin();
     importFocusedSessionJsonOffline(new File([JSON.stringify(backup)], 'guarded-session.json', {type:'application/json'}), true, true);
   } catch (e) {
