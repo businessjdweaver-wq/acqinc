@@ -16966,14 +16966,16 @@ el('file').onchange=async e=>{
  try{
   const raw=JSON.parse(await file.text());
   const {areas:incomingAreas,pieces:incoming,tokens:importedTokens,view}=parseBattlemapImport(raw,value=>{context=value});
-  context='Applying scene';
+  context='Synchronizing current scene';
   if(roomPatchBusy||roomPatchPending){await flushRoomPatch();if(roomPatchBusy||roomPatchPending)throw Error('Previous scene has unsynchronized edits. Finish synchronization before importing.');}
   const importName=file.name.replace(/\.json$/i,'').slice(0,80);
   if(roomProfile?.gm){
    const scene={id:crypto.randomUUID(),name:importName,folder:'',published:false,
     map:{areas:incomingAreas,pieces:incoming,tokens:importedTokens,view}};
-   if(!await changeScenes(current=>[...current,scene],{throwOnError:true}))throw Error('Could not save the imported scene.');
-   if(!await startRoomScene('open',scene))throw Error('The imported scene is saved but could not be opened.');
+   context='Saving imported scene';
+   if(!await appendImportedScene(scene))throw Error('Could not save the imported scene.');
+   context='Opening imported scene';
+   if(!await startRoomScene('open',scene))throw Error('The imported scene is saved but could not be opened. Find it in Scenes.');
    restorePanelView(view);refresh();message('Imported shared scene '+importName+'.');
   }else{
    clearTimeout(roomPatchTimer);gmAmbientPending=null;roomBaseline=null;
