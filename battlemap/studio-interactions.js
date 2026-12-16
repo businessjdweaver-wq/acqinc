@@ -3523,7 +3523,10 @@ function standeeVision(token){
 let hudConditionToken=null,hudHoverFloor=0,hudHoverTouched=false;
 function updateHudHoverAltitude(){
  el('hudHoverAltitudeRow').hidden=!el('hudHover').checked;
- el('hudHoverAltitudeValue').value=el('hudHoverAltitude').value+' ft';
+ const altitude=Number(el('hudHoverAltitude').value),token=hudConditionToken;
+ const environment=sceneVerticalEnvironment();
+ const remaining=token&&(roomProfile?.gm!==false||environment.showCeilingToPlayers)?ceilingHeadroomFt(environment,hudHoverFloor+altitude/5+standeeVisibilityHeight(token,standeeScale(token))):null;
+ el('hudHoverAltitudeValue').value=altitude+' ft'+(remaining===null?'':' · '+ceilingFeetLabel(remaining)+' overhead');
 }
 el('hudHover').onchange=el('hudHoverAltitude').oninput=()=>{hudHoverTouched=true;updateHudHoverAltitude()};
 el('hudConditions').onclick=()=>{
@@ -3549,7 +3552,8 @@ el('hudConditions').onclick=()=>{
  el('hudHover').checked=!!token.flying;
  el('hudHoverControls').disabled=readOnly||token.conditions?.includes('dead')||standeeObscured(token)||dimensionDoorHidden.has(token.roomId);
  const slider=el('hudHoverAltitude');
- slider.max=String(Math.floor(Math.max(0,maxHeight-1-hudHoverFloor)*50)/10);
+ slider.step=Number.isFinite(sceneVerticalEnvironment().ceilingHeightFt)?'0.25':'0.1';
+ slider.max=String(Math.floor(ceilingAltitudeLimitFt(sceneVerticalEnvironment(),hudHoverFloor,standeeVisibilityHeight(token,standeeScale(token)),Math.max(0,maxHeight-1-hudHoverFloor)*5)*100)/100);
  slider.value=String(token.flying?Math.round((token.z-hudHoverFloor)*50)/10:5);
  updateHudHoverAltitude();
  el('hudConditionSave').hidden=readOnly;
@@ -5339,6 +5343,11 @@ function openPlayCombat(token,sharedBlock=token.plannerCombat,session=null){
  }
  else if(sharedBlock)renderPlannerRolls(token,body,tabs,reactions,sharedBlock);
  else body.append(combatText('p','No combat actions linked.'));
+ const ceilingFloor=token.flying?standeeLocalFloor(token):token.z;
+ if(ceilingCombatReminder(sceneVerticalEnvironment(),ceilingFloor)){
+  const reminder=combatText('p','Low ceiling · Check overhead space when adjudicating combat.');
+  reminder.className='ceiling-combat-reminder';reminder.setAttribute('role','status');body.prepend(reminder);
+ }
  updatePlayCombatStats();
  if(!positionPlayCombat(token)){panel.close();playCombatStandee=null;return}
  if(!panel.open)panel.show();

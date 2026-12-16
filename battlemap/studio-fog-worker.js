@@ -118,12 +118,14 @@ function wallRayTransmission(start,end,blockers){
 
 function confirmedFogVisible(target,inputs,sight){
  if(!sight)return false;
+ if(inputs.ceiling!=null&&target[2]>=inputs.ceiling)return false;
  const {distance,range,lights}=inputs;
  const dx=distance[0]-target[0],dy=distance[1]-target[1],dz=distance[2]-target[2];
  if(range>0&&dx*dx+dy*dy+dz*dz<=range*range)return true;
  for(const {center,start,radius} of lights){
   if(Math.hypot(center[0]-target[0],center[1]-target[1],center[2]-target[2])*5>radius)continue;
-  if(!start||wallRayTransmission(start,[target[0],target[1],target[2]+.65],blockers)>0)return true;
+  const end=[target[0],target[1],inputs.ceiling==null?target[2]+.65:Math.min(target[2]+.65,inputs.ceiling-.00001)];
+  if(!start||wallRayTransmission(start,end,blockers)>0)return true;
  }
  return false;
 }
