@@ -2,7 +2,7 @@
 {
  const dialog=document.createElement('dialog');
  document.body.append(dialog);
- const button=catalogButton('Import Session Canvas encounter',async()=>{
+ async function openImport(preselectedRun=''){
   if(!roomProfile?.gm||dialog.open||button.disabled)return;
   const ticket=roomProfile.token;
   const authorized=()=>roomProfile?.gm&&roomProfile.token===ticket;
@@ -26,6 +26,7 @@
     const option=new Option(run.label,run.id);
     option.disabled=!run.id.startsWith('run:');runSelect.append(option);
    }
+   if(preselectedRun)runSelect.value=preselectedRun;
    const checkbox=(text,checked=false)=>{
     const label=document.createElement('label'),input=document.createElement('input');
     input.type='checkbox';input.checked=checked;label.append(input,' '+text+' ');return {label,input};
@@ -177,7 +178,9 @@
    dialog.showModal();
   }catch(error){el('sceneStatus').textContent=error.message}
   finally{button.disabled=false}
- });
+ }
+ const button=catalogButton('Import Session Canvas encounter',()=>void openImport());
+ window.openEncounterImport=runId=>void openImport(runId);
  el('openDungeonManifest').after(button);
  const sync=()=>{button.hidden=el('openDungeonManifest').hidden};
  new MutationObserver(sync).observe(el('openDungeonManifest'),{attributes:true,attributeFilter:['hidden']});sync();
