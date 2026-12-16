@@ -93,11 +93,16 @@ function showDungeonFlowchart(run){
  let busy=false;
 
  function updateCard(scene,card){
+  catalog.set(scene.id,scene);
   const live=roomState.activeSceneId===scene.id;
   card.querySelector('small').textContent=scene.archived?'Archived':live?'Live':scene.published?'Published':'Unpublished';
   const button=card.querySelector('[data-activate]');
   button.disabled=!!scene.archived||live;
   button.textContent=scene.published?'Activate for players':'Publish & activate';
+  const unpublish=card.querySelector('[data-unpublish]');
+  unpublish.hidden=!scene.published||!!scene.archived;
+  unpublish.disabled=live;
+  unpublish.title=live?'Deactivate the live scene or activate a different scene first.':'Keep the saved map and encounter, but mark the scene unpublished.';
   const standees=scene.id===currentSceneId&&roomDraftAttached?tokens:(scenes.find(item=>item.id===scene.id)?.map??scene.map)?.tokens??[];
   const ids=new Set(standees.filter(token=>!token.dungeonInactive).map(token=>token.roomId));
   const players=(roomState.profiles??[]).filter(profile=>profile.characters?.some(character=>ids.has(character.id)));
@@ -183,6 +188,46 @@ function showDungeonFlowchart(run){
   }finally{busy=graph.inert=selection.inert=false}
  }
 
+ async function unpublishScene(id){
+  if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
+  busy=graph.inert=selection.inert=true;
+  selection.hidden=true;
+  status.textContent='';
+  try{
+   await workspaceLoad;
+   await workspaceQueue;
+   if(!roomProfile?.gm||roomProfile.token!==ticket)return;
+   if(savingScenes||sceneAutosaveBusy||startingRoomScene)throw Error('Wait for scene edits to finish syncing.');
+   if(!await refreshSceneCatalog())throw Error('Could not refresh the scene catalog. Reopen the flowchart.');
+   if(!roomProfile?.gm||roomProfile.token!==ticket)return;
+   const scene=scenes.find(item=>item.id===id);
+   if(!scene||scene.archived)throw Error('This scene is unavailable.');
+   if(roomState.activeSceneId===id)throw Error('Deactivate the live scene or activate a different scene first.');
+   if(!scene.published){updateCard(scene,cards.get(id));status.textContent=scene.name+' is already unpublished.';return}
+   const version=workspaceVersions.get(scenesKey);
+   if(!Number.isSafeInteger(version))throw Error('Scene catalog version unavailable. Reopen the flowchart.');
+   if(!graph.ownerDocument.defaultView.confirm('Unpublish '+scene.name+'? The scene, standees, routes and encounter data will be kept.'))return;
+   if(savingScenes||sceneAutosaveBusy||startingRoomScene||workspaceVersions.get(scenesKey)!==version)throw Error('Scene catalog changed. Reopen the flowchart.');
+   savingScenes=true;
+   let result;
+   try{result=await roomRpc('scene_unpublish',{ticket,requested_scene:id,expected_version:version})}
+   finally{savingScenes=false}
+   if(!roomProfile?.gm||roomProfile.token!==ticket)return;
+   if(result?.published!==false||!Number.isSafeInteger(result.catalogVersion))throw Error('Unpublish was not confirmed. Reopen the flowchart to check.');
+   const refreshed=await refreshSceneCatalog();
+   if(!roomProfile?.gm||roomProfile.token!==ticket)return;
+   if(refreshed){
+    for(const [sceneId,card] of cards){
+     const record=scenes.find(item=>item.id===sceneId);
+     if(record)updateCard(record,card);
+    }
+    renderScenes();
+   }else updateCard({...scene,published:false},cards.get(id));
+   status.textContent=scene.name+' is unpublished.'+(refreshed?'':' Reopen the flowchart to refresh the catalog.');
+  }catch(error){status.textContent=error.message}
+  finally{busy=graph.inert=selection.inert=false}
+ }
+
  async function edit(id){
   if(busy||!roomProfile?.gm||roomProfile.token!==ticket)return;
   const scene=catalog.get(id);
@@ -213,10 +258,12 @@ function showDungeonFlowchart(run){
    const editButton=catalogButton('Edit scene',()=>edit(scene.id));
    const activate=catalogButton('Activate for players',()=>travelRequest(scene.id));
    activate.dataset.activate='';
+   const unpublish=catalogButton('Unpublish',()=>unpublishScene(scene.id));
+   unpublish.dataset.unpublish='';
    editButton.disabled=!!scene.archived;
    const roster=document.createElement('p');
    roster.dataset.roster='';
-   card.append(editButton,activate,roster);
+   card.append(editButton,activate,unpublish,roster);
    updateCard(scene,card);
    cards.set(scene.id,card);
    row.append(card);

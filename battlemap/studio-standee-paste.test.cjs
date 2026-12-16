@@ -39,7 +39,7 @@ function fixture(token, bases = [], fits = true) {
   const template = vm.runInContext(source.slice(start, end) + '\nstandeeCopyTemplate(token);', context);
   context.standeeClipboard = { source: token, template };
   context.standeePastePoint = [120, 80];
-  return { tokens, template, submit: el('standeePasteForm').onsubmit, hint: el('standeePasteHint') };
+  return { tokens, template, submit: el('standeePasteForm').onsubmit, hint: el('standeePasteHint'), mode: el('standeePasteMode'), description: el('standeePasteDescription') };
 }
 
 test('paste retains shared bases on each look and the placement surface elevation', async () => {
@@ -82,4 +82,23 @@ test('paste still rejects a position that fails normal placement validation', as
 
   assert.equal(tokens.length, 1);
   assert.match(hint.textContent, /footprint overlaps/i);
+});
+
+
+test('paste mode descriptions explain each mode and clear stale validation messages', () => {
+  const { mode, description, hint } = fixture({ type: 'standee', roomId: 'source' });
+  const expectations = {
+    individual: /full HP.*own initiative roll.*independent HP/i,
+    shared: /full HP.*shares the original’s initiative.*own HP/i,
+    split: /current HP.*rounded-down half.*HP separately.*share initiative/i,
+    life: /one HP pool.*shared initiative.*Damage and healing/i,
+    true: /current HP.*separate entry.*HP is not linked/i,
+  };
+  for (const [value, expected] of Object.entries(expectations)) {
+    mode.value = value;
+    hint.textContent = 'Previous validation error';
+    mode.onchange();
+    assert.match(description.textContent, expected);
+    assert.equal(hint.textContent, '');
+  }
 });

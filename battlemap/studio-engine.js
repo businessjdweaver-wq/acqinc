@@ -7249,7 +7249,7 @@ function sendRepaintRays(){
  cache.missedLight=new Map();
  try{
   if(!repaintWorker){
-   repaintWorker=new Worker('./studio-fog-worker.js?v=1873');
+   repaintWorker=new Worker('./studio-fog-worker.js?v=1877');
    repaintWorker.onerror=()=>{
     repaintWorker.terminate();
     repaintWorker=null;repaintWorkerCache=null;repaintJob=null;
@@ -7308,7 +7308,7 @@ function queueWorkerSightlines(destination,standee,prepareCompleteFog=false){
  let job;
  try{
   if(!fogRayWorker){
-   fogRayWorker=new Worker('./studio-fog-worker.js?v=1873');
+   fogRayWorker=new Worker('./studio-fog-worker.js?v=1877');
    fogRayWorker.onerror=()=>{
     fogWorkerStats.failed++;
     fogRayWorker.terminate();
