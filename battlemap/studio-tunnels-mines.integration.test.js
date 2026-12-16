@@ -61,3 +61,9 @@ test('legacy furniture and cave settings retain their original paths',()=>{
  return [isFurniture(rug),movementTerrainBlock(rug),dimensions(rug)[2],cleanFormationSettings(cave).caveHanging,cleanFormationSettings(cave).componentKind]})()`);
  assert.equal(JSON.stringify(result),JSON.stringify([true,false,.024,true,'cave']));
 });
+test('shipped test scene imports all 24 unique components and four journal groups',()=>{
+ const raw=JSON.parse(read('tunnels-mines-test-scene.json'));
+ context.showcase=raw;
+ const result=run(`(()=>{pieces=[];tokens=[];areas=[];const parsed=parseBattlemapImport(showcase);return {kinds:parsed.pieces.map(p=>p.terrainShape.componentKind),count:parsed.pieces.length,flags:parsed.areas.filter(a=>a.shape==='journal').length,attached:parsed.pieces.filter(p=>p.terrainShape.mineMount==='ceiling').every(p=>Math.abs(p.z+dimensions(p)[2]-3)<1e-8)}})()`);
+ assert.equal(result.count,24);assert.equal(new Set(result.kinds).size,24);assert.equal(result.flags,4);assert.ok(result.attached);
+});
