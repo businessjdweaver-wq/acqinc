@@ -1,15 +1,16 @@
 const test=require('node:test'),assert=require('node:assert/strict'),mines=require('./studio-tunnels-mines.js');
 const roots=Object.keys(mines.catalog).filter(k=>mines.catalog[k].family==='roots');
 const geology=Object.keys(mines.catalog).filter(k=>mines.catalog[k].family==='geology');
-test('24 catalog entries, fourteen ready',()=>{
+const minerals=Object.keys(mines.catalog).filter(k=>mines.catalog[k].family==='minerals');
+test('24 catalog entries, eighteen ready',()=>{
  assert.deepEqual(Object.keys(mines.familyLabels).map(f=>Object.values(mines.catalog).filter(k=>k.family===f).length),[6,8,4,6]);
- assert.deepEqual(mines.readyKinds(),[...roots,...geology]);
+ assert.deepEqual(mines.readyKinds(),[...roots,...geology,...minerals]);
  for(const [k,d] of Object.entries(mines.catalog)){
   const v=mines.settings(k);
   assert.deepEqual(mines.dimensions(k),d.feet.map(n=>n/5));
   assert.deepEqual(mines.settings(k,JSON.parse(JSON.stringify(v))),v);
   assert.equal(v.furnMove,false);assert.equal(v.furnVision,false);
-  if(![...roots,...geology].includes(k))assert.equal(mines.mesh(k),null);
+  if(![...roots,...geology,...minerals].includes(k))assert.equal(mines.mesh(k),null);
  }
  assert.equal(mines.settings('__proto__'),null);
 });
@@ -88,4 +89,54 @@ test('geology editor persists settings and uses material palettes',()=>{
 test('stone arch has an open lower passage',()=>{
  const pts=mines.mesh('naturalRockArch',{bioSeed:7}).flatMap(f=>f.points);
  assert.ok(pts.filter(p=>p[2]<.45).every(p=>Math.abs(p[0])>.15));
+});
+
+test('four mineral meshes are finite, bounded, deterministic, faceted and distinct',()=>{
+ const signatures=new Set();
+ for(const kind of minerals){
+  const raw={bioSeed:73};
+  for(let detail=0;detail<3;detail++){
+   const faces=mines.mesh(kind,raw,detail);
+   assert.ok(faces.length>20&&faces.length<2500,kind+': '+faces.length);
+   assert.strictEqual(mines.mesh(kind,raw,detail),faces);
+   assert.ok(faces.some(f=>f.material==='accent')&&faces.some(f=>f.material==='base'));
+   assert.ok(faces.every(f=>f.points.length===3&&Number.isFinite(f.tone)));
+   const pts=faces.flatMap(f=>f.points);
+   for(const p of pts)assert.ok(p.length===3&&p.every(Number.isFinite)&&Math.abs(p[0])<=.500001&&Math.abs(p[1])<=.500001&&p[2]>=-1e-8&&p[2]<=1.000001,kind);
+   for(let i=0;i<3;i++){
+    assert.ok(Math.abs(Math.min(...pts.map(p=>p[i]))-(i===2?0:-.5))<1e-8,kind);
+    assert.ok(Math.abs(Math.max(...pts.map(p=>p[i]))-(i===2?1:.5))<1e-8,kind);
+   }
+   if(detail===1)signatures.add(JSON.stringify(faces));
+  }
+  assert.notDeepEqual(mines.mesh(kind,raw),mines.mesh(kind,{bioSeed:74}));
+  assert.notDeepEqual(mines.mesh(kind,raw,0),mines.mesh(kind,raw,2));
+  assert.notDeepEqual(mines.mesh(kind,{...raw,mineralDensity:0}),mines.mesh(kind,{...raw,mineralDensity:100}));
+ }
+ assert.equal(signatures.size,4);
+});
+test('mineral settings and all eleven material palettes round trip',()=>{
+ assert.equal(Object.keys(mines.materials.minerals).length,11);
+ for(const [mineMaterial,palette] of Object.entries(mines.materials.minerals)){
+  const s=mines.settings('exposedMineralVein',{mineMaterial,mineralDensity:3,mineralSize:82,mineralVariation:21,mineralSpread:93,mineralOpening:17,furnDepth:70});
+  assert.deepEqual(mines.settings('exposedMineralVein',JSON.parse(JSON.stringify(s))),s);
+  assert.equal(s.furnColor,palette.color);assert.equal(s.furnAccent,palette.accent);
+  assert.equal(s.mineMount,'wall');assert.equal(s.furnMove,false);assert.equal(s.furnVision,false);
+  assert.deepEqual(mines.dimensions('exposedMineralVein',s),[1.6,.8,1]);
+ }
+});
+test('geode cavity is not capped on its outward-facing side and aperture is adjustable',()=>{
+ const opts={bioSeed:9,mineralDensity:0,mineralSize:0,mineralVariation:0};
+ const faces=mines.mesh('openGeode',opts);
+ // Intersect a center ray along local Y at z=.5. No shell triangle
+ // intersects the central opening in the front half of the mesh.
+ function intersections(f){
+  const [a,b,c]=f.points,dx=b[0]-a[0],dz=b[2]-a[2],ex=c[0]-a[0],ez=c[2]-a[2],det=dx*ez-dz*ex;
+  if(Math.abs(det)<1e-9)return [];
+  const u=(-a[0]*ez-(.5-a[2])*ex)/det,w=(dx*(.5-a[2])+dz*a[0])/det;
+  return u>=0&&w>=0&&u+w<=1?[a[1]+u*(b[1]-a[1])+w*(c[1]-a[1])]:[];
+ }
+ const hits=faces.flatMap(intersections);
+ assert.ok(hits.length>0);assert.ok(hits.every(y=>y>-.10),JSON.stringify(hits));
+ assert.notDeepEqual(mines.mesh('openGeode',{...opts,mineralOpening:0}),mines.mesh('openGeode',{...opts,mineralOpening:100}));
 });
