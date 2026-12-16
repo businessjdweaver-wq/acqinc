@@ -3528,7 +3528,7 @@ function updateHudHoverAltitude(){
  const altitude=Number(el('hudHoverAltitude').value),token=hudConditionToken;
  const environment=sceneVerticalEnvironment();
  const remaining=token&&(roomProfile?.gm!==false||environment.showCeilingToPlayers)?ceilingHeadroomFt(environment,hudHoverFloor+altitude/5+standeeVisibilityHeight(token,standeeScale(token))):null;
- el('hudHoverAltitudeValue').value=altitude+' ft'+(remaining===null?'':' · '+ceilingFeetLabel(remaining)+' overhead');
+ el('hudHoverAltitudeValue').value='↑'+Math.round((hudHoverFloor*5+altitude)*100)/100+' ft · Δ'+Math.round(altitude*100)/100+' ft'+(remaining===null?'':' · '+ceilingFeetLabel(remaining)+' overhead');
 }
 el('hudHover').onchange=el('hudHoverAltitude').oninput=()=>{hudHoverTouched=true;updateHudHoverAltitude()};
 el('hudConditions').onclick=()=>{
@@ -3554,9 +3554,9 @@ el('hudConditions').onclick=()=>{
  el('hudHover').checked=!!token.flying;
  el('hudHoverControls').disabled=readOnly||token.conditions?.includes('dead')||standeeObscured(token)||dimensionDoorHidden.has(token.roomId);
  const slider=el('hudHoverAltitude');
- slider.step=Number.isFinite(sceneVerticalEnvironment().ceilingHeightFt)?'0.25':'0.1';
+ slider.step='any';
  slider.max=String(Math.floor(ceilingAltitudeLimitFt(sceneVerticalEnvironment(),hudHoverFloor,standeeVisibilityHeight(token,standeeScale(token)),Math.max(0,maxHeight-1-hudHoverFloor)*5)*100)/100);
- slider.value=String(token.flying?Math.round((token.z-hudHoverFloor)*50)/10:5);
+ slider.value=String(token.flying?Math.max(0,(token.z-hudHoverFloor)*5):5);
  updateHudHoverAltitude();
  el('hudConditionSave').hidden=readOnly;
  el('hudConditionsDialog').showModal();
