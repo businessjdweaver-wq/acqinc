@@ -1265,6 +1265,58 @@ async function changeScenes(next,{throwOnError=false}={}){
  }catch(error){status.textContent='Could not save scenes. '+error.message;if(throwOnError)throw error;return false}
  finally{savingScenes=false;button.disabled=false}
 }
+// Import is append-only, never a replacement of the entire saved catalog.
+async function appendImportedScene(scene){
+ while(savingScenes)await new Promise(resolve=>setTimeout(resolve,25));
+ savingScenes=true;
+ const status=el('sceneStatus'),button=el('saveSceneButton'),ticket=roomProfile?.token;
+ status.textContent='Saving imported scene…';button.disabled=true;
+ try{
+  if(!roomProfile?.gm||!ticket)throw Error('Sign in as GM to import a shared scene.');
+  await workspaceLoad;
+  const payload=structuredClone(scene);
+  for(const token of payload.map.tokens||[])if(token?.miniature&&typeof token.miniature==='object')delete token.miniature.paint;
+  const save=workspaceQueue.then(async()=>{
+   if(roomProfile?.token!==ticket)throw Error('The session changed before the import.');
+   let result;
+   // The same scene ID is reused if a response is lost, so the server
+   // recognizes a successful earlier insert instead of creating a duplicate.
+   for(let attempt=0;attempt<2;attempt++){
+    try{result=await roomRpc('saved_scene',{ticket,operation:'create',requested_scene:payload.id,payload});break}
+    catch(error){if(!error.transient||attempt===1||roomProfile?.token!==ticket)throw error;await new Promise(resolve=>setTimeout(resolve,300))}
+   }
+   if(!Number.isSafeInteger(result?.catalogVersion)||!Number.isSafeInteger(result?.revision)||typeof result.created!=='boolean')
+    throw Error('The scene save returned an incomplete acknowledgment. Reopen Scenes before retrying.');
+   if(roomProfile?.token!==ticket)throw Error('The session changed after the import. Reopen Scenes to confirm the save.');
+   const before=workspaceVersions.get(scenesKey);
+   // Only advance our catalog version when the acknowledgment proves we
+   // already had the preceding complete catalog. Otherwise fetch its delta.
+   if(result.created&&result.catalogVersion===before+1){
+    scenes=[...scenes.filter(item=>item.id!==payload.id),payload];
+    workspaceVersions.set(scenesKey,result.catalogVersion);
+   }else{
+    try{
+     const latest=await readWorkspace(ticket,true);
+     if(!applyWorkspaceCatalog(latest,ticket))throw Error('Catalog refresh was unavailable.');
+    }catch{
+     if(roomProfile?.token!==ticket)throw Error('The session changed after the import.');
+     // Keep the known saved item visible without lying about the catalog
+     // version; future whole-catalog writes will conflict rather than erase
+     // a concurrent update.
+     if(!scenes.some(item=>item.id===payload.id))scenes=[...scenes,payload];
+    }
+   }
+   return true;
+  });
+  workspaceQueue=save.catch(()=>false);
+  await save;renderScenes();
+  const localSaved=await storeValue(scenesKey,scenes,{skipWorkspace:true});
+  status.textContent=localSaved?'Imported scene saved to the shared workspace.':'Imported scene saved; browser backup unavailable.';
+  return true;
+ }catch(error){status.textContent='Could not confirm import. '+error.message;throw error}
+ finally{savingScenes=false;button.disabled=false}
+}
+
 // Persist the working catalog scene independently of publication and activation.
 // A live encounter remains authoritative on the session server; this is a backup,
 // never a replacement for live state or a reason to detach the GM.
