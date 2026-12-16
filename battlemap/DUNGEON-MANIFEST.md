@@ -33,11 +33,12 @@ In Play mode, select a character standee and choose **Resources** in the top too
 Short and long rests show the counters that will change and ask before applying the reset. Only counters assigned that rest type reset. Hit dice default to manual because systems differ in how they recover. Counters are private to the character and GM unless **Visible to other players** is enabled. Server saves are tied to the controlled standee; during a dungeon transfer, the active character's resources move with its shared HP, conditions, and combat notes. Resource changes on a shared map are authoritative and reject stale revisions. On a local, offline map, counters are stored with the exported scene.
 
 
-## Session Canvas encounter import (feature branch, not yet deployed)
+## Session Canvas encounter import (v1.873)
 
 The GM encounter importer accepts the Session Canvas encounter JSON schema version 1
 with a stable encounterId and creature IDs (up to 150 creatures; 1.5 MB).
-Select a dungeon run and JSON file, review the candidate standees, then confirm
+From Scenes, open a dungeon run and choose Import encounter (or use Import Session
+Canvas encounter to select a run). Select a JSON file, review the candidate standees, then confirm
 and apply selected rows. Previously imported creature IDs take priority over
 unambiguous names. Similar-name suggestions require explicit selection; duplicate
 assignments and protected standees cannot be applied.
@@ -60,14 +61,21 @@ authoritative encounter and saved statistics agree. Existing private stat blocks
 that differ from the catalog require opening/saving the scene first. Reopen the
 importer if the catalog changed, identity is ambiguous, or a save is not confirmed.
 
-**Deployment and verification (Phase 4):** First apply
+**Deployment to additional environments:** First apply
 supabase/migrations/20261216005000_battlemap_dungeon_encounter_import.sql
 in the target database and verify authorization, atomic rollback, and the
 inactive canonical encounter path. Then register studio-encounter-import.js and
 studio-encounter-import-ui.js after required runtime dependencies, bump the
 Battlemap build/cache versions, and verify the UI against a disposable dungeon
-run before publication. Do not publish browser controls before the RPC is
+run. Do not publish browser controls before the RPC is
 available. Tests: node --test battlemap/studio-encounter-import.test.cjs and
 node --test supabase/tests/dungeon-encounter-import.pglite.test.cjs
 (with @electric-sql/pglite installed). Confirm save/reload, activation after
 import, reimport, player privacy, and protection against stale catalog writes.
+
+**v1.873 verification:** 165 Battlemap Node regression tests passed. The supplied
+16-creature Xibalba encounter parsed, and a rolled-back isolated PostgreSQL fixture
+passed 12 transaction and rejection checks. Production RPC installation and
+invalid-ticket rejection were verified before merge. A signed-in DM should still
+perform the mapping and save/reopen acceptance test on a disposable unpublished
+scene; no existing production scenes were modified by verification.
