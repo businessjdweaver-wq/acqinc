@@ -32,13 +32,15 @@ test('preserves absolute damage, allows an explicit reset, and keeps dead stande
  const zero=discoverStandees(run([token('zero',{hp:0})]))[0];
  assert.equal(previewStats(m,zero).patch.hp,0);
 });
-test('blocks player, linked owner, duplicate IDs, pools, and unpublished working scenes',()=>{
+test('blocks player, linked owner, duplicate IDs, pools, archived and working scenes',()=>{
  const items=[token('pc',{role:'pc'}),token('linked',{ownerStandeeId:'hero'}),token('pool',{hpPoolId:'shared'}),token('dup'),token('dup'),token('npc')];
  const cs=discoverStandees(run(items),{protectedIds:['hero']});
  assert.ok(cs.slice(0,5).every(c=>c.blocked));
  assert.equal(cs[5].blocked,'');
  assert.ok(discoverStandees(run(items),{blockedScenes:['ruins']}).every(c=>c.blocked));
- assert.ok(discoverStandees(run(items,{published:true})).every(c=>c.blocked));
+ assert.equal(discoverStandees(run(items,{published:true}))[5].blocked,'');
+ assert.ok(discoverStandees(run(items,{published:true}),{blockedScenes:['ruins']}).every(c=>c.blocked==='Open or live scene'));
+ assert.ok(discoverStandees(run(items,{archived:true,published:true})).every(c=>c.blocked==='Archived scene'));
  assert.throws(()=>previewStats(sample().monsters[0],cs[0]),/protected|Player/);
 });
 test('persistent links take priority over exact names and collisions are not auto-assigned',()=>{
@@ -56,4 +58,13 @@ test('normalizes custom encounter saves and skills and rejects invalid stats',()
  assert.deepEqual(row.saves,{dex:5,con:9});
  assert.deepEqual(row.skills,{'animal handling':4,perception:6});
  for(const ac of [null,'',true,100,-1])assert.throws(()=>parseEncounter(JSON.stringify({...pkg,monsters:[{...creature,snapshot:{...creature.snapshot,ac}}]})),/Invalid HP or AC/);
+});
+
+test('published inactive standees can auto-match and preview without altering publication',()=>{
+ const maps=run([token('a')],{published:true});
+ const before=JSON.stringify(maps),candidates=discoverStandees(maps);
+ assert.equal(candidates[0].published,true);
+ assert.equal(autoMatches(sample(),candidates)[0].kind,'Exact name');
+ assert.equal(previewStats(sample().monsters[0],candidates[0]).patch.hp,175);
+ assert.equal(JSON.stringify(maps),before);
 });

@@ -69,7 +69,7 @@
      const select=document.createElement('select');select.setAttribute('aria-label','Standee for '+m.name);
      select.append(new Option('Unmatched',''));
      for(const c of candidates){
-      const option=new Option(c.sceneName+' — '+c.name+(c.blocked?' ('+c.blocked+')':''),api.standeeKey(c));
+      const option=new Option(c.sceneName+' — '+c.name+(c.blocked?' ('+c.blocked+')':c.published?' (Published)':''),api.standeeKey(c));
       option.disabled=!!c.blocked;select.append(option);
      }
      row.insertCell().append(select);
@@ -170,7 +170,7 @@
     finally{busy=false;dialog.inert=false}
    }
    dialog.replaceChildren(combatText('h2','Session Canvas encounter mapping'),
-    combatText('p','Only inactive, unpublished scenes are editable in this revision. Existing shared HP pools and player-controlled standees are protected.'),
+    combatText('p','Published and unpublished scenes can be imported. Switch away from any open or live scene first. Shared HP pools and player-controlled standees are protected.'),
     runSelect,file,fields,match,selectAll,clear,filter,sceneFilter,unmatched.label,status,scroll,apply,close);
    dialog.style.maxWidth='95vw';dialog.style.maxHeight='85vh';dialog.style.overflow='auto';
    dialog.oncancel=e=>{if(busy)e.preventDefault()};
