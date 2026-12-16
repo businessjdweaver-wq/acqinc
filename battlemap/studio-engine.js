@@ -26,6 +26,23 @@ window.addEventListener('error',event=>{
  el('startup').querySelector('strong').textContent='Battlemap Studio encountered an error: '+(event.message||'unknown');
 });
 const maxHeight=60,canvas=el('map');
+// Heights are measured above the scene's ground plane in quarter-foot increments.
+function normalizeSceneVerticalEnvironment(value){
+ const height=value?.ceilingHeightFt;
+ return {
+  ceilingHeightFt:Number.isFinite(height)&&height>=.25&&height<=Number.MAX_SAFE_INTEGER/4?Math.round(height*4)/4:null,
+  constrainVision:value?.constrainVision!==false,
+  constrainMovement:value?.constrainMovement!==false,
+  showCeilingToPlayers:value?.showCeilingToPlayers!==false,
+  combatReminder:value?.combatReminder!==false
+ };
+}
+function sceneVerticalEnvironment(){
+ return normalizeSceneVerticalEnvironment(areas.find(area=>area.shape==='appearance')?.appearance?.verticalEnvironment);
+}
+function sceneVisionCeiling(){
+ return lightingFrame?lightingFrame.visionCeiling:visionCeilingUnits(sceneVerticalEnvironment());
+}
 let ctx=canvas.getContext('2d');
 let pieces=[
  {type:'terrace',x:2,y:3,z:0,r:0},{type:'terrace',x:2,y:5,z:0,r:0},
@@ -253,8 +270,12 @@ function wallVolume(p){
 function canOverlapWall(p,q){
  return wallVolume(p)&&(wallVolume(q)||q.type==='wall');
 }
-function valid(p,others=[...pieces,...tokens],ignore=selected,sceneAreas=areas,allowFurnitureOverlap=false,gmMovementOverride=false,wallOverlap=false,useMovementFloor=false){
+function valid(p,others=[...pieces,...tokens],ignore=selected,sceneAreas=areas,allowFurnitureOverlap=false,gmMovementOverride=false,wallOverlap=false,useMovementFloor=false,checkCeiling=true){
  const [w,d,h]=dimensions(p,sceneAreas),onStair=stairSupportsStandee(p,others);
+ if(checkCeiling&&p.type==='standee'&&p.flying&&!(gmMovementOverride&&roomProfile?.gm!==false)){
+  const environment=normalizeSceneVerticalEnvironment(sceneAreas.find(a=>a.shape==='appearance')?.appearance?.verticalEnvironment);
+  if(!ceilingFlightFits(environment,p.z,standeeVisibilityHeight(p,standeeScale(p))))return false;
+ }
  if(p.type==='standee'&&!gmMovementOverride){
   const center=[p.x+w/2,p.y+d/2,p.z];
   if(pathWallSolids(sceneAreas).some(solid=>wallStopsMovement(solid)&&wallPrismInterval(solid,center,center,0,h)))return false;
@@ -1274,12 +1295,13 @@ function standeeViewAngle(p){return angle+.64-(p.facing??0)*Math.PI/180}
 // A single optical origin is shared by creature visibility and terrain fog.
 function standeeEyePoint(p){
  const eye=standeeVisionBase(p);
+ const floor=eye[2];
  eye[2]+=standeeVisionEyeOffset(p,standeeScale(p));
- return eye;
+ return constrainedVisionPoint(eye,floor,sceneVisionCeiling());
 }
 function standeeVisibleToObserver(token,blockers=visionBlockers()){
  const preview=gmVisionObserver();
- const samples=standeeVisibilityTargets(token,standeeVisionBase(token),standeeScale(token));
+ const samples=standeeVisibilityTargets(token,standeeVisionBase(token),standeeScale(token),sceneVisionCeiling());
  const observers=(preview?[preview]:visionObservers(tokens)).filter(observer=>
   (preview||ownsRoomStandee(observer)&&!observer.incognito)&&
   !observer.conditions?.includes('dead')&&(!observer.conditions?.includes('blinded')||observer.blindsight>0));
@@ -1427,7 +1449,14 @@ function collectRayBlockerCandidates(blockers,start,end){
 }
 function visionRayClear(from,to,blockers){
  if(performanceDraw)performanceDraw.rays++;
- const start=[from[0],from[1],from[2]+.65],end=[to[0],to[1],to[2]+.65];
+ const ceiling=sceneVisionCeiling();
+ const start=constrainedVisionPoint([from[0],from[1],from[2]+.65],from[2],ceiling);
+ const end=ceiling===null?[to[0],to[1],to[2]+.65]:to[2]>=ceiling?null:
+  [to[0],to[1],Math.min(to[2]+.65,ceiling-.05)];
+ if(!start||!end)return false;
+ return opticalRayClear(start,end,blockers);
+}
+function opticalRayClear(start,end,blockers){
  const min=start.map((v,i)=>Math.min(v,end[i])),max=start.map((v,i)=>Math.max(v,end[i]));
  return !rayBlockerCandidates(blockers,start,end).some(bounds=>{
   if(bounds.wallPrism)return !wallPassage(bounds.wallPrism).sight&&wallSightInterval(bounds,start,end);
@@ -1516,7 +1545,9 @@ function roomIsDark([x,y,z]){
  return story?.dark===true;
 }
 function activeLights(sceneTokens=tokens){
- return [...areas.filter(a=>a.shape==='light'&&a.on).map(a=>drag?.fixture===a&&drag.next?{...a,origin:drag.next}:a),...sceneTokens.filter(t=>t.torch&&!t.incognito).map(t=>({shape:"light",on:true,carried:true,origin:[t.x+(t.size-1)/2,t.y+(t.size-1)/2,standeeVisionBase(t)[2]],lightElevation:.65,radius:t.torchDim??40,bright:t.torchBright??20,tint:t.torchColor||"#ffcc80"}) )];
+ const lights=[...areas.filter(a=>a.shape==='light'&&a.on).map(a=>drag?.fixture===a&&drag.next?{...a,origin:drag.next}:a),...sceneTokens.filter(t=>t.torch&&!t.incognito).map(t=>({shape:"light",on:true,carried:true,origin:[t.x+(t.size-1)/2,t.y+(t.size-1)/2,standeeVisionBase(t)[2]],lightElevation:.65,radius:t.torchDim??40,bright:t.torchBright??20,tint:t.torchColor||"#ffcc80"}) )];
+ const ceiling=sceneVisionCeiling();
+ return ceiling===null?lights:lights.filter(light=>light.origin[2]<ceiling-.05);
 }
 function lightAt(target,blockers,carriedOnly=false,brightOnly=false,blend=false){
  return timeLighting(()=>computeLightAt(target,blockers,carriedOnly,brightOnly,blend));
@@ -1524,13 +1555,18 @@ function lightAt(target,blockers,carriedOnly=false,brightOnly=false,blend=false)
 function lightRangeCenter(light){
  const [x,y,z]=light.origin;
  const elevation=light.fixture==='chandelier'?fixtureElevation(light):light.spell==='dancing'?light.lightElevation??.65:.65;
- return [x+.5,y+.5,z+elevation-.65];
+ const center=[x+.5,y+.5,z+elevation-.65],ceiling=sceneVisionCeiling();
+ if(ceiling!==null)center[2]=Math.min(center[2],ceiling-.05);
+ return center;
 }
 function lightRayStart(light,source=lightRangeCenter(light)){
- return [source[0],source[1],(light.spell==='dancing'||light.fixture==='chandelier'
+ const point=[source[0],source[1],(light.spell==='dancing'||light.fixture==='chandelier'
   ?source[2]:source[2]+(light.lightElevation??.65)-.65)+.65];
+ const ceiling=sceneVisionCeiling();
+ return ceiling===null?point:[point[0],point[1],Math.min(point[2],ceiling-.05)];
 }
 function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
+ if(!visionPointBelowCeiling(target))return null;
  const cache=lightingFrame?.lightResults,key=cache&&[...target,carriedOnly,brightOnly,blend].join(',');
  if(cache?.has(key))return cache.get(key);
  const lights=lightingFrame?.lights??activeLights();
@@ -1552,9 +1588,11 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
   const strength=intensity*(blend?torchEdgeWeight(distance,radius,4)*(.42+.58*torchEdgeWeight(distance,a.bright??radius,3)):1);
   if(blend&&!additiveBlend&&strength<=(result?.strength??0))return false;
   const height=.65,pathWalls=a.fixture==='overhead'?0:sceneWallPaths().length;
+  const ceiling=sceneVisionCeiling();
+  const end=[target[0],target[1],ceiling===null?target[2]+height:Math.min(target[2]+height,ceiling-.00001)];
   const scale=a.fixture==='overhead'?1:pathWalls?
-   sampledLightTransmission(lightRayStart(a,source),[target[0],target[1],target[2]+height],blockers):
-   Number(visionRayClear(rayStart,target,blockers));
+   sampledLightTransmission(lightRayStart(a,source),end,blockers):
+   Number(ceiling===null?visionRayClear(rayStart,target,blockers):opticalRayClear(lightRayStart(a,source),end,blockers));
   if(!scale)return false;
   if(blend){
    const contribution=strength*scale;
@@ -1575,12 +1613,14 @@ function computeLightAt(target,blockers,carriedOnly,brightOnly,blend){
  return result;
 }
 function darkvisionReaches(token,target){
- return Math.hypot(...standeeEyePoint(token).map((v,i)=>v-target[i]))*5<=Math.max(token.blindsight||0,token.conditions?.includes('blinded')?0:token.darkvision||0)&&Math.max(token.blindsight||0,token.darkvision||0)>0;
+ const eye=standeeEyePoint(token);
+ return !!eye&&visionPointBelowCeiling(target)&&Math.hypot(...eye.map((v,i)=>v-target[i]))*5<=Math.max(token.blindsight||0,token.conditions?.includes('blinded')?0:token.darkvision||0)&&Math.max(token.blindsight||0,token.darkvision||0)>0;
 }
 const ambientNames=['Total darkness','Starlight','Moonlight','Overcast','Cloudy','Bright full sun'];
 const ambientRanges=[0,2,4,5,7,9];
 function interpolateLight(values,level){const n=Math.max(0,Math.min(5,level)),i=Math.floor(n);return values[i]+(values[Math.min(5,i+1)]-values[i])*(n-i)}
 function ambientAt(target,blockers){
+ if(!visionPointBelowCeiling(target))return null;
  const setting=lightingFrame?lightingFrame.ambientSetting??null:activeSceneAmbient();
  const level=Math.max(0,Math.min(5,Number(setting?.enabled?setting.level:5)||0));
  if(!level)return null;
@@ -1613,7 +1653,10 @@ function eyeSees(target,blockers,eyes=lightingFrame?.spellEyeOrigins??spellEyes(
  // Its line of sight starts at the eye, independently of the caster's position.
  return eyes.some(eye=>{
   if(!visionRayClear(eye,target,blockers))return false;
-  const distance=5*Math.hypot(...eye.map((v,i)=>v-target[i]));
+  const ceiling=sceneVisionCeiling();
+  const optical=constrainedVisionPoint([eye[0],eye[1],eye[2]+.65],eye[2],ceiling);
+  if(!optical||!visionPointBelowCeiling(target))return false;
+  const distance=5*Math.hypot(optical[0]-target[0],optical[1]-target[1],optical[2]-(ceiling===null?target[2]+.65:Math.min(target[2]+.65,ceiling-.05)));
   if(distance<=30)return true;
   return !!ambientAt(target,blockers)||!!lightAt(target,blockers);
  });
@@ -6305,6 +6348,31 @@ function readSceneTerrainControls(){
  return {...Object.fromEntries(sceneTerrainControls().map(([id,control])=>[id,Number(control.value)])),
   sceneTreeFoliage:el('sceneTreeFoliage').value};
 }
+function syncSceneCeilingControls(){
+ const custom=el('sceneCeilingMode').value==='custom';
+ el('sceneCeilingHeightRow').hidden=!custom;
+ el('sceneCeilingHeight').disabled=!custom;
+}
+el('sceneCeilingMode').onchange=syncSceneCeilingControls;
+function readSceneVerticalControls(){
+ return normalizeSceneVerticalEnvironment({
+  ceilingHeightFt:el('sceneCeilingMode').value==='custom'?Number(el('sceneCeilingHeight').value):null,
+  constrainVision:el('sceneConstrainVision').checked,
+  constrainMovement:el('sceneConstrainMovement').checked,
+  showCeilingToPlayers:el('sceneShowCeiling').checked,
+  combatReminder:el('sceneCombatReminder').checked
+ });
+}
+function loadSceneVerticalControls(value){
+ const settings=normalizeSceneVerticalEnvironment(value);
+ el('sceneCeilingMode').value=settings.ceilingHeightFt===null?'unlimited':'custom';
+ el('sceneCeilingHeight').value=settings.ceilingHeightFt??5;
+ el('sceneConstrainVision').checked=settings.constrainVision;
+ el('sceneConstrainMovement').checked=settings.constrainMovement;
+ el('sceneShowCeiling').checked=settings.showCeilingToPlayers;
+ el('sceneCombatReminder').checked=settings.combatReminder;
+ syncSceneCeilingControls();
+}
 let sceneAmbientEditingMode='light';
 function readAmbientControls(){
  return {enabled:el('ambientEnabled').checked,level:Number(el('ambientLevel').value),color:el('ambientColor').value,
@@ -6374,6 +6442,7 @@ appearancePanel.addEventListener('keydown',e=>{
 el('sceneAppearance').onclick=()=>{
  if(playing||roomProfile?.gm===false)return;
  appearanceDraft={...areas.find(a=>a.shape==='appearance')?.appearance};
+ loadSceneVerticalControls(appearanceDraft.verticalEnvironment);
  const hasModes=sceneHasModePair(appearanceDraft);
  el('sceneModeSettings').hidden=!hasModes;el('ambientModeRow').hidden=!hasModes;
  appearanceDraft.floorImageModeLabels={...sceneModeLabels(appearanceDraft)};
@@ -6481,6 +6550,7 @@ el('sceneAppearanceForm').onsubmit=e=>{
  stopFloorSceneEditing();
  const {sceneModePreview,...appearanceSettings}=appearanceDraft;
  const appearance={...appearanceSettings,ground,backdrop,terrainTheme:el('sceneTerrainTheme').value,seed:Number(el('groundSeed').value)||0};
+ appearance.verticalEnvironment=readSceneVerticalControls();
  appearance.gridDisplay={visible:el('sceneGridVisible').checked,color:el('sceneGridColor').value,opacity:Number(el('sceneGridOpacity').value),printedFeet:Number(el('floorPrintedFeet').value)};
  // A printed 10-foot square corresponds to a 2-by-2 subdivision of 5-foot movement cells.
  // The movement grid remains 5 feet; the selected scale is scene metadata and
@@ -6528,8 +6598,7 @@ el('sceneAppearanceForm').onsubmit=e=>{
   }
  }
  movementRenderCache=null;
- movementRenderCache=null;
- el('sceneAppearanceDialog').close();appearanceDraft=null;refresh('Scene appearance applied');
+ el('sceneAppearanceDialog').close();appearanceDraft=null;refresh('Scene settings applied');
 };
 // The battlefield's physical extent is in uncalibrated world coordinates.
 // Calibration changes only the VTT grid inside this fixed rectangle.
@@ -6987,7 +7056,7 @@ function fogSeenDuringTravel(patch,blockers){
  return (cells?nearby:samples).some(position=>{
   const dx=position[0]-target[0],dy=position[1]-target[1];
   if(dx*dx+dy*dy>576)return false;
-  const eye=[position[0],position[1],position[2]+standeeVisionEyeOffset(token,standeeScale(token))];
+  const eye=constrainedVisionPoint([position[0],position[1],position[2]+standeeVisionEyeOffset(token,standeeScale(token))],position[2],sceneVisionCeiling());
   const observer={...token,x:position[0]-token.size/2,y:position[1]-token.size/2,z:position[2]};
   return sightlineClear(eye,target,blockers)&&(darkvisionReaches(observer,target)||ambientAt(target,blockers)||lightAt(target,blockers));
  });
@@ -7069,7 +7138,13 @@ function playerFogOverview(){
 function playerFogEnabled(){
  return roomProfile?.gm===false&&(preferences.fogMemory===0||areas.some(a=>a.shape==='appearance'&&a.appearance?.fogOfWar===true));
 }
+function visionPointBelowCeiling(point){
+ if(!point||!point.every(Number.isFinite))return false;
+ const ceiling=sceneVisionCeiling();
+ return ceiling===null||point[2]<ceiling;
+}
 function sightlineClear(eye,target,blockers){
+ if(!visionPointBelowCeiling(eye)||!visionPointBelowCeiling(target))return false;
  const candidates=rayBlockerCandidates(blockers,eye,target);
  const started=sightlineReplayProfile?performance.now():0;
  const clear=!candidates.some(bounds=>{
@@ -7174,7 +7249,7 @@ function sendRepaintRays(){
  cache.missedLight=new Map();
  try{
   if(!repaintWorker){
-   repaintWorker=new Worker('./studio-fog-worker.js?v=1554');
+   repaintWorker=new Worker('./studio-fog-worker.js?v=1873');
    repaintWorker.onerror=()=>{
     repaintWorker.terminate();
     repaintWorker=null;repaintWorkerCache=null;repaintJob=null;
@@ -7222,9 +7297,9 @@ function confirmedFogWorkerInputs(prepared,lights){
   if(![...center,...(start??[]),Number(light.radius)].every(Number.isFinite))return null;
   lightInputs.push({center,start,radius:Number(light.radius)});
  }
- const {eye,distance,range}=prepared.observers[0];
+ const {eye,rangePoint:distance,range}=prepared.observers[0];
  if(![...eye,...distance,range].every(Number.isFinite))return null;
- return {eye,distance,range,lights:lightInputs};
+ return {eye,distance,range,lights:lightInputs,ceiling:sceneVisionCeiling()};
 }
 function queueWorkerSightlines(destination,standee,prepareCompleteFog=false){
  if(playerFogOverview())return null;
@@ -7233,7 +7308,7 @@ function queueWorkerSightlines(destination,standee,prepareCompleteFog=false){
  let job;
  try{
   if(!fogRayWorker){
-   fogRayWorker=new Worker('./studio-fog-worker.js?v=1819');
+   fogRayWorker=new Worker('./studio-fog-worker.js?v=1873');
    fogRayWorker.onerror=()=>{
     fogWorkerStats.failed++;
     fogRayWorker.terminate();
@@ -7282,6 +7357,7 @@ function queueWorkerSightlines(destination,standee,prepareCompleteFog=false){
   }
   const proposed={...standee,...destination};
   const eye=standeeEyePoint(proposed);
+  if(!eye)return;
   const base=standeeVisionBase(proposed);
   const proposedTokens=prepareCompleteFog?tokens.map(token=>token===standee?proposed:token):null;
   const proposedFog=proposedTokens?confirmedFogWorkerInputs(prepareFogObservers(proposedTokens),activeLights(proposedTokens)):null;
@@ -7510,8 +7586,8 @@ function prepareFogObservers(sceneTokens=tokens){
   const eye=standeeEyePoint(token);
   const distance=standeeVisionBase(token);
   const range=Math.max(Number(token.blindsight)||0,token.conditions?.includes('blinded')?0:Number(token.darkvision)||0)/5;
-  return {eye,distance,range,rangeSquared:range*range,grounded:!token.flying};
- });
+  return {eye,distance,rangePoint:sceneVisionCeiling()===null?distance:eye,range,rangeSquared:range*range,grounded:!token.flying};
+ }).filter(observer=>observer.eye);
  const overview=lightingFrame?.fogOverview??playerFogOverview();
  return {preview,observers,useRoomProximity:!overview&&!preview&&observers.length>0&&
   observers.every(observer=>Math.abs(observer.distance[2])<=.15)};
@@ -7586,6 +7662,7 @@ function roomProximityReject(target,prepared){
 }
 function fogPointVisible(target,respectFogMode=true){
  if(respectFogMode&&!(lightingFrame?.mapFog??mapFogEnabled()))return true;
+ if(!visionPointBelowCeiling(target))return false;
  const key=target.join(',');
  const known=fogCache?.points.get(key);
  if(known!==undefined){fogRegionStats.cacheHits++;return known;}
@@ -7621,7 +7698,7 @@ function fogPointVisible(target,respectFogMode=true){
  // remains beyond darkvision; never reuse an old 3D occlusion result.
  if(fogDistantDarkEligible&&fogDistantDarkCache?.values.has(key)&&prepared.observers.length&&
   prepared.observers.every(o=>{
-   const dx=o.distance[0]-target[0],dy=o.distance[1]-target[1],dz=o.distance[2]-target[2];
+   const dx=o.rangePoint[0]-target[0],dy=o.rangePoint[1]-target[1],dz=o.rangePoint[2]-target[2];
    return dx*dx+dy*dy+dz*dz>o.range*o.range;
   })){
   fogDistantDarkHits++;
@@ -7686,7 +7763,7 @@ function fogPointVisible(target,respectFogMode=true){
  const arcaneEyes=prepared.preview?[]:lightingFrame?.spellEyeOrigins??spellEyes();
  const visible=(arcaneEyes.length>0&&eyeSees(target,getBlockers(),arcaneEyes))||prepared.observers.some(observer=>{
   fogRegionStats.observerTests++;
-  const dx=observer.distance[0]-target[0],dy=observer.distance[1]-target[1],dz=observer.distance[2]-target[2];
+  const dx=observer.rangePoint[0]-target[0],dy=observer.rangePoint[1]-target[1],dz=observer.rangePoint[2]-target[2];
   const inDarkvision=observer.range>0&&dx*dx+dy*dy+dz*dz<=observer.rangeSquared;
   if(!inDarkvision&&!illuminated()){
    fogRegionStats.rangeRejects++;
@@ -7726,7 +7803,7 @@ function fogPointVisible(target,respectFogMode=true){
  // Bound the cache per visibility signature (reset on observer/lighting changes).
  if(!visible&&illumination===false&&fogDistantDarkEligible&&prepared.observers.length&&
   prepared.observers.every(o=>{
-   const dx=o.distance[0]-target[0],dy=o.distance[1]-target[1],dz=o.distance[2]-target[2];
+   const dx=o.rangePoint[0]-target[0],dy=o.rangePoint[1]-target[1],dz=o.rangePoint[2]-target[2];
    return dx*dx+dy*dy+dz*dz>o.range*o.range;
   })&&fogDistantDarkCache.values.size<180000)fogDistantDarkCache.values.set(key,true);
  if(fogCache&&fogCache.points.size<180000)fogCache.points.set(key,visible);
@@ -7944,7 +8021,7 @@ function terrainFogPatchVisible(patch,piece=null,stats=null){
   const blockers=raisedTopOtherBlockers(piece);
   const lit=ambientAt(target,visionBlockers())||lightAt(target,visionBlockers());
   return candidates.some(o=>{
-   const dx=o.distance[0]-target[0],dy=o.distance[1]-target[1],dz=o.distance[2]-target[2];
+   const dx=o.rangePoint[0]-target[0],dy=o.rangePoint[1]-target[1],dz=o.rangePoint[2]-target[2];
    if(dx*dx+dy*dy+dz*dz>o.range*o.range&&!lit)return false;
    return sightlineClear(o.eye,target,blockers);
   });
@@ -8000,6 +8077,7 @@ function startLightingFrame(){
  const stableBlockers=blockers.map(b=>[b[0],b[1],b[2],b.wallPrism?.poly,b.wallPrism?.spans,b.terrain?.terrainYaw]);
  const fogSignatureParts={
   scene:currentSceneId,
+  verticalEnvironment:sceneVerticalEnvironment(),
   wallBenchmarkHybrid,
   blockers:stableBlockers,
   lights:lights.filter(light=>!light.carried),
@@ -8092,6 +8170,7 @@ function startLightingFrame(){
  if(fogPrewarmTimer!==null){clearTimeout(fogPrewarmTimer);fogPrewarmTimer=null}
  fogPrewarmJob=null;
  return {...lightingCache,blockers,lights,terrainLightSignature,movingLightSignature,
+  visionCeiling:visionCeilingUnits(sceneVerticalEnvironment()),
   spellEyeOrigins,hasMovingLights,mapFog:!!preview||playerFogEnabled(),fogOverview:playerFogOverview(),
   ambientSetting:activeSceneAmbient(),visibility:new Map()};
 }
@@ -8680,6 +8759,7 @@ function previewStudioWebGLPan(frame,view){
  return true;
 }
 function draw(action,reusePan=false){
+ updateSceneCeilingIndicator();
  movementPreviewSyncSession();
  const rendererRedraw=action==='WebGL recovery'||action==='WebGL fallback';
  const webglUnavailableReason=studioWebGLUnavailableReason();
@@ -10701,6 +10781,10 @@ function openPathDoorBlocksMover(start,end,mover){
 function movementSegment(start,end,mover,members=[]){
  const distance=5*Math.hypot(...end.map((v,i)=>v-start[i]));
  if(!mover||!distance)return {cost:distance,hazards:[],blocked:false};
+ if(mover.type==='standee'&&mover.flying&&
+  !ceilingFlightFits(sceneVerticalEnvironment(),end[2],standeeVisibilityHeight(mover,standeeScale(mover)))&&
+  !(start[0]===end[0]&&start[1]===end[1]&&end[2]<start[2]))
+  return {cost:distance,hazards:[],blocked:true,blocker:{type:'sceneCeiling',name:'Scene ceiling'}};
  for(const bridge of carry?.gmMovementOverride?[]:pieces.filter(p=>p.type==='ropeBridge'&&p.handrails!==false)){
   const dx=bridge.end[0]-bridge.start[0],dy=bridge.end[1]-bridge.start[1],len2=dx*dx+dy*dy;if(!len2)continue;
   const lateral=point=>((dx*(point[1]-bridge.start[1])-dy*(point[0]-bridge.start[0]))/Math.sqrt(len2)),along=point=>((point[0]-bridge.start[0])*dx+(point[1]-bridge.start[1])*dy)/len2;
@@ -10922,6 +11006,9 @@ function reportCarryDestinationFailure(){
 function carrySegment(start,end){
  // Standee moves must be checked against path-wall solids, just like other movement.
  // Only explicit GM override and arcane-eye movement bypass collision checks.
+ if(carry?.gmMovementOverride&&roomProfile?.gm===false&&carry.piece?.flying&&
+  !ceilingFlightFits(sceneVerticalEnvironment(),end[2],standeeVisibilityHeight(carry.piece,standeeScale(carry.piece))))
+  return {cost:5*Math.hypot(...end.map((v,i)=>v-start[i])),hazards:[],blocked:true,blocker:{type:'sceneCeiling',name:'Scene ceiling'}};
  if(carry?.arcaneEye||carry?.gmMovementOverride)return {cost:5*Math.hypot(...end.map((v,i)=>v-start[i])),hazards:[],blocked:false};
  if(!carry)return movementSegment(start,end);
  const leader=basePoint(carry.piece),members=carriedMembers();
@@ -15787,7 +15874,10 @@ function previewStandeeAltitudeDrag(event){
  const [x,y]=point(...basePoint(destination));
  readout.style.left=Math.max(55,Math.min(W-55,x))+'px';
  readout.style.top=Math.max(24,Math.min(H-5,y-10))+'px';
- readout.textContent=(Math.round(z*50)/10)+' ft'+(allowed?'':' · Blocked');
+ const environment=sceneVerticalEnvironment();
+ const remaining=roomProfile?.gm!==false||environment.showCeilingToPlayers?
+  ceilingHeadroomFt(environment,z+standeeVisibilityHeight(token,standeeScale(token))):null;
+ readout.textContent=(Math.round(z*50)/10)+' ft'+(remaining===null?'':' · '+ceilingFeetLabel(remaining)+' overhead')+(allowed?'':' · Blocked');
  readout.toggleAttribute('data-blocked',!allowed);
  readout.hidden=false;
 }
@@ -15829,8 +15919,9 @@ for(const type of ['keydown','keyup'])window.addEventListener(type,event=>{
 },true);
 
 function standeeAltitudeSegment(token,destination){
+ const descending=token.flying&&destination.z<token.z;
  if(destination.z+1>maxHeight||
-    !valid(destination,undefined,token,areas,false,false,false,true))return null;
+    !valid(destination,undefined,token,areas,false,false,false,true,!descending))return null;
  const start=basePoint(token),end=basePoint(destination);
  const segment=movementSegment(start,end,token);
  if(segment.blocked)return null;
@@ -16545,6 +16636,10 @@ function parseBattlemapImport(raw,setContext=()=>{}){
  const floorAdjusted=Array.isArray(data.pieces)&&data.pieces.some(p=>p?.floorAdjusted===true)||
   Array.isArray(data.tokens)&&data.tokens.some(t=>t?.floorAdjusted===true);
  if(!Array.isArray(incomingAreas))throw Error('areas must be an array.');
+ for(const area of incomingAreas){
+  if(area?.shape==='appearance'&&area.appearance&&Object.hasOwn(area.appearance,'verticalEnvironment'))
+   area.appearance.verticalEnvironment=normalizeSceneVerticalEnvironment(area.appearance.verticalEnvironment);
+ }
  if(incomingAreas.some(a=>a?.shape==='appearance'&&a.texturePack!==undefined&&!validTexturePack(a.texturePack)))throw Error('Invalid embedded texture pack.');
  if(data.grid!==undefined){if(!validSceneGrid(data.grid))throw Error('Grid width and depth must be integers from 10 to 100.');setSceneGrid(incomingAreas,data.grid)}
  const declaredGrid=incomingAreas.find(a=>a?.shape==='appearance')?.grid;
@@ -16592,8 +16687,8 @@ function parseBattlemapImport(raw,setContext=()=>{}){
   if(!Array.isArray(data.tokens)||data.tokens.length>500)throw Error('Expected a tokens array with at most 500 entries.');
   for(const [i,t] of data.tokens.entries()){
    setContext('Standee #'+(i+1)+' ('+(t?.name??'unnamed')+' at '+[t?.x,t?.y,t?.z].join(', ')+')');
-   if(!t||t.type!=='standee'||typeof t.name!=='string'||typeof t.icon!=='string'||!/^#[a-f0-9]{6}$/i.test(t.color)||(!Number.isInteger(t.size)||t.size<1||t.size>12)||![t.x*4,t.y*4,t.z*4].every(Number.isInteger)||t.src!==undefined&&(typeof t.src!=='string'||t.src.length>2000000||!/^data:image\/(webp|png);base64,[a-z0-9+/=]+$/i.test(t.src)))throw Error('Invalid standee type, name, icon, color, size, coordinates or embedded art.');
-   if(!valid(t,[...incoming,...importedTokens],null,incomingAreas,false,floorAdjusted))throw Error('Placement is out of bounds, unsupported or overlaps terrain or another standee.');
+   if(!t||t.type!=='standee'||typeof t.name!=='string'||typeof t.icon!=='string'||!/^#[a-f0-9]{6}$/i.test(t.color)||(!Number.isInteger(t.size)||t.size<1||t.size>12)||![t.x*4,t.y*4].every(Number.isInteger)||!Number.isFinite(t.z)||t.flying!==true&&!Number.isInteger(t.z*4)||t.src!==undefined&&(typeof t.src!=='string'||t.src.length>2000000||!/^data:image\/(webp|png);base64,[a-z0-9+/=]+$/i.test(t.src)))throw Error('Invalid standee type, name, icon, color, size, coordinates or embedded art.');
+   if(!valid(t,[...incoming,...importedTokens],null,incomingAreas,false,floorAdjusted,false,false,false))throw Error('Placement is out of bounds, unsupported or overlaps terrain or another standee.');
    if(t.initiativeKey!==undefined&&typeof t.initiativeKey!=='string')throw Error('Invalid initiativeKey.');
    if(t.facing!==undefined&&(!Number.isInteger(t.facing)||t.facing<0||t.facing>359))throw Error('Invalid facing (integer 0–359).');
    if(t.flying!==undefined&&typeof t.flying!=='boolean')throw Error('Invalid flying.');
@@ -17081,7 +17176,8 @@ function openStandeeArt(token){
  updateStandeeSize();
  el('standeeClearTarget').disabled=!token.targetId;
  el('standeeFlying').checked=!!token.flying;
- el('standeeAltitude').max=String(maxHeight*5-5);el('standeeAltitude').value=Math.max(0,token.z-standeeLocalFloor(token))*5;
+ updateStandeeAltitude();
+ el('standeeAltitude').value=Math.max(0,token.z-standeeLocalFloor(token))*5;
  updateStandeeAltitude();
  el('standeeSquad').value=token.squad||'';
  el('standeeIncognito').checked=!!token.incognito;
@@ -17114,11 +17210,18 @@ function updateStandeeSize(){
  el('standeeShrink').disabled=artDraft.sizeIndex===0;
  el('standeeGrow').disabled=artDraft.sizeIndex===standeeSizes.length-1;
 }
-el('standeeShrink').onclick=()=>{if(artDraft?.sizeIndex>0){artDraft.sizeIndex--;updateStandeeSize()}};
-el('standeeGrow').onclick=()=>{if(artDraft&&artDraft.sizeIndex<standeeSizes.length-1){artDraft.sizeIndex++;updateStandeeSize()}};
+el('standeeShrink').onclick=()=>{if(artDraft?.sizeIndex>0){artDraft.sizeIndex--;updateStandeeSize();updateStandeeAltitude()}};
+el('standeeGrow').onclick=()=>{if(artDraft&&artDraft.sizeIndex<standeeSizes.length-1){artDraft.sizeIndex++;updateStandeeSize();updateStandeeAltitude()}};
 function updateStandeeAltitude(){
  el('standeeAltitudeControls').hidden=!el('standeeFlying').checked;
- el('standeeAltitudeValue').textContent=el('standeeAltitude').value+' ft';
+ const token=artDraft?.token,slider=el('standeeAltitude');
+ if(!token)return;
+ const environment=sceneVerticalEnvironment(),floor=standeeLocalFloor(token);
+ const height=standeeVisibilityHeight({...token,size:artDraft.size},standeeSizes[artDraft.sizeIndex].scale);
+ slider.step=Number.isFinite(environment.ceilingHeightFt)?'0.25':'5';
+ slider.max=String(Math.floor(ceilingAltitudeLimitFt(environment,floor,height,maxHeight*5-5)*100)/100);
+ const remaining=roomProfile?.gm===false&&!environment.showCeilingToPlayers?null:ceilingHeadroomFt(environment,floor+Number(slider.value)/5+height);
+ el('standeeAltitudeValue').textContent=slider.value+' ft'+(remaining===null?'':' · '+ceilingFeetLabel(remaining)+' overhead');
 }
 el('standeeFlying').onchange=el('standeeAltitude').oninput=updateStandeeAltitude;
 el('artLook').onchange=e=>{
@@ -17240,9 +17343,10 @@ el('standeeArtForm').onsubmit=async e=>{
  const hp=token.hp,maxHp=canSeeStandeeStats(token)?optionalNumber('standeeMaxHp'):token.maxHp;
  if(canSeeStandeeStats(token)&&hp!=null&&maxHp!=null&&hp>maxHp){el('artError').textContent='Current HP must be at or below max HP.';return}
  const flying=el('standeeFlying').checked;
- const altitude=flying?standeeLocalFloor(token)+Number(el('standeeAltitude').value)/5:token.z;
+ const altitudeChanged=flying!==!!token.flying||el('standeeAltitude').value!==draft.originalFormState.altitude;
+ const altitude=flying&&altitudeChanged?standeeLocalFloor(token)+Number(el('standeeAltitude').value)/5:token.z;
  const otherPieces=[...pieces,...tokens.filter(t=>t!==token)];
- let position={...token,size:artDraft.size,flying,z:altitude};
+ let position={...token,size:artDraft.size,sizeCategory:standeeSizes[artDraft.sizeIndex].id,flying,z:altitude};
  if(!flying&&token.flying){
   const landing=standeeLandingPosition(token,position,otherPieces);
   if(landing)position=landing;
@@ -17250,7 +17354,8 @@ el('standeeArtForm').onsubmit=async e=>{
  if(position.size!==token.size)position=resizedStandeePosition(token,position,otherPieces);
  // Cosmetic edits must not revalidate an already occupied standee position.
  const placementChanged=!position||position.size!==token.size||!!position.flying!==!!token.flying||position.x!==token.x||position.y!==token.y||Math.abs(position.z-token.z)>1e-6||!Number.isFinite(position.z);
- if(placementChanged&&(!position||!valid(position,otherPieces,token))){
+ const clearanceChanged=flying&&artDraft.sizeIndex!==standeeSizeIndex(token);
+ if((placementChanged||clearanceChanged)&&(!position||!valid(position,otherPieces,token))){
   el('artError').textContent=artDraft.size!==token.size?'The new base does not fit here. Move the standee to an open area or choose a smaller size.':'That altitude intersects terrain or another standee. Choose a clear height or move to a landing spot.';return;
  }
  const replacingDefault=token.looks?.[0]&&['front','back'].some(side=>uploadedStandeeImage(token.looks[0][side])&&token.looks[0][side]!==looks[0][side]);

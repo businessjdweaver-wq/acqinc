@@ -514,6 +514,11 @@ function mergeRoomPathDoorState(local,prior,remote){
 function mergeRoomOpeningState(local,prior,remote){
  if(remote?.shape==='appearance'){
   mergeRoomPathDoorState(local,prior,remote);
+  if(local&&canonicalSceneValue(local.appearance?.verticalEnvironment)===canonicalSceneValue(prior?.appearance?.verticalEnvironment)){
+   const settings=local.appearance??={};
+   if(Object.hasOwn(remote.appearance??{},'verticalEnvironment'))settings.verticalEnvironment=structuredClone(remote.appearance.verticalEnvironment);
+   else delete settings.verticalEnvironment;
+  }
   if(local&&prior){
    // Honor a newer shared fog setting unless this GM has a local edit.
    const settings=local.appearance??={};
@@ -760,7 +765,8 @@ function applyRoomEvents(events,reset,fromRevision){
      }
      if(change.bucket==='areas'){
       const local=areas.find(area=>area.roomId===change.id);
-      if(((change.item??prior)?.areaOwner||(change.item??prior)?.spellOwner||(change.item??prior)?.shape==='player_note')&&(!local||canonicalSceneValue(local)===canonicalSceneValue(prior)))
+      if(!local&&!prior&&change.item?.shape==='appearance')areas.push(structuredClone(change.item));
+      else if(((change.item??prior)?.areaOwner||(change.item??prior)?.spellOwner||(change.item??prior)?.shape==='player_note')&&(!local||canonicalSceneValue(local)===canonicalSceneValue(prior)))
        applySceneChange({areas},change);
       else mergeRoomOpeningState(local,prior,change.item);
      }
@@ -1026,7 +1032,8 @@ async function syncRoomOnce(){
      const matches=a=>remote.shape==='appearance'?a.shape==='appearance':a.roomId===remote.roomId;
      const local=areas.find(matches);
      const previous=roomBaseline?.areas.find(matches);
-     mergeRoomOpeningState(local,previous,remote);
+     if(remote.shape==='appearance'&&!local&&!previous)areas.push(structuredClone(remote));
+     else mergeRoomOpeningState(local,previous,remote);
      if(remote.dropped&&!local&&!previous)areas.push(structuredClone(remote));
     }
     // A snapshot can arrive before the movement delta. Reconcile positions
