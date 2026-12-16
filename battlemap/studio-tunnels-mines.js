@@ -116,6 +116,13 @@ const tunnelsMines = (() => {
         geoHeightVariation:clamp(raw.geoHeightVariation,0,100,50),
         geoLayering:clamp(raw.geoLayering,0,100,40)
       }:{}),
+      ...(def.family==='minerals'?{
+        mineralDensity:clamp(raw.mineralDensity,0,100,50),
+        mineralSize:clamp(raw.mineralSize,0,100,50),
+        mineralVariation:clamp(raw.mineralVariation,0,100,50),
+        mineralOpening:clamp(raw.mineralOpening,0,100,62),
+        mineralSpread:clamp(raw.mineralSpread,0,100,50)
+      }:{}),
       mineMaterial:preset,
       mineMount:['floor','ceiling','wall'].includes(raw.mineMount) ? raw.mineMount : def.mount
     };
@@ -330,6 +337,105 @@ function tunnelsMinesGeologyMesh(v,rand,detail){
  });
 }
 for(const kind of Object.keys(tunnelsMines.catalog).filter(k=>tunnelsMines.catalog[k].family==='geology'))tunnelsMines.register(kind,tunnelsMinesGeologyMesh);
+
+
+/* Mineral scatter: pointed faceted prisms, ore inclusions on a shallow
+   stone backing, and an open, hollow geode shell. No image dependencies. */
+function tunnelsMinesMineralMesh(v,rand,detail){
+ const faces=[],tau=2*Math.PI,variation=v.mineralVariation/100,size=.55+v.mineralSize/100,
+  density=v.mineralDensity/100, sides=[5,6,8][detail],ore=v.mineMaterial.endsWith('Ore');
+ const emit=(points,tone,material='base')=>faces.push({points,tone,material});
+ const norm=p=>{const l=Math.hypot(...p)||1;return p.map(x=>x/l)};
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ function crystal(origin,direction,r,h,mat='base',n=sides){
+  const axis=norm(direction),u=norm(cross(axis,Math.abs(axis[2])>.9?[0,1,0]:[0,0,1])),w=cross(axis,u),phase=rand()*tau;
+  const shoulder=.65+rand()*.17,tip=h*(.92+rand()*.08);
+  const ring=(t,rad)=>Array.from({length:n},(_,j)=>{
+   const a=j*tau/n+phase;
+   return origin.map((x,k)=>x+axis[k]*h*t+rad*(u[k]*Math.cos(a)+w[k]*Math.sin(a)));
+  });
+  const lower=ring(0,r*.86),upper=ring(shoulder,r),point=origin.map((x,k)=>x+axis[k]*tip);
+  for(let j=0;j<n;j++){
+   const k=(j+1)%n,tone=.70+.27*(.5+.5*Math.cos(j*tau/n+phase)),facet=mat==='accent'||j%3===0?'accent':'base';
+   emit([lower[j],lower[k],upper[k]],tone,facet);
+   emit([lower[j],upper[k],upper[j]],tone,facet);
+   emit([upper[j],upper[k],point],Math.min(1.19,tone+.16),'accent');
+  }
+  for(let j=1;j<n-1;j++)emit([lower[0],lower[j+1],lower[j]],.66,mat);
+ }
+ function cluster(monolith){
+  const count=Math.round((monolith?2:4)+(monolith?5:10)*density)*(detail===0?.65:1), total=Math.max(2,Math.round(count));
+  crystal([0,0,0],[.04*variation,-.06*variation,1],monolith?.18*size:.15*size,1,ore?'accent':'base');
+  for(let i=0;i<total;i++){
+   const a=i*2.399963229728653+rand()*.3,dist=.13+.23*Math.sqrt((i+1)/total),
+    radius=(monolith?.085:.11)*size*(.75+.5*rand()),h=(monolith?.40:.68)*(1-variation*.60*rand());
+   crystal([dist*Math.cos(a),dist*Math.sin(a),.015],[.35*variation*Math.cos(a),.35*variation*Math.sin(a),1],radius,h,ore?'accent':'base');
+  }
+ }
+ function vein(){
+  // Front exposed at local -Y; the back is shallow enough to place flush
+  // against a tunnel wall using normal rotation and placement controls.
+  const n=[8,10,14][detail],front=[],back=[],phase=rand()*.35;
+  for(let j=0;j<n;j++){
+   const a=j*tau/n+phase,r=.85+.15*rand(),x=.46*r*Math.cos(a),z=.5+.47*r*Math.sin(a);
+   front.push([x,-.15-.13*rand(),z]);back.push([x,.20+.07*rand(),z]);
+  }
+  const center=[0,-.24,.5];
+  for(let j=0;j<n;j++){
+   const k=(j+1)%n;emit([center,front[j],front[k]],.63+.18*rand());
+   emit([front[j],back[j],back[k]],.61);emit([front[j],back[k],front[k]],.69);
+   if(j>0&&j<n-1)emit([back[0],back[j+1],back[j]],.62);
+  }
+  const total=Math.round((5+15*density)*(detail===0?.65:1)),spread=.14+.21*v.mineralSpread/100;
+  for(let i=0;i<total;i++){
+   const t=total===1?.5:i/(total-1),x=(t-.5)*.76,z=.25+.50*t+(rand()-.5)*spread,
+    r=(.045+.025*rand())*size,h=.09+.11*variation*rand();
+   crystal([x,-.24,z],[(rand()-.5)*.5,-1,(rand()-.5)*.45],r,h,'accent',ore?5:sides);
+  }
+ }
+ function geode(){
+  // Hollow bowl opening toward -Y with separate interior and exterior
+  // shells, joined only at their rim. Interior crystals face the cavity.
+  const n=[12,16,22][detail],steps=[4,5,7][detail],opening=.37+.18*v.mineralOpening/100,
+    depth=.35+.10*(1-v.mineralOpening/100),innerScale=.55+.31*v.mineralOpening/100;
+  const radiusJ=Array.from({length:n},()=>1+(rand()-.5)*.18*variation);
+  function ring(i,inner){
+   const t=i/steps*Math.PI/2,rad=Math.max(.025,Math.cos(t))*(inner?innerScale:1);
+   return Array.from({length:n},(_,j)=>{
+    const a=j*tau/n,rr=rad*radiusJ[j]*opening;
+    return [rr*Math.cos(a),-.31+(inner?.044:0)+Math.sin(t)*depth*(inner?.80:1),.53+rr*.88*Math.sin(a)];
+   });
+  }
+  const outside=Array.from({length:steps+1},(_,i)=>ring(i,false)),inside=Array.from({length:steps+1},(_,i)=>ring(i,true));
+  for(let i=1;i<=steps;i++)for(let j=0;j<n;j++){
+   const k=(j+1)%n,a=outside[i-1][j],b=outside[i-1][k],c=outside[i][k],d=outside[i][j],
+    p=inside[i-1][j],q=inside[i-1][k],r=inside[i][k],s=inside[i][j];
+   emit([a,c,b],.45+.15*rand());emit([a,d,c],.49+.15*rand());
+   emit([p,q,r],.79+.21*rand(),'accent');emit([p,r,s],.74+.24*rand(),'accent');
+  }
+  for(let j=0;j<n;j++){
+   const k=(j+1)%n;emit([outside[0][j],inside[0][k],inside[0][j]],.92);
+   emit([outside[0][j],outside[0][k],inside[0][k]],.75);
+   if(j>0&&j<n-1){emit([outside[steps][0],outside[steps][k],outside[steps][j]],.53);emit([inside[steps][0],inside[steps][j],inside[steps][k]],.87,'accent')}
+  }
+  const total=Math.round((7+16*density)*(detail===0?.65:1));
+  for(let i=0;i<total;i++){
+   const a=i*2.399963229728653,t=.23+rand()*.86,rad=opening*innerScale*Math.cos(t);
+   const x=rad*Math.cos(a),z=rad*.88*Math.sin(a),y=-.266+Math.sin(t)*depth*.8;
+   crystal([x,y,.53+z],[-Math.cos(a)*.65,-.75,-Math.sin(a)*.65],(.025+.022*rand())*size,.08+.11*variation*rand(),'accent',sides);
+  }
+ }
+ switch(v.componentKind){
+  case 'crystalCluster':cluster(false);break;
+  case 'crystalMonolith':cluster(true);break;
+  case 'exposedMineralVein':vein();break;
+  case 'openGeode':geode();break;
+ }
+ const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
+ for(const f of faces)for(const p of f.points)for(let i=0;i<3;i++){low[i]=Math.min(low[i],p[i]);high[i]=Math.max(high[i],p[i]);}
+ return faces.map(f=>({...f,points:f.points.map(p=>p.map((x,i)=>(x-low[i])/Math.max(1e-8,high[i]-low[i])-(i===2?0:.5)))}));
+}
+for(const kind of Object.keys(tunnelsMines.catalog).filter(k=>tunnelsMines.catalog[k].family==='minerals'))tunnelsMines.register(kind,tunnelsMinesMineralMesh);
 
 const tunnelsMinesReadyKinds=new Set(tunnelsMines.readyKinds());
 if(typeof module==='object'&&module.exports)module.exports=tunnelsMines;
