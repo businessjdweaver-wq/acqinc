@@ -123,6 +123,13 @@ const tunnelsMines = (() => {
         mineralOpening:clamp(raw.mineralOpening,0,100,62),
         mineralSpread:clamp(raw.mineralSpread,0,100,50)
       }:{}),
+      ...(def.family==='pods'?{
+        podCount:clamp(raw.podCount,0,100,50),
+        podTaper:clamp(raw.podTaper,0,100,55),
+        podRidges:clamp(raw.podRidges,0,100,45),
+        podTexture:clamp(raw.podTexture,0,100,45),
+        podVariation:clamp(raw.podVariation,0,100,50)
+      }:{}),
       mineMaterial:preset,
       mineMount:['floor','ceiling','wall'].includes(raw.mineMount) ? raw.mineMount : def.mount
     };
@@ -436,6 +443,118 @@ function tunnelsMinesMineralMesh(v,rand,detail){
  return faces.map(f=>({...f,points:f.points.map(p=>p.map((x,i)=>(x-low[i])/Math.max(1e-8,high[i]-low[i])-(i===2?0:.5)))}));
 }
 for(const kind of Object.keys(tunnelsMines.catalog).filter(k=>tunnelsMines.catalog[k].family==='minerals'))tunnelsMines.register(kind,tunnelsMinesMineralMesh);
+
+
+/* Biological landmarks: independently seeded shells, ribbed plant pods,
+   silk windings and an opaque faceted amber casing. */
+function tunnelsMinesPodMesh(v,rand,detail){
+ const faces=[],tau=2*Math.PI,variation=v.podVariation/100,taper=v.podTaper/100,
+  texture=v.podTexture/100,ridges=v.podRidges/100;
+ const sides=[8,12,16][detail],steps=[7,10,14][detail];
+ const emit=(points,tone,material='base')=>faces.push({points,tone,material});
+ const mix=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
+ function connect(rings,shade){
+  const n=rings[0].length;
+  for(let i=1;i<rings.length;i++)for(let j=0;j<n;j++){
+   const k=(j+1)%n,a=rings[i-1][j],b=rings[i-1][k],c=rings[i][k],d=rings[i][j];
+   const [tone,mat]=shade(i,j,n);
+   emit([a,b,c],tone,mat);emit([a,c,d],tone,mat);
+  }
+  for(let j=1;j<n-1;j++){
+   emit([rings[0][0],rings[0][j+1],rings[0][j]],.70);
+   const top=rings.at(-1);emit([top[0],top[j],top[j+1]],.91);
+  }
+ }
+ function shell(x,y,z,r,h,shape){
+  const n=shape==='amber'?[6,8,10][detail]:sides,segments=shape==='amber'?[5,6,8][detail]:steps,
+   phase=rand()*tau,dx=(rand()-.5)*variation*r*.65,dy=(rand()-.5)*variation*r*.65;
+  const ribCount=shape==='seed'?3:shape==='organic'?5:shape==='cocoon'?5:0;
+  function radius(t){
+   const sine=Math.max(.025,Math.sin(Math.PI*t));
+   if(shape==='egg')return Math.pow(sine,.52)*(1-(t-.25)*(.15+.47*taper));
+   if(shape==='cocoon')return Math.pow(sine,.63)*(1-(t-.45)*(.1+.35*taper));
+   if(shape==='organic')return Math.pow(sine,.40)*(1-(t-.25)*(.24+.35*taper));
+   if(shape==='seed')return Math.pow(sine,.72)*(1-(t-.35)*(.12+.35*taper));
+   return (.22+.78*Math.pow(sine,.40))*(1-(t-.4)*(.13+.35*taper));
+  }
+  const offset=Array.from({length:n},()=>1+(rand()-.5)*variation*(shape==='amber'?.44:.12));
+  const point=(t,a,j,extra=0)=>{
+   const rib=ribCount?1+(.04+.23*ridges)*Math.cos(ribCount*(a-phase)):1;
+   const wobble=shape==='organic'?1+.07*variation*Math.sin(t*14+a*2):1;
+   const rr=r*radius(t)*rib*wobble*(j===undefined?1:offset[j])+extra;
+   return [x+dx*t+Math.cos(a)*rr,y+dy*t+Math.sin(a)*rr,z+h*t];
+  };
+  const rings=Array.from({length:segments+1},(_,i)=>Array.from({length:n},(_,j)=>point(i/segments,j*tau/n+phase,j)));
+  connect(rings,(i,j)=>{
+   let tone=.70+.24*(.5+.5*Math.cos(j*tau/n+phase))+.05*(rand()-.5);
+   let mat='base';
+   if(shape==='egg'&&rand()<texture*.31){mat='accent';tone*=.96}
+   if(shape==='organic'||shape==='seed'){
+    const seam=Math.cos(ribCount*j*tau/n);
+    if(seam<-.34&&rand()<.42+texture*.45){mat='accent';tone*=.84}
+   }
+   if(shape==='cocoon'&&rand()<texture*.28)mat='accent';
+   if(shape==='amber'&&rand()<.12+texture*.48){mat='accent';tone=Math.min(1.12,tone+.12)}
+   return [tone,mat];
+  });
+  // Silk strips follow the tapered shell as actual narrow raised bands.
+  if(shape==='cocoon'){
+   const turns=3+Math.round(ridges*7),segments=turns*[9,12,16][detail],band=.009+.013*texture;
+   for(let i=0;i<segments;i++){
+    const t=.10+.79*i/segments,u=.10+.79*(i+1)/segments,a=phase+turns*tau*i/segments,b=phase+turns*tau*(i+1)/segments;
+    const p=point(t-band,a,undefined,r*.045),q=point(u-band,b,undefined,r*.045),
+     rr=point(u+band,b,undefined,r*.045),ss=point(t+band,a,undefined,r*.045);
+    emit([p,q,rr],.97,'accent');emit([p,rr,ss],.91,'accent');
+   }
+  }
+  return [x+dx,y+dy,z+h];
+ }
+ // Tapered segmented stalk/tether, with its bottom and top caps.
+ function stalk(a,b,r,material='base'){
+  const axis=b.map((x,i)=>x-a[i]),n=[5,6,8][detail],len=Math.hypot(...axis)||1;
+  const dir=axis.map(x=>x/len),cross=(p,q)=>[p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0]];
+  const u0=cross(dir,Math.abs(dir[2])>.9?[0,1,0]:[0,0,1]),ul=Math.hypot(...u0)||1,u=u0.map(x=>x/ul),w=cross(dir,u);
+  const rings=[0,.5,1].map((t,i)=>Array.from({length:n},(_,j)=>{
+   const angle=j*tau/n,rr=r*(1-i*.29),c=mix(a,b,t);
+   return c.map((x,k)=>x+rr*(Math.cos(angle)*u[k]+Math.sin(angle)*w[k]));
+  }));
+  connect(rings,(i,j)=>[.67+.24*(.5+.5*Math.cos(j*tau/n)),material]);
+ }
+ switch(v.componentKind){
+ case 'giantEgg':shell(0,0,0,.43,1,'egg');break;
+ case 'eggCluster':{
+  const total=Math.round(3+6*v.podCount/100);
+  shell(0,0,0,.19,1,'egg');
+  for(let i=1;i<total;i++){
+   const a=i*2.399963229728653+rand()*.25,dist=.20+.20*Math.sqrt(i/total);
+   shell(dist*Math.cos(a),dist*Math.sin(a),0,.14+.032*rand(),.82-variation*.44*rand(),'egg');
+  }break;
+ }
+ case 'silkenCocoon':{
+  const top=shell(0,0,0,.38,.82,'cocoon');
+  stalk(top,[top[0]*.8,top[1]*.8,1],.045,'accent');break;
+ }
+ case 'organicPod':{
+  shell(0,0,.09,.37,.91,'organic');
+  // Root-like anchoring tendrils give the pod a ground attachment.
+  const total=4+Math.round(ridges*4);
+  for(let i=0;i<total;i++){
+   const a=i*tau/total+rand()*.25,dx=Math.cos(a),dy=Math.sin(a),mid=[dx*.25,dy*.25,.10];
+   stalk([dx*.12,dy*.12,.28],mid,.06);stalk(mid,[dx*.49,dy*.49,0],.045);
+  }break;
+ }
+ case 'seedPod':{
+  const top=shell(0,0,.08,.43,.78,'seed');
+  stalk(top,[top[0]+.07,top[1]-.025,1],.072);
+  stalk([0,0,.15],[-.025,.035,0],.075);break;
+ }
+ case 'amberEnclosure':shell(0,0,0,.44,1,'amber');break;
+ }
+ const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
+ for(const f of faces)for(const p of f.points)for(let i=0;i<3;i++){low[i]=Math.min(low[i],p[i]);high[i]=Math.max(high[i],p[i]);}
+ return faces.map(f=>({...f,points:f.points.map(p=>p.map((x,i)=>(x-low[i])/Math.max(1e-8,high[i]-low[i])-(i===2?0:.5)))}));
+}
+for(const kind of Object.keys(tunnelsMines.catalog).filter(k=>tunnelsMines.catalog[k].family==='pods'))tunnelsMines.register(kind,tunnelsMinesPodMesh);
 
 const tunnelsMinesReadyKinds=new Set(tunnelsMines.readyKinds());
 if(typeof module==='object'&&module.exports)module.exports=tunnelsMines;
