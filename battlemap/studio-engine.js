@@ -1038,12 +1038,59 @@ function standeeIsTargeted(p){
    return aura!==null&&areaCoversStandee(aura,p);
   });
 }
-function shadowLevel(p){
- const cx=p.x+p.size/2,cy=p.y+p.size/2;
+// Clearance is derived, never stored as movement altitude. The standee's z
+// remains its absolute scene elevation (one unit = five feet).
+function flightBridgeHeight(piece,x,y){
+ const [a,b]=[piece.start,piece.end];
+ if(!a||!b)return null;
+ const dx=b[0]-a[0],dy=b[1]-a[1],length2=dx*dx+dy*dy;
+ if(!length2)return null;
+ const t=((x-a[0])*dx+(y-a[1])*dy)/length2;
+ return t<0||t>1?null:bridgeSurfaceHeight(piece,x,y);
+}
+function flightTriangleHeight(x,y,a,b,c){
+ const den=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);
+ if(Math.abs(den)<1e-9)return null;
+ const u=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/den;
+ const v=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/den,w=1-u-v;
+ return Math.min(u,v,w)<-1e-7?null:u*a[2]+v*b[2]+w*c[2];
+}
+function flightSurfaceAt(q,x,y){
+ if(!movementTerrainBlock(q)&&q.type!=='ropeBridge')return null;
+ if(q.type==='ropeBridge')return flightBridgeHeight(q,x,y);
+ if(isSizedBoulder(q)){
+  const appearance=areas.find(a=>a.shape==='appearance')?.appearance;
+  const settings=formationDraft?.piece===q?formationDraft.values:q.terrainShape;
+  const {rings,bounds:[left,near,right,far]}=boulderGeometry(q,{...appearance?.terrainShape,...settings});
+  if(x<left||x>right||y<near||y>far)return null;
+  const cap=rings.at(-1),heights=[];
+  const add=(a,b,c)=>{const z=flightTriangleHeight(x,y,a,b,c);if(z!==null)heights.push(z)};
+  for(let i=1;i<cap.length-1;i++)add(cap[0],cap[i],cap[i+1]);
+  for(let l=1;l<rings.length;l++)for(let i=0;i<cap.length;i++){
+   const j=(i+1)%cap.length,a=rings[l-1][i],b=rings[l-1][j],c=rings[l][j],d=rings[l][i];
+   add(a,b,c);add(a,c,d);
+  }
+  return heights.length?Math.max(...heights):null;
+ }
+ if(!floorContainsStandeeCenter(q,x,y))return null;
+ if(q.form==='wedge'||q.form==='pyramid'){
+  const roof=turnTerrainPoints(volumeRoof(q),q);
+  const bottom=turnTerrainPoints(volumeRoof({...q,form:undefined,corners:undefined}).map(([x,y])=>[x,y,q.z]),q);
+  if(q.form==='wedge')return flightTriangleHeight(x,y,roof[0],roof[1],roof[2])??flightTriangleHeight(x,y,roof[0],roof[2],roof[3]);
+  for(let i=0;i<bottom.length;i++){
+   const z=flightTriangleHeight(x,y,bottom[i],bottom[(i+1)%bottom.length],roof[0]);
+   if(z!==null)return z;
+  }
+  return null;
+ }
+ return q.z+dimensions(q)[2];
+}
+function shadowLevel(p,ceiling=p.z){
+ const [x,y]=basePoint(p);
  let height=0;
  for(const q of pieces){
-  const [w,d,h]=dimensions(q),top=q.z+h;
-  if(top<=p.z&&top>height&&cx>=q.x&&cx<q.x+w&&cy>=q.y&&cy<q.y+d)height=top;
+  const top=flightSurfaceAt(q,x,y);
+  if(top!==null&&top<=ceiling+1e-7&&top>height)height=Math.min(top,ceiling);
  }
  return height;
 }
@@ -10752,8 +10799,7 @@ function legacyFloorSlab(p){
  return p.type==='volume'&&!p.form&&!p.openingCut&&!p.stairTread&&h>0&&h<=1&&Math.min(w,d)>=3&&Math.min(w,d)>=3*h;
 }
 function standeeLocalFloor(p,ceiling=p.z){
- const [x,y]=basePoint(p);
- return Math.max(0,...pieces.filter(q=>(q.groundSurface||legacyFloorSlab(q))&&!q.openingCut&&q.z+dimensions(q)[2]<=ceiling+1e-7&&floorContainsStandeeCenter(q,x,y)).map(q=>q.z+dimensions(q)[2]));
+ return p.flying?shadowLevel(p,ceiling):Math.min(p.z,ceiling);
 }
 function standeeLandingPosition(token,position,others){
  const levels=[...new Set([0,...pieces.map(piece=>piece.z+dimensions(piece)[2])])].filter(z=>z<=token.z).sort((a,b)=>b-a);
@@ -10842,6 +10888,50 @@ function openPathDoorBlocksMover(start,end,mover){
  }
  return null;
 }
+// Sweep the moving square against a convex terrain footprint extruded
+// between bottom and top. XY axes plus footprint edge normals implement
+// continuous SAT; contact at the top or a side alone is not penetration.
+function flightPrismInterval(start,end,outline,bottom,top,half,height){
+ if(outline.length<3||top<=bottom||start[2]>=top-1e-7||start[2]+height<=bottom+1e-7)return null;
+ const axes=[[1,0],[0,1]];
+ for(let i=0;i<outline.length;i++){
+  const [x,y]=outline[i],[u,v]=outline[(i+1)%outline.length],length=Math.hypot(u-x,v-y);
+  if(length>1e-8)axes.push([(y-v)/length,(u-x)/length]);
+ }
+ const project=([x,y],axis)=>x*axis[0]+y*axis[1];
+ const bounds=axes.map(axis=>{
+  const values=outline.map(p=>project(p,axis)),margin=half*(Math.abs(axis[0])+Math.abs(axis[1]));
+  return [Math.min(...values)-margin+1e-7,Math.max(...values)+margin-1e-7];
+ });
+ return movementInterval(axes.map(axis=>project(start,axis)),axes.map(axis=>project(end,axis)),bounds);
+}
+function flightTerrainBlocker(start,end,mover){
+ const half=mover.size/2,height=dimensions(mover)[2];
+ const solids=[...windowApertureTerrain(),...areas.filter(a=>a.kind==='Window'&&a.windowTop&&a.windowTop!=='flat').flatMap(windowWallSections)];
+ for(const p of solids){
+  if(p.type==='ropeBridge'){
+   const [a,b]=[p.start,p.end];if(!a||!b)continue;
+   const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);if(!length)continue;
+   const width=(p.width??1)/2,nx=-dy/length*width,ny=dx/length*width;
+   const count=Math.max(2,Math.ceil(length*4)),sag=p.sag??0;
+   if(start[2]>=Math.max(a[2],b[2])-1e-7||start[2]+height<=Math.min(a[2],b[2])-sag-(p.plankThickness??.07)+1e-7||
+    Math.max(start[0],end[0])+half<=Math.min(a[0],b[0])-width||Math.min(start[0],end[0])-half>=Math.max(a[0],b[0])+width||
+    Math.max(start[1],end[1])+half<=Math.min(a[1],b[1])-width||Math.min(start[1],end[1])-half>=Math.max(a[1],b[1])+width)continue;
+   const zAt=t=>a[2]+(b[2]-a[2])*t-4*sag*t*(1-t);
+   for(let i=0;i<count;i++){
+    const t=i/count,u=(i+1)/count,x=a[0]+dx*t,y=a[1]+dy*t,X=a[0]+dx*u,Y=a[1]+dy*u;
+    const z0=zAt(t),z1=zAt(u),mid=zAt((t+u)/2);
+    if(flightPrismInterval(start,end,[[x+nx,y+ny],[X+nx,Y+ny],[X-nx,Y-ny],[x-nx,y-ny]],Math.min(z0,z1,mid)-(p.plankThickness??.07),Math.max(z0,z1),half,height))return p;
+   }
+   continue;
+  }
+  if(!movementTerrainBlock(p))continue;
+  const [, , , ,bottom,top]=terrainBounds(p);
+  if(top<=bottom||start[2]>=top-1e-7||start[2]+height<=bottom+1e-7)continue;
+  if(flightPrismInterval(start,end,terrainFootprint(p),bottom,top,half,height))return p;
+ }
+ return null;
+}
 function movementSegment(start,end,mover,members=[]){
  const distance=5*Math.hypot(...end.map((v,i)=>v-start[i]));
  if(!mover||!distance)return {cost:distance,hazards:[],blocked:false};
@@ -10858,6 +10948,11 @@ function movementSegment(start,end,mover,members=[]){
  const half=mover.size/2, height=dimensions(mover)[2],intervals=[];
  const wall=pathWallSolids().find(solid=>wallStopsMovement(solid)&&wallPrismInterval(solid,start,end,0,height));
  if(wall)return {cost:distance,hazards:[],blocked:true,blocker:wall};
+ // Vertical adjustment has its own swept-volume validation and escape rule.
+ if(mover.flying&&Math.abs(start[2]-end[2])<1e-7&&!carry?.light&&!carry?.arcaneEye){
+  const blocker=flightTerrainBlocker(start,end,mover);
+  if(blocker)return {cost:distance,hazards:[],blocked:true,blocker};
+ }
  for(const piece of pieces){
   if(!isSizedBoulder(piece))continue;
   const [left,near,right,far,base,top]=terrainBounds(piece);
@@ -10992,7 +11087,7 @@ function movementSegment(start,end,mover,members=[]){
 function carriedMembers(){return carry?.members||[carry?.piece]}
 function carriedPosition(member){
  const leader=carry.piece;
- return resolveGroundedSlab({...member,x:member.x+ghost.x-leader.x,y:member.y+ghost.y-leader.y,z:member.z+ghost.z-leader.z});
+ return resolveGroundedSlab({...member,x:member.x+ghost.x-leader.x,y:member.y+ghost.y-leader.y,z:member.flying?member.z:member.z+ghost.z-leader.z});
 }
 function carryPointInsideFloor(point,polygon){
  const tolerance=1e-7;
@@ -11078,7 +11173,7 @@ function carrySegment(start,end){
  const leader=basePoint(carry.piece),members=carriedMembers();
  return members.map(member=>{
   const offset=basePoint(member).map((v,i)=>v-leader[i]);
-  const translate=p=>p.map((v,i)=>v+offset[i]);
+  const translate=p=>p.map((v,i)=>i===2&&member.flying?member.z:v+offset[i]);
   return movementSegment(translate(start),translate(end),member,members);
  }).reduce((a,b)=>a.blocked?a:b.blocked||b.cost>a.cost?b:a);
 }
@@ -11270,7 +11365,7 @@ function updateCarry(x,y,altKey=false){
  const gridSpell=carry.arcaneEye||carry.light?.spell==='dancing'||carry.piece?.familiarCaster;
  const snap=gridSpell?true:carry.piece?.type==='standee'&&!carry.light?!altKey:null;
  // Alt deliberately bypasses walking collision for players and the DM; ownership still applies at commit.
- carry.gmMovementOverride=Boolean(altKey&&!carry.arcaneEye&&!carry.light&&carry.piece.type==='standee');
+ carry.gmMovementOverride=Boolean(altKey&&!carry.arcaneEye&&!carry.light&&carry.piece.type==='standee'&&(!carry.piece.flying||roomProfile?.gm!==false));
  ghost=candidate(x,y,carry.piece,carry.dx,carry.dy,snap,altKey);
  ghost=preserveWalkingElevation(ghost,x,y,snap);
  if(carry.piece.type==='standee'&&!carry.piece.flying&&!carry.light&&!carry.arcaneEye&&el(playing?'playLayer':'layer').value!=='ground'){
@@ -11295,7 +11390,10 @@ function updateCarry(x,y,altKey=false){
   ghost.y=Math.round(ghost.y*8)/8;
  }
  delete ghost.stairLanding;
- if(!carry.light&&!carry.arcaneEye)ghost=resolveGroundedSlab(ghost);
+ if(!carry.light&&!carry.arcaneEye){
+  if(carry.piece.flying)ghost.z=carry.piece.z;
+  else ghost=resolveGroundedSlab(ghost);
+ }
  route.end=basePoint(ghost);
 }
 function positionMoveActions(){
@@ -11816,8 +11914,8 @@ function candidate(x,y,p,dx=0,dy=0,snap=null,alt=false){
   }
   const xNext=Math.floor(a)-dx+offset,yNext=Math.floor(b)-dy+offset;return p.terrainShape?.componentKind==='ropeLadder'?translateTerrainPiece(p,xNext-p.x,yNext-p.y,z-p.z):{...p,x:xNext,y:yNext,z};
  }
- if(roomProfile?.gm&&p.type==='standee'&&carry?.piece===p&&!carry.light&&!carry.arcaneEye&&
-  (carry.gmMovementOverride||!p.flying&&el(playing?'playLayer':'layer').value!=='ground')){
+ if(roomProfile?.gm&&p.type==='standee'&&!p.flying&&carry?.piece===p&&!carry.light&&!carry.arcaneEye&&
+  (carry.gmMovementOverride||el(playing?'playLayer':'layer').value!=='ground')){
   const surface=furniturePlacementSurface(x,y,excluded);
   if(isFurniture(surface?.p)){
    const z=surface.z;
@@ -11841,7 +11939,7 @@ function candidate(x,y,p,dx=0,dy=0,snap=null,alt=false){
   }
  }
  const surfaceZ=p.type==='volume'&&alt?p.z:p.type==='ceilingArt'?p.z:p.flying?p.z:ground?0:(f?.z??(f?.p?f.p.z+dimensions(f.p)[2]:p.type==='standee'?0:p.z));
- const z=p.type==='standee'&&f?.p?.type==='ropeBridge'?Math.round(surfaceZ*4)/4:surfaceZ;
+ const z=p.type==='standee'&&!p.flying&&f?.p?.type==='ropeBridge'?Math.round(surfaceZ*4)/4:surfaceZ;
  const [a,b]=inverse(x,y,p.flying?(carry?.grabPlane??drag?.grabPlane??z):z);
  if(p.type==='standee'&&!ground&&!p.flying&&f?.p?.stairTread){
   const tread=f.p,[w,d]=dimensions(tread);
@@ -15907,11 +16005,11 @@ function setHoveredStandee(next){
  }
 }
 function canAdjustStandeeAltitude(token){
- if(!token?.flying||!Number.isFinite(token.z)||token.z<=0||!tokens.includes(token)||
+ if(!token?.flying||!Number.isFinite(token.z)||token.z<0||!tokens.includes(token)||
     token.conditions?.includes('dead')||dimensionDoorHidden.has(token.roomId)||hiddenByCutaway(token)||
     standeeHidden(token)||standeeObscured(token))return false;
  if(roomProfile?.gm===false&&(!token.roomId||roomState.paused||token.incognito||!ownsRoomStandee(token)))return false;
- return shadowLevel(token)<token.z-1e-7;
+ return true;
 }
 function altitudeControlsBlocked(){
  return objectHandlesBlocked()||drag||zoomTransformActive||measuring||areaMode||facingTarget||visionTool||spellPlacement||floorEdit||wallTool;
@@ -17353,10 +17451,10 @@ function updateStandeeAltitude(){
  if(!token)return;
  const environment=sceneVerticalEnvironment(),floor=standeeLocalFloor(token);
  const height=standeeVisibilityHeight({...token,size:artDraft.size},standeeSizes[artDraft.sizeIndex].scale);
- slider.step=Number.isFinite(environment.ceilingHeightFt)?'0.25':'5';
- slider.max=String(Math.floor(ceilingAltitudeLimitFt(environment,floor,height,maxHeight*5-5)*100)/100);
+ slider.step='any';
+ slider.max=String(Math.floor(ceilingAltitudeLimitFt(environment,floor,height,Math.max(0,(maxHeight-1-floor)*5))*100)/100);
  const remaining=roomProfile?.gm===false&&!environment.showCeilingToPlayers?null:ceilingHeadroomFt(environment,floor+Number(slider.value)/5+height);
- el('standeeAltitudeValue').textContent=slider.value+' ft'+(remaining===null?'':' · '+ceilingFeetLabel(remaining)+' overhead');
+ el('standeeAltitudeValue').textContent='↑'+Math.round((floor*5+Number(slider.value))*100)/100+' ft · Δ'+Math.round(Number(slider.value)*100)/100+' ft'+(remaining===null?'':' · '+ceilingFeetLabel(remaining)+' overhead');
 }
 el('standeeFlying').onchange=el('standeeAltitude').oninput=updateStandeeAltitude;
 el('artLook').onchange=e=>{
