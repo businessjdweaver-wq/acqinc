@@ -9,6 +9,7 @@
     "./map-composer-renderer.js",
     "./map-composer-editor.js",
     "./studio-biological.js",
+    "./studio-tunnels-mines.js",
     "./studio-miniatures.js",
     "./studio-miniature-scene.js",
     "./studio-miniature-paint.js",

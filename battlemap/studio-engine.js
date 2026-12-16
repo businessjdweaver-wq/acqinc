@@ -118,13 +118,13 @@ function setSceneGrid(sceneAreas,grid){
  if(!appearance){appearance={shape:'appearance',origin:[0,0,0],angle:0,size:1,appearance:{}};sceneAreas.push(appearance)}
  appearance.grid=grid;
 }
-function furnitureHeight(v){if(treasureComponents[v.componentKind])return treasureComponents[v.componentKind][3]/5*(v.furnHeight??35)/35;const h=v.furnHeight??35;return ({tumbleweed:.2+h*.006,hitchingPost:.45+h*.01,feedTrough:.18+h*.005,waterTower:1.2+h*.025,splitRailFence:.35+h*.008,ropeLadder:2+h*.38}[v.componentKind]??(.15+h*.025))}
+function furnitureHeight(v){if(tunnelsMinesReadyKinds.has(v.componentKind))return tunnelsMines.dimensions(v.componentKind,v)[2];if(treasureComponents[v.componentKind])return treasureComponents[v.componentKind][3]/5*(v.furnHeight??35)/35;const h=v.furnHeight??35;return ({tumbleweed:.2+h*.006,hitchingPost:.45+h*.01,feedTrough:.18+h*.005,waterTower:1.2+h*.025,splitRailFence:.35+h*.008,ropeLadder:2+h*.38}[v.componentKind]??(.15+h*.025))}
 function dimensions(p,sceneAreas){
  if(isSizedBoulder(p)){
   const [left,near,right,far,base,top]=sizedBoulderBounds(p,sceneAreas);
   return [right-left,far-near,top-base];
  }
- if(p.type==='ropeBridge'&&Array.isArray(p.start)&&Array.isArray(p.end)){const margin=(p.width??1)/2;return [Math.max(.25,Math.abs(p.end[0]-p.start[0])+2*margin),Math.max(.25,Math.abs(p.end[1]-p.start[1])+2*margin),.08]}if(isFurniture(p)){const v=furnitureValues(p),kind=v.componentKind,[w,d]=furnitureFootprint(v),h=furnitureHeight(v),H=kind==='rug'?.024:kind==='chair'&&v.furnDetail>25?h*1.4:Math.max(h,.15);if(kind==='ropeLadder'&&v.ladderBottom&&v.ladderTop)return [Math.abs(v.ladderTop[0]-v.ladderBottom[0])+w,Math.abs(v.ladderTop[1]-v.ladderBottom[1])+d,Math.max(.15,Math.max(v.ladderTop[2],v.ladderBottom[2])-p.z)];return p.r%2?[d,w,H]:[w,d,H]}if(p.type==='standee')return [p.size,p.size,1];const [,w,d,h]=types[p.type];const [width,depth,height]=p.type==='volume'?(p.extents??[w,d,h]):[w,d,h];return p.r%2?[depth,width,height]:[width,depth,height]}
+ if(p.type==='ropeBridge'&&Array.isArray(p.start)&&Array.isArray(p.end)){const margin=(p.width??1)/2;return [Math.max(.25,Math.abs(p.end[0]-p.start[0])+2*margin),Math.max(.25,Math.abs(p.end[1]-p.start[1])+2*margin),.08]}if(isFurniture(p)){const v=furnitureValues(p),kind=v.componentKind,[w,d]=furnitureFootprint(v),h=furnitureHeight(v),H=tunnelsMinesReadyKinds.has(kind)?h:kind==='rug'?.024:kind==='chair'&&v.furnDetail>25?h*1.4:Math.max(h,.15);if(kind==='ropeLadder'&&v.ladderBottom&&v.ladderTop)return [Math.abs(v.ladderTop[0]-v.ladderBottom[0])+w,Math.abs(v.ladderTop[1]-v.ladderBottom[1])+d,Math.max(.15,Math.max(v.ladderTop[2],v.ladderBottom[2])-p.z)];return p.r%2?[d,w,H]:[w,d,H]}if(p.type==='standee')return [p.size,p.size,1];const [,w,d,h]=types[p.type];const [width,depth,height]=p.type==='volume'?(p.extents??[w,d,h]):[w,d,h];return p.r%2?[depth,width,height]:[width,depth,height]}
 function terrainBounds(p,sceneAreas){
  if(isSizedBoulder(p))return sizedBoulderBounds(p,sceneAreas);
  const [w,d,h]=dimensions(p);
@@ -286,6 +286,7 @@ function valid(p,others=[...pieces,...tokens],ignore=selected,sceneAreas=areas,a
  return onMap&&p.z>=0&&p.z+h<=maxHeight&&(gmMovementOverride||(centerLanding||supported(p,others,sceneAreas))&&((allowFurnitureOverlap&&isFurniture(p))||others.every(q=>{
   if(p.type==='standee'&&q.type==='standee'&&(q.conditions?.includes('dead')||p.conditions?.includes('dead')))return true;
   if(wallOverlap&&(p.wallOverlap===true&&canOverlapWall(p,q)||q.wallOverlap===true&&canOverlapWall(q,p)))return true;
+  if([p,q].some(piece=>piece.type==='column'&&tunnelsMinesReadyKinds.has(piece.terrainShape?.componentKind)&&piece.terrainShape.furnMove!==true))return true;
   if(q===ignore||p.type==='ropeBridge'||q.type==='ropeBridge'||(isFurniture(p)&&p.terrainShape.componentKind==='ropeLadder'||isFurniture(q)&&q.terrainShape.componentKind==='ropeLadder')&&['volume','terrace','stone','bridge'].includes(p.type==='column'?q.type:p.type)||sceneryPiece(p)||sceneryPiece(q)||p.type==='standee'&&isFurniture(q)&&!movementTerrainBlock(q))return true;
   if(treeMayPassThroughPlatform(p,q)||treeMayPassThroughPlatform(q,p))return true;
   if(p.type==='standee'&&q.type==='column'&&formationLanding(q,others,sceneAreas)?.z===p.z)return true;
@@ -1331,9 +1332,10 @@ function visionBlockers(){
  const blockers=[];
  for(const wall of windowApertureTerrain()){
   const boulder=isSizedBoulder(wall);
-  if(wall.type==='crate'||isFurniture(wall)||!boulder&&!movementTerrainBlock(wall))continue;
+  const mineFormation=tunnelsMinesReadyKinds.has(wall.terrainShape?.componentKind);
+  if(mineFormation?wall.terrainShape.furnVision!==true:wall.type==='crate'||isFurniture(wall)||!boulder&&!movementTerrainBlock(wall))continue;
   const [left,near,right,far,base,top]=terrainBounds(wall);
-  if(top-base<1&&!wall.stairTread&&!wall.openingCut&&!boulder)continue;
+  if(top-base<1&&!wall.stairTread&&!wall.openingCut&&!boulder&&!mineFormation)continue;
   const bounds=[[left,right],[near,far],[base,top]];
   bounds.piece=wall;
   if(wall.terrainYaw)bounds.terrain=wall;
@@ -2142,6 +2144,12 @@ function drawFurniture(p,preview,fill,kind,settings){
  const v={...terrainShapeDefaults,...settings},[w,d]=v.tableShape==='round'&&kind==='table'?furnitureFootprint(furnitureValues(p)):furnitureFootprint(v),h=furnitureHeight(v),c=v.furnColor||'#79563b',a=v.furnAccent||'#a79b75',cx=p.x+dimensions(p)[0]/2,cy=p.y+dimensions(p)[1]/2,ang=p.r*Math.PI/2;
  const emit=(pts,color)=>{face(pts.map(([x,y,z])=>[cx+x*Math.cos(ang)-y*Math.sin(ang),cy+x*Math.sin(ang)+y*Math.cos(ang),p.z+z]),preview?fill:color,p,null,preview);Object.assign(faces.at(-1),{special:true,biomeShape:true})};
  const box=(x,y,z,W,D,H,color)=>{const lo=[[x,y,z],[x+W,y,z],[x+W,y+D,z],[x,y+D,z]],hi=lo.map(q=>[q[0],q[1],q[2]+H]);if(!topDown)for(let i=0;i<4;i++)emit([lo[i],lo[(i+1)%4],hi[(i+1)%4],hi[i]],shadeTreeColor(color,.72+i*.07));emit(hi,color)};
+ if(tunnelsMinesReadyKinds.has(kind)){
+  const mineFormation=tunnelsMines.settings(kind,v);
+  const detail=preferences.graphicsQuality===3?0:v.furnDetail>70?2:v.furnDetail<35?0:1;
+  for(const part of tunnelsMines.mesh(kind,mineFormation,detail))emit(part.points.map(([x,y,z])=>[x*w,y*d,z*h]),shadeTreeColor(part.material==='accent'?mineFormation.furnAccent:mineFormation.furnColor,part.tone));
+  return;
+ }
  if(treasureComponents[kind]){
   const def=treasureComponents[kind];
   for(const part of treasureMesh(kind,v.bioSeed??1,v.furnDetail>70?2:v.furnDetail<35?0:1))emit(part.points.map(([x,y,z])=>[x*w,y*d,z*h]),shadeTreeColor(part.material==='accent'?(v.furnAccent??def[5]):(v.furnColor??def[4]),part.tone));
@@ -5930,6 +5938,15 @@ Object.assign(componentNames,Object.fromEntries(Object.entries(treasureComponent
 for(const kind of Object.keys(treasureComponents))el('componentKind').add(new Option(componentNames[kind],kind));
 componentNames.fleshBridge='Flesh bridge (WebGL)';
 for(const kind of [...Object.keys(biologicalComponents),'fleshBridge'])el('componentKind').add(new Option(componentNames[kind],kind));
+for(const [family,label] of Object.entries(tunnelsMines.familyLabels)){
+ const group=document.createElement('optgroup');group.label='Tunnels & Mines — '+label;
+ for(const kind of tunnelsMinesReadyKinds){
+  if(tunnelsMines.catalog[kind].family!==family)continue;
+  componentNames[kind]=tunnelsMines.catalog[kind].name;
+  group.append(new Option(componentNames[kind],kind));
+ }
+ if(group.children.length)el('componentKind').append(group);
+}
 for(const [kind,[name]] of Object.entries(biologicalPatterns))el('facePattern').add(new Option(name+' (WebGL)',kind));
 for(const [kind,[name]] of Object.entries(biologicalPresets))for(const id of ['sceneTerrainTheme','newSceneTheme'])el(id).add(new Option(name+' (WebGL)',kind));
 const componentKey='battlemap.componentTemplates.v1';
@@ -5972,7 +5989,8 @@ el('placeComponent').onclick=()=>{
   {name:'Chandelier',settings:{fixture:'chandelier',bright:20,radius:40,tint:'#ffd696'}}:
   componentTemplates.find(t=>t.id===id);
  exitTool();
- const settings=structuredClone(item?.settings??{});
+ let settings=structuredClone(item?.settings??{});
+ if(tunnelsMinesReadyKinds.has(kind))settings=tunnelsMines.settings(kind,{...settings,bioSeed:settings.bioSeed??Math.floor(Math.random()*4294967296)});
  if(treasureComponents[kind]){const def=treasureComponents[kind];settings.furnColor??=def[4];settings.furnAccent??=def[5];settings.furnMove??=false;settings.furnVision??=false;settings.bioSeed??=Math.floor(Math.random()*4294967296);}
  if(biologicalComponents[kind]){
   settings.bioSeed??=Math.floor(Math.random()*4294967296);
@@ -5984,10 +6002,11 @@ el('placeComponent').onclick=()=>{
  message(tool==='ropeBridge'?'Click the bridge start, then its end point (up to 150 ft). Esc exits the tool.':kind==='ropeLadder'?'Click the ladder lower attachment, then the upper attachment (up to 200 ft). Esc exits the tool.':'Click a surface to place '+(item?.name||componentNames[kind])+'. Arrow keys rotate 90°. Esc exits the tool.');refresh();
 };
 updateComponentOptions();
-const furnitureKinds=["rug","chair","barrel","furnitureCrate","rack","cabinet","bed","table","tumbleweed","hitchingPost","feedTrough","waterTower","splitRailFence","ropeLadder",...Object.keys(biologicalComponents),...Object.keys(treasureComponents)];
+const furnitureKinds=["rug","chair","barrel","furnitureCrate","rack","cabinet","bed","table","tumbleweed","hitchingPost","feedTrough","waterTower","splitRailFence","ropeLadder",...Object.keys(biologicalComponents),...Object.keys(treasureComponents),...tunnelsMinesReadyKinds];
 const isFurniture=p=>p?.type==='column'&&furnitureKinds.includes(p.terrainShape?.componentKind);
 const furnitureValues=p=>({...terrainShapeDefaults,...(formationDraft?.piece===p?formationDraft.values:p.terrainShape)});
 function furnitureFootprint(values){
+ if(tunnelsMinesReadyKinds.has(values.componentKind))return tunnelsMines.dimensions(values.componentKind,values).slice(0,2);
  const treasure=treasureComponents[values.componentKind];if(treasure)return [treasure[1]/5*Math.max(1,values.furnWidth??35)/35,treasure[2]/5*Math.max(1,values.furnDepth??35)/35];
  if(values.componentKind==='ropeLadder')return [.25+values.furnWidth*.035,.2+values.furnDepth*.006];
  if(values.componentKind==='table'&&values.tableShape==='round'){
@@ -5999,7 +6018,13 @@ function furnitureFootprint(values){
 }
 const terrainShapeDefaults={...columnDefaults,furnWidth:35,furnDepth:35,furnHeight:35,furnDetail:50,"treeThickness":45,"treeBaseDiameter":50,"treeRoots":45,"treeRootTangle":35,"treeRootSpread":45,"treeFoliageWidth":50,"treeFoliageDrop":0,"treeRootThickness":50,"treeHeight":88,"treeBark":65,"treeBranches":0,"treeBranchAngle":50,"treeBranchThickness":45,"treeBulb":0,"treeCrannies":0,"sceneTreeHeightScale":100,"sceneTreeWidthScale":100,"sceneTreeVariation":0,"rockHeight":50,"rockDiameter":55,"rockBulb":55,"rockCrannies":55,"caveHeight":50,"caveTaper":50,"caveDiameter":45,"caveBulb":40,"caveCrannies":45};
 const furnitureFields=[['furnWidth','Width'],['furnDepth','Depth'],['furnHeight','Height'],['furnDetail','Detail / variation']];
-const formationFields={...Object.fromEntries(furnitureKinds.map(k=>[k,furnitureFields])),ropeBridge:[['bridgeWidth','Width'],['bridgeSag','Sag'],['bridgeSpacing','Plank spacing'],['bridgePlank','Timber thickness'],['bridgeRope','Rope thickness']],
+const formationFields={...Object.fromEntries(furnitureKinds.map(k=>[k,furnitureFields])),...Object.fromEntries([...tunnelsMinesReadyKinds].map(k=>[k,[...furnitureFields,...(tunnelsMines.catalog[k].family==='roots'?
+ [['rootBranching','Branching'],['rootThickness','Root thickness'],['rootTangle','Tangledness'],...(k==='rootArch'?[['rootOpening','Arch opening']]:[])]:
+ tunnelsMines.catalog[k].family==='minerals'?
+ [['mineralDensity','Crystal / ore density'],['mineralSize','Crystal size'],['mineralVariation','Crystal variation'],...(k==='openGeode'?[['mineralOpening','Geode opening']]:[]),...(k==='exposedMineralVein'?[['mineralSpread','Vein spread']]:[])]:
+ tunnelsMines.catalog[k].family==='pods'?
+ [['podTaper','Shape taper'],['podTexture','Surface texture'],['podVariation','Shape variation'],...(k==='eggCluster'?[['podCount','Egg count']]:[]),...(['silkenCocoon','organicPod','seedPod'].includes(k)?[['podRidges',k==='silkenCocoon'?'Silk windings':'Rib prominence']]:[])]:
+ [['geoIrregularity','Rock irregularity'],['geoLayering','Layering'],...(['mineStalagmite','mineStalactite','stalagmiteCluster','stalactiteCluster','naturalStoneColumn'].includes(k)?[['geoTaper','Taper']]:[]),...(['stalagmiteCluster','stalactiteCluster','basaltCluster','rubbleMound'].includes(k)?[['geoCount','Formation density'],['geoHeightVariation','Height variation']]:[]),...(k==='naturalRockArch'?[['geoOpening','Arch opening']]:[])])]])),ropeBridge:[['bridgeWidth','Width'],['bridgeSag','Sag'],['bridgeSpacing','Plank spacing'],['bridgePlank','Timber thickness'],['bridgeRope','Rope thickness']],
  column:[['columnHeight','Height'],['columnDiameter','Diameter'],['columnTaper','Taper'],['columnOrnament','Ornamentation'],['columnWear','Degradation'],['columnOxidation','Oxidation'],['columnBase','Base size'],['columnTop','Top size']],
  tree:[['treeThickness','Trunk thickness'],['treeHeight','Trunk height'],['treeBark','Bark grooves'],['treeBranches','Branch quantity'],['treeBranchAngle','Branch angle'],['treeBranchThickness','Branch thickness'],['treeBulb','Trunk bulbousness'],['treeCrannies','Trunk crannies'],["treeBaseDiameter","Base diameter"],["treeRoots","Exposed root count"],["treeRootTangle","Root tangledness"],["treeRootSpread","Root spread"],["treeFoliageWidth","Foliage width"],["treeFoliageDrop","Foliage drop"],["treeRootThickness","Root thickness"]],
  boulder:[['rockDiameter','Diameter variation'],['rockHeight','Height'],['rockBulb','Bulbousness'],['rockCrannies','Crannies']],
@@ -6007,6 +6032,7 @@ const formationFields={...Object.fromEntries(furnitureKinds.map(k=>[k,furnitureF
 };
 let formationDraft=null;
 function cleanFormationSettings(values){
+ if(tunnelsMinesReadyKinds.has(values.componentKind))return tunnelsMines.settings(values.componentKind,values);
  const clean=Object.fromEntries(Object.keys(terrainShapeDefaults).filter(id=>!id.startsWith('sceneTree')&&Number.isFinite(values[id])&&values[id]>=0&&values[id]<=100).map(id=>[id,values[id]]));
  if(Number.isFinite(values.formationScale)&&values.formationScale>0&&values.formationScale<10000)clean.formationScale=values.formationScale;
  for(const key of ['treeFoliage','treeLog','lichen','furnMove','furnVision','caveHanging'])if(typeof values[key]==='boolean')clean[key]=values[key];
@@ -6035,6 +6061,7 @@ function openFormationEditor(piece){
  const theme=appearance?.terrainTheme,formation=piece.type==='ropeBridge'?'ropeBridge':piece.terrainShape?.componentKind??terrainThemes[theme]?.formation??'column';
  const scene={...terrainShapeDefaults,...appearance?.terrainShape};
  formationDraft={piece,scene,values:piece.type==='ropeBridge'?{bridgeWidth:Math.max(0,Math.min(100,((piece.width??1)-.4)/2.6*100)),bridgeSag:Math.max(0,Math.min(100,(piece.sag??.25)/2*100)),bridgeSpacing:Math.max(0,Math.min(100,((piece.plankSpacing??.2)-.08)/.42*100)),bridgePlank:Math.max(0,Math.min(100,((piece.plankThickness??.07)-.02)/.16*100)),bridgeRope:Math.max(0,Math.min(100,((piece.ropeThickness??.035)-.01)/.09*100)),handrails:piece.handrails!==false,timberColor:piece.timberColor??'#a77b4c',ropeColor:piece.ropeColor??'#513b2b'}:{...piece.terrainShape}};
+ if(tunnelsMinesReadyKinds.has(formation))formationDraft.values=tunnelsMines.settings(formation,formationDraft.values);
  el('formationTitle').textContent=(formation==='cave'&&!piece.terrainShape?.componentKind&&Number.isFinite(caveCeiling(piece))?'Stalactite':componentNames[formation])+' ↔';
  renderFormationSliders(formation);
  const dialog=el('formationDialog');
@@ -6067,9 +6094,9 @@ function renderFormationSliders(formation){
   if(roundTable&&['furnWidth','furnDepth'].includes(id)||formation==='boulder'&&['rockDiameter','rockHeight'].includes(id))continue;
   const label=document.createElement('label'),input=document.createElement('input'),value=document.createElement('output');
   label.append(name,value,input);
-  input.type='range';input.min=0;input.max=100;
+  input.type='range';input.min=tunnelsMinesReadyKinds.has(formation)&&['furnWidth','furnDepth','furnHeight'].includes(id)?1:0;input.max=100;
   input.value=formationDraft.values[id]??formationDraft.scene[id];
-  const readout=()=>formation==='ropeBridge'?({bridgeWidth:((Number(input.value)/100)*2.6+.4).toFixed(2)+' squares',bridgeSag:((Number(input.value)/100)*2).toFixed(2)+' squares',bridgeSpacing:((Number(input.value)/100)*.42+.08).toFixed(2)+' squares',bridgePlank:((Number(input.value)/100)*.16+.02).toFixed(2)+' squares',bridgeRope:((Number(input.value)/100)*.09+.01).toFixed(2)+' squares'}[id]||input.value+'%'):formation==='rug'&&['furnWidth','furnDepth'].includes(id)?
+  const readout=()=>tunnelsMinesReadyKinds.has(formation)&&['furnWidth','furnDepth','furnHeight'].includes(id)?(tunnelsMines.catalog[formation].feet[['furnWidth','furnDepth','furnHeight'].indexOf(id)]*Number(input.value)/35).toFixed(2)+' ft':formation==='ropeBridge'?({bridgeWidth:((Number(input.value)/100)*2.6+.4).toFixed(2)+' squares',bridgeSag:((Number(input.value)/100)*2).toFixed(2)+' squares',bridgeSpacing:((Number(input.value)/100)*.42+.08).toFixed(2)+' squares',bridgePlank:((Number(input.value)/100)*.16+.02).toFixed(2)+' squares',bridgeRope:((Number(input.value)/100)*.09+.01).toFixed(2)+' squares'}[id]||input.value+'%'):formation==='rug'&&['furnWidth','furnDepth'].includes(id)?
    ((.25+Number(input.value)*.035)*5).toFixed(2)+' ft':input.value+'%';
   value.textContent=readout();
   input.oninput=()=>{formationDraft.values[id]=Number(input.value);value.textContent=readout();draw()};
@@ -6115,11 +6142,34 @@ function renderFormationSliders(formation){
   for(const [key,title,fallback] of [['timberColor','Timber color','#79563b'],['ropeColor','Rope color','#513b2b']]){const row=document.createElement('label'),input=document.createElement('input');input.type='color';input.value=formationDraft.values[key]??fallback;input.oninput=()=>{formationDraft.values[key]=input.value;draw()};row.append(title,input);panel.append(row)}
  }
  if(formation==='ropeBridge')for(const [key,label,defaultValue] of [['handrails','Rope handrails (movement barrier, transparent to sight)',true],['timberColor','Timber color','#a77b4c'],['ropeColor','Rope color','#513b2b']]){const row=document.createElement('label'),input=document.createElement('input');input.type=typeof defaultValue==='boolean'?'checkbox':'color';if(input.type==='checkbox')input.checked=formationDraft.values[key]??defaultValue;else input.value=formationDraft.values[key]??defaultValue;input.oninput=()=>{formationDraft.values[key]=input.type==='checkbox'?input.checked:input.value;draw()};row.append(label,input);panel.append(row)}
- if(biologicalComponents[formation]||treasureComponents[formation]){
+ if(tunnelsMinesReadyKinds.has(formation)){
+  const row=document.createElement('label'),select=document.createElement('select');
+  const def=tunnelsMines.catalog[formation],materialOptions=tunnelsMines.materials[def.family];
+  const materialLabels={wood:'Natural wood',paleWood:'Pale wood',rottenWood:'Decaying wood',corruptedWood:'Corrupted wood',goldOre:'Gold ore',silverOre:'Silver ore',copperOre:'Copper ore',ironOre:'Iron ore',magicalCrystal:'Magical crystal',shell:'Eggshell',silk:'Silk',organic:'Organic tissue',seed:'Seed husk',amber:'Amber'};
+  for(const id of Object.keys(materialOptions))select.add(new Option(materialLabels[id]??id.charAt(0).toUpperCase()+id.slice(1),id));
+  select.value=formationDraft.values.mineMaterial??def.preset;
+  select.onchange=()=>{
+   const v=formationDraft.values,palette=materialOptions[select.value];
+   Object.assign(v,{mineMaterial:select.value,furnColor:palette.color,furnAccent:palette.accent});
+   renderFormationSliders(formation);draw();
+  };
+  row.append(def.family==='roots'?'Wood material':def.family==='minerals'?'Crystal / ore material':def.family==='pods'?'Shell / organic material':'Rock material',select);panel.append(row);
+  const vision=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=formationDraft.values.furnVision===true;
+  check.onchange=()=>{formationDraft.values.furnVision=check.checked;draw()};
+  vision.append('Blocks vision (whole footprint)',check);panel.append(vision);
+  const note=document.createElement('small');note.textContent='Movement blocking also uses the whole footprint. Leave off for open arches and sparse formations.';panel.append(note);
+  if(formation==='amberEnclosure'){const amberNote=document.createElement('small');amberNote.textContent='Faceted opaque amber casing; does not render an enclosed creature.';panel.append(amberNote);}
+  if(formation==='exposedMineralVein'){const mountNote=document.createElement('small');mountNote.textContent='Rotate and place against a wall; wall mounting is manual.';panel.append(mountNote);}
+ }
+ if(biologicalComponents[formation]||treasureComponents[formation]||tunnelsMinesReadyKinds.has(formation)){
   const label=document.createElement('label'),input=document.createElement('input');
   input.type='number';input.min=0;input.max=4294967295;input.step=1;input.value=formationDraft.values.bioSeed??1;
-  input.onchange=()=>{if(input.validity.valid&&input.value!=='')formationDraft.values.bioSeed=Number(input.value);};
+  input.onchange=()=>{if(input.validity.valid&&input.value!==''){formationDraft.values.bioSeed=Number(input.value);draw()}};
   label.append('Variation seed',input);panel.append(label);
+  if(tunnelsMinesReadyKinds.has(formation)){
+   const regenerate=document.createElement('button');regenerate.type='button';regenerate.textContent='Regenerate formation';
+   regenerate.onclick=()=>{formationDraft.values.bioSeed=Math.floor(Math.random()*4294967296);input.value=formationDraft.values.bioSeed;draw()};panel.append(regenerate);
+  }
  }
  if(formation==='cave'){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=formationDraft.values.caveHanging??false;input.oninput=()=>{formationDraft.values.caveHanging=input.checked;draw()};label.append('Hang from overhead surface',input);panel.append(label)}
  if(formation==='column'){
@@ -6199,13 +6249,24 @@ el('formationForm').onsubmit=e=>{
  e.preventDefault();
  if(!formationDraft||playing||terrainLocked||!pieces.includes(formationDraft.piece))return;
  const {piece,values}=formationDraft;
+ let mineEdit=null;
+ if(tunnelsMinesReadyKinds.has(values.componentKind)){
+  const next={...piece,terrainShape:tunnelsMines.settings(values.componentKind,values)};
+  if(next.terrainShape.mineMount==='ceiling'&&piece.terrainShape?.mineMount==='ceiling'&&tunnelsMinesReadyKinds.has(piece.terrainShape.componentKind)){
+   const oldHeight=tunnelsMines.dimensions(piece.terrainShape.componentKind,piece.terrainShape)[2];
+   next.z=piece.z+oldHeight-tunnelsMines.dimensions(next.terrainShape.componentKind,next.terrainShape)[2];
+  }
+  if(!valid(next,[...pieces,...tokens],piece,areas)||!preservesSupport(next,piece)){message('Formation dimensions or blocking settings conflict with the scene.');return}
+  Object.assign(values,next.terrainShape);mineEdit=next;
+ }
  if(piece.type==='column'&&[piece.terrainShape,values].some(settings=>settings?.componentKind==='boulder'&&
   (Number.isFinite(settings.rockDiameterFt)||Number.isFinite(settings.rockHeightFt)))){
   const next={...piece,terrainShape:values};
   if(!valid(next,pieces,piece,areas)||!preservesSupport(next,piece)){message('That boulder size is out of bounds or would leave a standee unsupported.');return;}
  }
  remember();
- if(piece.type==='ropeBridge'){
+ if(mineEdit){Object.assign(piece,mineEdit);}
+ else if(piece.type==='ropeBridge'){
   Object.assign(piece,ropeBridgeConfigured(piece,values));
  }else if(Object.keys(values).length)piece.terrainShape=values;else delete piece.terrainShape;
  formationDraft=null;el('formationDialog').close();refresh();
@@ -10746,7 +10807,7 @@ function movementSide(token){
  return token.movementSide==='party'||token.movementSide==='monsters'?token.movementSide:standeeRole(token)==='enemy'?'monsters':'party';
 }
 function movementTerrainBlock(p){
- if(isFurniture(p))return p.terrainShape.componentKind!=='rug'&&(p.terrainShape.furnMove??true);
+ if(isFurniture(p))return tunnelsMinesReadyKinds.has(p.terrainShape.componentKind)?p.terrainShape.furnMove===true:p.terrainShape.componentKind!=='rug'&&(p.terrainShape.furnMove??true);
  return ['terrace','stone','wall','volume','pillar','bridge','crate'].includes(p.type);
 }
 function movementPlatformSupports(piece,[x,y,z]){
@@ -11732,9 +11793,26 @@ function candidate(x,y,p,dx=0,dy=0,snap=null,alt=false){
     const [w,d]=isSizedBoulder(p)?types.column.slice(1,3):dimensions(p);
     return {...p,x:a-w/2,y:b-d/2,z,freePlacement:true};
    }
-   if(alt&&isFurniture(p)){
+   if(alt&&isFurniture(p)&&!tunnelsMinesReadyKinds.has(p.terrainShape?.componentKind)){
    const [w,d]=dimensions(p),grab=drag?.piece===p?drag.freeFurnitureGrab:null;
    const xNext=a-(grab?.[0]??w/2),yNext=b-(grab?.[1]??d/2);return p.terrainShape?.componentKind==='ropeLadder'?translateTerrainPiece(p,xNext-p.x,yNext-p.y,z-p.z):{...p,x:xNext,y:yNext,z};
+  }
+  if(tunnelsMinesReadyKinds.has(p.terrainShape?.componentKind)){
+   const [w,d,h]=dimensions(p),grab=alt&&drag?.piece===p?drag.freeFurnitureGrab:null;
+   const xRaw=a-(grab?.[0]??(drag?.piece===p?dx:w/2)),yRaw=b-(grab?.[1]??(drag?.piece===p?dy:d/2));
+   const xNext=alt?xRaw:Math.round(xRaw*4)/4,yNext=alt?yRaw:Math.round(yRaw*4)/4;
+   let next={...p,x:xNext,y:yNext,z:Math.round(z*4)/4};
+   if(p.terrainShape.mineMount==='ceiling'){
+    const ceiling=sceneVerticalEnvironment().ceilingHeightFt;
+    const roof=pieces.filter(q=>q!==p&&q.type!=='column'&&!sceneryPiece(q)&&q.z>z&&pointInPolygon([xNext+w/2,yNext+d/2],terrainFootprint(q))).reduce((n,q)=>Math.min(n,q.z),Infinity);
+    const top=Math.min(roof,ceiling===null?Infinity:ceiling/5);
+    if(Number.isFinite(top)&&top>z){
+     const fit=Math.min(h,top-z);
+     next.terrainShape={...p.terrainShape,furnHeight:Math.max(1,35*fit*5/tunnelsMines.catalog[p.terrainShape.componentKind].feet[2])};
+     next.z=Math.max(z,top-tunnelsMines.dimensions(p.terrainShape.componentKind,next.terrainShape)[2]);
+    }else if(drag?.piece===p)next.z=p.z;
+   }
+   return next;
   }
   const xNext=Math.floor(a)-dx+offset,yNext=Math.floor(b)-dy+offset;return p.terrainShape?.componentKind==='ropeLadder'?translateTerrainPiece(p,xNext-p.x,yNext-p.y,z-p.z):{...p,x:xNext,y:yNext,z};
  }
@@ -16719,7 +16797,7 @@ function parseBattlemapImport(raw,setContext=()=>{}){
    if(p.type!=='volume'||p.stairTread||!natural||typeof natural!=='object'||!Object.hasOwn(naturalTerrainMaterials,natural.material)||natural.color!==undefined&&natural.color!==null&&!/^#[0-9a-f]{6}$/i.test(natural.color)||natural.textureScale!==undefined&&(!Number.isFinite(natural.textureScale)||natural.textureScale<.5||natural.textureScale>3)||natural.variation!==undefined&&(!Number.isFinite(natural.variation)||natural.variation<0||natural.variation>100))throw Error('Invalid natural terrain material settings.');
   }
   if(!p||!Object.prototype.hasOwnProperty.call(types,p.type))throw Error('Unknown terrain type.');
-  if(!(p.type==='column'?(p.freePlacement===true?[p.x,p.y].every(Number.isFinite):[p.x,p.y].every(v=>Number.isFinite(v)&&Number.isInteger(v-.25)))&&Number.isInteger(p.floorAdjusted===true||isSizedBoulder(p)?p.z*4:p.z):p.type==='ropeBridge'?[p.x*4,p.y*4,p.z*4].every(Number.isInteger):(p.type==='volume'?[p.x*4,p.y*4,p.z*4]:[p.x,p.y,p.floorAdjusted===true?p.z*4:p.z]).every(p.curvedStair?Number.isFinite:Number.isInteger))||![p.x,p.y,p.z].every(Number.isFinite))throw Error('Invalid coordinates: volumes use quarter units, columns use integer + 0.25 for x/y and integer z, other terrain uses integers.');
+  if(!(p.type==='column'&&tunnelsMinesReadyKinds.has(p.terrainShape?.componentKind)?[p.x,p.y,p.z].every(Number.isFinite):p.type==='column'?(p.freePlacement===true?[p.x,p.y].every(Number.isFinite):[p.x,p.y].every(v=>Number.isFinite(v)&&Number.isInteger(v-.25)))&&Number.isInteger(p.floorAdjusted===true||isSizedBoulder(p)?p.z*4:p.z):p.type==='ropeBridge'?[p.x*4,p.y*4,p.z*4].every(Number.isInteger):(p.type==='volume'?[p.x*4,p.y*4,p.z*4]:[p.x,p.y,p.floorAdjusted===true?p.z*4:p.z]).every(p.curvedStair?Number.isFinite:Number.isInteger))||![p.x,p.y,p.z].every(Number.isFinite))throw Error('Invalid coordinates: volumes use quarter units, columns use integer + 0.25 for x/y and integer z, other terrain uses integers.');
   if(![0,1,2,3].includes(p.r))throw Error('Rotation r must be 0, 1, 2 or 3.');
   if(!valid(p,incoming,null,incomingAreas,false,floorAdjusted,true))throw Error('Placement is out of bounds, unsupported or overlaps earlier terrain.');
   if(p.form==='polygon'&&!validPolygon(p.vertices))throw Error('Invalid polygon vertices.');
