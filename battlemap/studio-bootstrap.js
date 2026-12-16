@@ -27,6 +27,8 @@
     "./studio-dungeon-flowchart.js",
     "./studio-miniature-editor.js",
     "./studio-room-sync.js",
+    "./studio-encounter-import.js",
+    "./studio-encounter-import-ui.js",
     "./studio-player-tools.js",
     "./studio-resources-model.js",
     "./studio-resources.js"
