@@ -35,11 +35,11 @@
    for(const token of list){
     if(token?.type!=='standee'||token.dungeonInactive||!token.roomId)continue;
     const id=String(token.roomId);
-    const blocked=scene.archived?'Archived scene':scene.published?'Published scene':blockedScenes.includes(scene.id)?'Open or live scene':
+    const blocked=scene.archived?'Archived scene':blockedScenes.includes(scene.id)?'Open or live scene':
      list.filter(t=>t?.roomId===token.roomId).length!==1?'Duplicate standee ID':
      token.hpPoolId?'Shared HP pool':token.baseRole==='pc'||token.role==='pc'||(!token.baseRole&&!token.role&&token.name==='Adventurer'&&token.icon==='⚔'&&!token.src)||
      token.familiarOwner||token.controllerNames?.length||[id,token.characterRoomId,token.ownerStandeeId].some(value=>value&&protectedSet.has(String(value)))?'Player-controlled standee':'';
-    result.push({sceneId:String(scene.id),sceneName:String(scene.name||''),roomId:id,name:String(token.displayName||token.name||'Standee'),
+    result.push({sceneId:String(scene.id),sceneName:String(scene.name||''),roomId:id,published:scene.published===true,name:String(token.displayName||token.name||'Standee'),
      aliases:[token.name,token.displayName].filter(Boolean),trackingId:String(token.trackingId||''),blocked,
      before:statState(token),association:structuredClone(scene.encounterImportLinks?.[id]??null)});
    }
