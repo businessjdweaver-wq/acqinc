@@ -2,15 +2,16 @@ const test=require('node:test'),assert=require('node:assert/strict'),mines=requi
 const roots=Object.keys(mines.catalog).filter(k=>mines.catalog[k].family==='roots');
 const geology=Object.keys(mines.catalog).filter(k=>mines.catalog[k].family==='geology');
 const minerals=Object.keys(mines.catalog).filter(k=>mines.catalog[k].family==='minerals');
-test('24 catalog entries, eighteen ready',()=>{
+const pods=Object.keys(mines.catalog).filter(k=>mines.catalog[k].family==='pods');
+test('24 catalog entries, all twenty-four ready',()=>{
  assert.deepEqual(Object.keys(mines.familyLabels).map(f=>Object.values(mines.catalog).filter(k=>k.family===f).length),[6,8,4,6]);
- assert.deepEqual(mines.readyKinds(),[...roots,...geology,...minerals]);
+ assert.deepEqual(mines.readyKinds(),[...roots,...geology,...minerals,...pods]);
  for(const [k,d] of Object.entries(mines.catalog)){
   const v=mines.settings(k);
   assert.deepEqual(mines.dimensions(k),d.feet.map(n=>n/5));
   assert.deepEqual(mines.settings(k,JSON.parse(JSON.stringify(v))),v);
   assert.equal(v.furnMove,false);assert.equal(v.furnVision,false);
-  if(![...roots,...geology,...minerals].includes(k))assert.equal(mines.mesh(k),null);
+  assert.ok(mines.mesh(k).length>0);
  }
  assert.equal(mines.settings('__proto__'),null);
 });
@@ -139,4 +140,57 @@ test('geode cavity is not capped on its outward-facing side and aperture is adju
  const hits=faces.flatMap(intersections);
  assert.ok(hits.length>0);assert.ok(hits.every(y=>y>-.10),JSON.stringify(hits));
  assert.notDeepEqual(mines.mesh('openGeode',{...opts,mineralOpening:0}),mines.mesh('openGeode',{...opts,mineralOpening:100}));
+});
+
+test('six biological meshes are distinct, deterministic, finite and normalized',()=>{
+ const signatures=new Set();
+ for(const kind of pods){
+  for(let detail=0;detail<3;detail++){
+   const raw={bioSeed:73},faces=mines.mesh(kind,raw,detail);
+   assert.ok(faces.length>20&&faces.length<5000,kind+': '+faces.length);
+   assert.strictEqual(mines.mesh(kind,raw,detail),faces);
+   assert.ok(faces.every(f=>f.points.length===3&&Number.isFinite(f.tone)&&['base','accent'].includes(f.material)));
+   assert.ok(faces.some(f=>f.material==='base')&&faces.some(f=>f.material==='accent'),kind);
+   const pts=faces.flatMap(f=>f.points);
+   for(const p of pts)assert.ok(p.length===3&&p.every(Number.isFinite)&&Math.abs(p[0])<=.500001&&Math.abs(p[1])<=.500001&&p[2]>=-1e-8&&p[2]<=1.000001,kind);
+   for(let i=0;i<3;i++){
+    assert.ok(Math.abs(Math.min(...pts.map(p=>p[i]))-(i===2?0:-.5))<1e-8,kind);
+    assert.ok(Math.abs(Math.max(...pts.map(p=>p[i]))-(i===2?1:.5))<1e-8,kind);
+   }
+   if(detail===1)signatures.add(JSON.stringify(faces));
+  }
+  assert.notDeepEqual(mines.mesh(kind,{bioSeed:73}),mines.mesh(kind,{bioSeed:74}));
+  assert.notDeepEqual(mines.mesh(kind,{bioSeed:73},0),mines.mesh(kind,{bioSeed:73},2));
+  for(const value of [0,100]){
+   const mesh=mines.mesh(kind,{bioSeed:0,podCount:value,podTaper:value,podRidges:value,podTexture:value,podVariation:value},2);
+   assert.ok(mesh.length<5000&&mesh.every(f=>f.points.every(p=>p.every(Number.isFinite))),kind);
+  }
+ }
+ assert.equal(signatures.size,6);
+});
+test('cluster density, cocoon windings and shell shapes respond to editor settings',()=>{
+ const raw={bioSeed:123};
+ assert.ok(mines.mesh('eggCluster',{...raw,podCount:100}).length>mines.mesh('eggCluster',{...raw,podCount:0}).length);
+ assert.ok(mines.mesh('silkenCocoon',{...raw,podRidges:100}).length>mines.mesh('silkenCocoon',{...raw,podRidges:0}).length);
+ for(const kind of pods){
+  assert.notDeepEqual(mines.mesh(kind,{...raw,podTaper:0}),mines.mesh(kind,{...raw,podTaper:100}));
+  assert.notDeepEqual(mines.mesh(kind,{...raw,podTexture:0}),mines.mesh(kind,{...raw,podTexture:100}));
+ }
+});
+test('cocoon has a narrow tether at ceiling end',()=>{
+ assert.equal(mines.settings('silkenCocoon').mineMount,'ceiling');
+ const pts=mines.mesh('silkenCocoon',{bioSeed:41}).flatMap(f=>f.points);
+ const width=p=>Math.max(...p.map(v=>v[0]))-Math.min(...p.map(v=>v[0]));
+ assert.ok(width(pts.filter(p=>p[2]>.95))<.35*width(pts.filter(p=>p[2]>.25&&p[2]<.60)));
+ for(const k of pods.filter(k=>k!=='silkenCocoon'))assert.equal(mines.settings(k).mineMount,'floor');
+});
+test('biological settings and five materials survive JSON import',()=>{
+ assert.equal(Object.keys(mines.materials.pods).length,5);
+ for(const [mineMaterial,palette] of Object.entries(mines.materials.pods)){
+  const s=mines.settings('organicPod',{mineMaterial,podCount:3,podRidges:86,podTaper:27,podTexture:83,podVariation:32,furnWidth:70});
+  assert.deepEqual(mines.settings('organicPod',JSON.parse(JSON.stringify(s))),s);
+  assert.equal(s.furnColor,palette.color);assert.equal(s.furnAccent,palette.accent);
+  assert.equal(s.furnMove,false);assert.equal(s.furnVision,false);
+  assert.deepEqual(mines.dimensions('organicPod',s),[2,1,1.6]);
+ }
 });
