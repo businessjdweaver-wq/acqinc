@@ -1424,9 +1424,8 @@ async function startRoomScene(operation,scene){
   if(roomPatchBusy||roomPatchPending)throw Error('Wait for pending scene edits to synchronize.');
   if(roomPollTask)await roomPollTask;
   if(operation==='open'||operation==='activate'){
-   if(roomDraftAttached&&currentSceneId!==scene.id&&!await flushOrPreserveDetachedDraft()){
-    message('Scene switch cancelled because the current scene could not be saved.');
-    return false;
+   if(roomDraftAttached&&currentSceneId!==scene.id&&!await flushOrPreserveDetachedDraft(true)){
+    throw Error('The current scene could not be saved. Try switching again once its edits have synchronized.');
    }
    // Opening selects the one writable encounter for this catalog ID.
    // The server seeds it from the catalog only on first open.

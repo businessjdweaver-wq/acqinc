@@ -292,7 +292,7 @@ test('a catalog conflict after live synchronization stops retrying and retains t
  context.roomRpc = async (name, args) => {
   await saveRpc(name, args);
   if (calls.length === 1) throw makeLiveRevisionConflict();
-  throw Object.assign(new Error('Saved scene changed on another device. Reload before saving.'), { kind: 'conflict', transient: true });
+  throw Object.assign(new Error('Saved scene changed on another device. Reload before saving.'), { kind: 'catalog_conflict' });
  };
  context.recoverSceneAutosaveRevision = async () => {
   context.roomRevision = 5;
@@ -301,7 +301,7 @@ test('a catalog conflict after live synchronization stops retrying and retains t
  assert.equal(await context.flushSceneAutosave(), false);
  assert.deepEqual(calls.map(({ args }) => args.live_revision), [4, 5]);
  assert.deepEqual(scheduled, []);
- assert.ok(messages.some(message => message.includes('Saved scene changed on another device')));
+ assert.ok(messages.some(message => message.includes('The shared saved copy changed')));
  assert.equal(context.workspaceVersions.get(context.scenesKey), 1);
  assert.equal(context.scenes[0].map.tokens[0].hp, 10);
  assert.equal(context.tokens[0].hp, 9);
@@ -349,6 +349,40 @@ test('autosave snapshots the map and live revision after the workspace queue set
  assert.equal(calls[0].args.changes[0].after, 8);
 });
 
+test('a scene switch preserves an acknowledged map after a catalog conflict', async () => {
+ const original = { pieces: [], tokens: [{ roomId: 'hero', hp: 10 }], areas: [], view: {} };
+ const map = structuredClone(original);
+ map.tokens[0].hp = 9;
+ const rpcError = Object.assign(new Error('Saved scene changed on another device. Reload before saving.'), { kind: 'catalog_conflict' });
+ const { context, calls, messages } = makeHarness({ sceneMap: original, currentMap: map, rpcError });
+ const saved = new Map();
+ Object.assign(context, {
+  canonicalSceneValue: JSON.stringify,
+  crypto: { randomUUID: () => 'recovered-copy' },
+  sceneSwitchRecoveryKey: profile => 'recovery.' + profile.name,
+  savedValue: async (key, fallback) => saved.get(key) ?? fallback,
+  storeValue: async (key, value) => { saved.set(key, value); return true; },
+ });
+ context.roomProfile.name = 'gm1000';
+ vm.runInContext(extractAsyncFunction('preserveSceneSwitchRecovery'), context);
+ assert.equal(await context.flushSceneAutosave(true), true);
+ assert.equal(await context.flushSceneAutosave(true), true);
+ assert.equal(calls.length, 2);
+ assert.equal(context.scenes[0].map.tokens[0].hp, 10);
+ assert.deepEqual(JSON.parse(JSON.stringify(saved.get('recovery.gm1000'))), [{
+  sourceId: 'scene-a',
+  scene: { id: 'recovered-copy', name: 'Scene A (recovery)', folder: 'Recovered scenes', published: false, map },
+ }]);
+ assert.ok(messages.at(-1).includes('Recovery copy saved'));
+
+ context.storeValue = async () => false;
+ context.tokens[0].hp = 8;
+ await assert.rejects(context.flushSceneAutosave(true), /Could not save a recovery copy/);
+ context.roomPatchPending = true;
+ assert.equal(await context.preserveSceneSwitchRecovery('scene-a', 'gm-ticket'), false);
+ assert.equal(saved.get('recovery.gm1000')[0].scene.map.tokens[0].hp, 9);
+});
+
 test('a scene switch waits for the current saved scene', async () => {
  const syncSource = fs.readFileSync(require.resolve('./studio-room-sync.js'), 'utf8');
  const events = [];
@@ -374,7 +408,11 @@ test('a scene switch waits for the current saved scene', async () => {
  vm.runInContext(extractAsyncFunction('startRoomScene', syncSource), context);
  assert.equal(await context.startRoomScene('open', { id: 'scene-b' }), false);
  assert.deepEqual(events, ['save']);
- context.flushOrPreserveDetachedDraft = async () => { events.push('save'); return true; };
+ context.flushOrPreserveDetachedDraft = async preserveOnCatalogConflict => {
+  assert.equal(preserveOnCatalogConflict, true);
+  events.push('save');
+  return true;
+ };
  assert.equal(await context.startRoomScene('open', { id: 'scene-b' }), true);
  assert.deepEqual(events, ['save', 'save', 'test_open']);
 });
