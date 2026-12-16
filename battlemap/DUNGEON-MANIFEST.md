@@ -33,7 +33,7 @@ In Play mode, select a character standee and choose **Resources** in the top too
 Short and long rests show the counters that will change and ask before applying the reset. Only counters assigned that rest type reset. Hit dice default to manual because systems differ in how they recover. Counters are private to the character and GM unless **Visible to other players** is enabled. Server saves are tied to the controlled standee; during a dungeon transfer, the active character's resources move with its shared HP, conditions, and combat notes. Resource changes on a shared map are authoritative and reject stale revisions. On a local, offline map, counters are stored with the exported scene.
 
 
-## Session Canvas encounter import (v1.873)
+## Session Canvas encounter import (v1.874)
 
 The GM encounter importer accepts the Session Canvas encounter JSON schema version 1
 with a stable encounterId and creature IDs (up to 150 creatures; 1.5 MB).
@@ -53,8 +53,8 @@ or D&D Beyond block on the selected standee. Preserve the same encounterId and
 creature IDs for reimports. Associations are stored in the GM scene catalog under
 encounterImportLinks, keyed by standee roomId.
 
-**Initial release restriction:** only inactive, unpublished, unarchived scenes
-with an explicit dungeonRunId are writable. The open working scene, live scene,
+**Import eligibility:** inactive, unarchived scenes with an explicit dungeonRunId
+are writable whether published or unpublished. Publication status stays unchanged. The open working scene, live scene,
 player-controlled standees, linked player owners, duplicate IDs, and shared HP
 pools are excluded. A previously opened inactive map can be updated only if its
 authoritative encounter and saved statistics agree. Existing private stat blocks
@@ -63,6 +63,7 @@ importer if the catalog changed, identity is ambiguous, or a save is not confirm
 
 **Deployment to additional environments:** First apply
 supabase/migrations/20261216005000_battlemap_dungeon_encounter_import.sql
+and supabase/migrations/20261216030211_battlemap_published_dungeon_import.sql
 in the target database and verify authorization, atomic rollback, and the
 inactive canonical encounter path. Then register studio-encounter-import.js and
 studio-encounter-import-ui.js after required runtime dependencies, bump the
@@ -79,3 +80,14 @@ passed 12 transaction and rejection checks. Production RPC installation and
 invalid-ticket rejection were verified before merge. A signed-in DM should still
 perform the mapping and save/reopen acceptance test on a disposable unpublished
 scene; no existing production scenes were modified by verification.
+
+### Unpublish a dungeon scene (v1.874)
+
+Open the dungeon flowchart, then choose **Unpublish** on a published scene card.
+Confirmation changes only the catalog publication flag; all scene data, canonical
+encounter state, character assignments, import links, and dungeon routes remain.
+The card immediately changes to Unpublished and offers Publish & activate again.
+Live scenes must be deactivated or replaced by another active scene first.
+The GM-only RPC locks the scene lifecycle and validates the catalog version,
+so concurrent activation or stale catalog changes cannot silently unpublish a live map.
+Published inactive scenes remain eligible for bulk import without unpublishing.
