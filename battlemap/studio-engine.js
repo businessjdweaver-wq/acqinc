@@ -6249,10 +6249,15 @@ el('formationForm').onsubmit=e=>{
  e.preventDefault();
  if(!formationDraft||playing||terrainLocked||!pieces.includes(formationDraft.piece))return;
  const {piece,values}=formationDraft;
+ let mineEdit=null;
  if(tunnelsMinesReadyKinds.has(values.componentKind)){
   const next={...piece,terrainShape:tunnelsMines.settings(values.componentKind,values)};
+  if(next.terrainShape.mineMount==='ceiling'&&piece.terrainShape?.mineMount==='ceiling'&&tunnelsMinesReadyKinds.has(piece.terrainShape.componentKind)){
+   const oldHeight=tunnelsMines.dimensions(piece.terrainShape.componentKind,piece.terrainShape)[2];
+   next.z=piece.z+oldHeight-tunnelsMines.dimensions(next.terrainShape.componentKind,next.terrainShape)[2];
+  }
   if(!valid(next,[...pieces,...tokens],piece,areas)||!preservesSupport(next,piece)){message('Formation dimensions or blocking settings conflict with the scene.');return}
-  Object.assign(values,next.terrainShape);
+  Object.assign(values,next.terrainShape);mineEdit=next;
  }
  if(piece.type==='column'&&[piece.terrainShape,values].some(settings=>settings?.componentKind==='boulder'&&
   (Number.isFinite(settings.rockDiameterFt)||Number.isFinite(settings.rockHeightFt)))){
@@ -6260,7 +6265,8 @@ el('formationForm').onsubmit=e=>{
   if(!valid(next,pieces,piece,areas)||!preservesSupport(next,piece)){message('That boulder size is out of bounds or would leave a standee unsupported.');return;}
  }
  remember();
- if(piece.type==='ropeBridge'){
+ if(mineEdit){Object.assign(piece,mineEdit);}
+ else if(piece.type==='ropeBridge'){
   Object.assign(piece,ropeBridgeConfigured(piece,values));
  }else if(Object.keys(values).length)piece.terrainShape=values;else delete piece.terrainShape;
  formationDraft=null;el('formationDialog').close();refresh();
@@ -10801,7 +10807,7 @@ function movementSide(token){
  return token.movementSide==='party'||token.movementSide==='monsters'?token.movementSide:standeeRole(token)==='enemy'?'monsters':'party';
 }
 function movementTerrainBlock(p){
- if(isFurniture(p))return p.terrainShape.componentKind!=='rug'&&(p.terrainShape.furnMove??true);
+ if(isFurniture(p))return tunnelsMinesReadyKinds.has(p.terrainShape.componentKind)?p.terrainShape.furnMove===true:p.terrainShape.componentKind!=='rug'&&(p.terrainShape.furnMove??true);
  return ['terrace','stone','wall','volume','pillar','bridge','crate'].includes(p.type);
 }
 function movementPlatformSupports(piece,[x,y,z]){
@@ -11787,12 +11793,14 @@ function candidate(x,y,p,dx=0,dy=0,snap=null,alt=false){
     const [w,d]=isSizedBoulder(p)?types.column.slice(1,3):dimensions(p);
     return {...p,x:a-w/2,y:b-d/2,z,freePlacement:true};
    }
-   if(alt&&isFurniture(p)){
+   if(alt&&isFurniture(p)&&!tunnelsMinesReadyKinds.has(p.terrainShape?.componentKind)){
    const [w,d]=dimensions(p),grab=drag?.piece===p?drag.freeFurnitureGrab:null;
    const xNext=a-(grab?.[0]??w/2),yNext=b-(grab?.[1]??d/2);return p.terrainShape?.componentKind==='ropeLadder'?translateTerrainPiece(p,xNext-p.x,yNext-p.y,z-p.z):{...p,x:xNext,y:yNext,z};
   }
   if(tunnelsMinesReadyKinds.has(p.terrainShape?.componentKind)){
-   const [w,d,h]=dimensions(p),xNext=Math.round((a-(drag?.piece===p?dx:w/2))*4)/4,yNext=Math.round((b-(drag?.piece===p?dy:d/2))*4)/4;
+   const [w,d,h]=dimensions(p),grab=alt&&drag?.piece===p?drag.freeFurnitureGrab:null;
+   const xRaw=a-(grab?.[0]??(drag?.piece===p?dx:w/2)),yRaw=b-(grab?.[1]??(drag?.piece===p?dy:d/2));
+   const xNext=alt?xRaw:Math.round(xRaw*4)/4,yNext=alt?yRaw:Math.round(yRaw*4)/4;
    let next={...p,x:xNext,y:yNext,z:Math.round(z*4)/4};
    if(p.terrainShape.mineMount==='ceiling'){
     const ceiling=sceneVerticalEnvironment().ceilingHeightFt;
