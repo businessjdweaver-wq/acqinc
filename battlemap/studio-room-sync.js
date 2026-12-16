@@ -50,7 +50,8 @@ async function roomRpc(name,args,accessToken){
   console.error('Battlemap room request failed',name,response.status,data?.code);
   if(response.status===401)throw roomProblem('Session authentication failed.','authentication');
   if(name==='dungeon_entry'&&response.status===404)throw roomProblem('Party-average entry needs the dungeon-run database migration before it can be used in this shared session.','request');
-  if((name==='dungeon_activate'||name==='dungeon_entry'||name==='journal_grant')&&data?.code==='P0001'&&typeof data.message==='string')throw roomProblem(data.message,'request');
+  if(name==='encounter_import'&&response.status===404)throw roomProblem('Encounter import requires the dungeon encounter import database migration.','request');
+  if((name==='dungeon_activate'||name==='dungeon_entry'||name==='journal_grant'||name==='encounter_import')&&data?.code==='P0001'&&typeof data.message==='string')throw roomProblem(data.message,'request');
   if(response.status===403||data?.code==='42501')throw roomProblem('This account does not have permission for that update.','authorization');
   if(data?.code==='57014'||data?.code==='55P03'||response.status===504)throw roomProblem('The database timed out while processing the update.','timeout',true);
   if(data?.code==='40001'||data?.code==='40P01'||response.status===409)throw roomProblem('The scene changed while processing the update.','conflict',true);
