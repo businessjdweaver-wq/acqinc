@@ -36,6 +36,7 @@ function pointerDown({profile = 'owner', paused = false, zoomPreview = false, te
     playing: true,
     phoneLayout: {matches: false},
     linkingInitiative: null,
+    marqueeMode: false,
     cameraDetailTimer: null,
     zoomTransformActive: zoomPreview,
     panSettleTimer: null,

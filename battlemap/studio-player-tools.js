@@ -51,7 +51,7 @@
  toolbarResize.observe(nav);
  toolbarResize.observe(section);
 
- const label=document.createElement('label');label.textContent='Play tool shortcuts ';const defaults={select:'s',area:'a',target:'t',measure:'r'},inputs={};for(const [tool,caption] of Object.entries({select:'Select',area:'Area templates',target:'Target',measure:'Hold to measure'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);label.append(field);inputs[tool]=input}
+ const label=document.createElement('label');label.textContent='Tool shortcuts ';const defaults={select:'s',area:'a',target:'t',measure:'r'},inputs={};for(const [tool,caption] of Object.entries({select:'Select',area:'Area templates',target:'Target',measure:'Hold to measure'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);label.append(field);inputs[tool]=input}
  const displayLabel=document.createElement('div');displayLabel.textContent='Map display shortcuts ';for(const [tool,caption] of Object.entries({flags:'Flags',grid:'Hold to show grid'})){const field=document.createElement('label');field.textContent=caption+' ';const input=document.createElement('input');input.type='text';input.maxLength=1;input.size=2;input.setAttribute('aria-label',caption+' shortcut');field.append(input);displayLabel.append(field);inputs[tool]=input}el('preferencesTitle').after(displayLabel);
  const hint=document.createElement('small');hint.setAttribute('role','status');displayLabel.append(hint);el('preferencesTitle').after(label);
  let held=null,gridHeldCode=null;
@@ -111,7 +111,7 @@
  function release(restore=true){
   if(!held)return;
   const old=held;held=null;
-  if(old.profile!==roomProfile||old.scene!==currentSceneId)return;
+  if(old.profile!==roomProfile||old.scene!==currentSceneId||old.playing!==playing)return;
   if(measuring){measuring=false;route=restore?old.route:null;if(restore){areaMode=old.areaMode;areaOrigin=old.areaOrigin;areaPreview=old.areaPreview;facingTarget=old.facingTarget;panMode=old.panMode}refresh()}
  }
  select.onclick=()=>{release(false);if(carry)cancelMove();exitTool();message('Select or drag your token.');update()};
@@ -132,18 +132,41 @@
  el('preferences').addEventListener('click',()=>{const k=keys();for(const t in inputs)inputs[t].value=k[t].toUpperCase();hint.textContent=''},true);
  for(const t in inputs)inputs[t].onchange=()=>{const k=keys(),v=inputs[t].value.toLowerCase();if(!validKey(v)||(['flags','grid'].includes(t)&&['s','a','t','r','w'].includes(v))||Object.keys(k).some(other=>other!==t&&k[other]===v)){hint.textContent=' Choose an unused letter (reserved shortcuts cannot be reused).';inputs[t].value=k[t].toUpperCase();return}k[t]=v;try{localStorage.setItem(storageKey()+'.tools',JSON.stringify(k));hint.textContent=' Saved on this device.'}catch{hint.textContent=' Could not save shortcut.'}update();drawJournalPins()};
  window.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target?.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]'))return;
-  const k=keys(),pressed=e.key.toLowerCase();
-  if(pressed===k.flags||pressed===k.grid){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat){if(pressed===k.flags)cycleGuideposts();else{gridHeldCode=e.code;setLocalGridHeld(true)}}return}
-  if(!playing)return;
-  if(e.key==='Escape'&&(held||measuring||areaMode||facingTarget)){e.preventDefault();e.stopImmediatePropagation();release(false);exitTool();update();return}
-  const action=Object.keys(k).find(t=>k[t]===pressed);
-  if(!action){if(pressed==='t'){e.stopImmediatePropagation()}return}
-  e.preventDefault();e.stopImmediatePropagation();if(e.repeat)return;
-  if(carry||drag||spellPlacement||pendingPolymorph||visionTool||journalPlacing||playerNoteMoveDraft)return;
-  if(action!=='measure'){release(false);if(action==='select')select.click();else if(action==='area'){areaButton.click()}else target.click();return}
+  if(e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||mapShortcutEditing(e.target))return;
+  const combatDialog=el('playCombatDialog');
+  if(document.querySelector('dialog:modal, dialog[open]:not(#playCombatDialog)'))return;
+  const k=keys(),pressed=e.key.toLowerCase(),isGm=roomProfile?.gm!==false;
+  if(carry&&pressed===pathKey)return;
+  const action=Object.keys(k).find(tool=>k[tool]===pressed)??(isGm&&pressed==='m'?'marquee':null);
+  if(combatDialog.open&&action!=='target')return;
+  if(!el('roomLobby').hidden)return;
+  if(action==='flags'||action==='grid'){
+   e.preventDefault();e.stopImmediatePropagation();
+   if(!e.repeat){
+    if(action==='flags')cycleGuideposts();
+    else{gridHeldCode=e.code;setLocalGridHeld(true)}
+   }
+   return;
+  }
+  if(!playing&&!isGm)return;
+  if(playing&&e.key==='Escape'&&(held||measuring||areaMode||facingTarget)){
+   e.preventDefault();e.stopImmediatePropagation();release(false);exitTool();update();return;
+  }
+  if(!action)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  if(e.repeat||carry||drag||wallDrag||floorSceneEditing||spellPlacement||pendingPolymorph||visionTool||journalPlacing||playerNoteMoveDraft)return;
+  if(action!=='measure'){
+   release(false);
+   if(action==='select'){
+    if(isGm)exitTool();else select.click();
+   }else if(action==='area')areaButton.click();
+   else if(action==='target')target.click();
+   else toggleMarquee();
+   return;
+  }
   if(held||measuring)return;
-  held={code:e.code,profile:roomProfile,scene:currentSceneId,route,areaMode,areaOrigin,areaPreview,facingTarget,panMode};
+  marqueeMode=false;
+  held={code:e.code,profile:roomProfile,scene:currentSceneId,playing,route,areaMode,areaOrigin,areaPreview,facingTarget,panMode};
   route=null;areaMode=false;areaOrigin=null;areaPreview=null;facingTarget=null;panMode=false;measuring=true;message('Click two points to measure. Release '+key().toUpperCase()+' to return.');refresh();
  },true);
  window.addEventListener('keyup',e=>{if(gridHeldCode&&e.code===gridHeldCode){releaseGrid();e.preventDefault()}if(held&&e.code===held.code){e.preventDefault();release()}},true);

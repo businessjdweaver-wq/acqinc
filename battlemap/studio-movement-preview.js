@@ -13,7 +13,7 @@ function movementPreviewToggle(){
  const button=document.createElement('button');button.type='button';button.id='dmMovementPreviewToggle';
  button.title='Show or hide live player movement previews';
  button.onclick=()=>{movementPreviewState.show=!movementPreviewState.show;try{localStorage.setItem('battlemap.dmMovementPreview',String(movementPreviewState.show))}catch{};drawRemoteMovementPreviews()};
- el('preferences').after(button);movementPreviewState.toggle=button;return button;
+ el('preferences').closest('.studio-toolbar-group').after(button);movementPreviewState.toggle=button;return button;
 }
 async function movementPreviewRequest(connection,action,packet,standeeId){
  const response=await fetch(roomApi.split('/rest/')[0]+'/functions/v1/battlemap-movement-preview',{
