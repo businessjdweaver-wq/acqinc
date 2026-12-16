@@ -1342,7 +1342,7 @@ function scheduleSceneAutosave(delay=1200){
  clearTimeout(sceneAutosaveTimer);
  sceneAutosaveTimer=setTimeout(()=>{void flushSceneAutosave()},delay);
 }
-async function flushSceneAutosave(){
+async function flushSceneAutosave(preserveOnCatalogConflict=false){
  clearTimeout(sceneAutosaveTimer);sceneAutosaveTimer=null;
  if(sceneAutosaveBusy){
   for(let attempt=0;attempt<200&&sceneAutosaveBusy;attempt++)await new Promise(resolve=>setTimeout(resolve,100));
@@ -1436,9 +1436,15 @@ async function flushSceneAutosave(){
    }finally{savingScenes=false}
   }catch(error){
    console.error('Scene catalog autosave failed',error);
-   message('Scene autosave failed: '+(error?.message||String(error))+'. Your changes remain in session recovery.');
-   const catalogConflict=error?.message==='Saved scene changed on another device. Reload before saving.';
-   if(error?.transient&&!catalogConflict&&currentSceneId===id&&roomProfile?.token===ticket&&roomProfile.gm&&roomDraftAttached){
+   const catalogConflict=error?.kind==='catalog_conflict';
+   if(catalogConflict){
+    if(preserveOnCatalogConflict)return await preserveSceneSwitchRecovery(id,ticket);
+    message('The shared saved copy changed. Open another scene to keep a recovery copy of this map in this browser.');
+    return false;
+   }
+   const detail=(error?.message||String(error)).replace(/[.!?]$/,'');
+   message('Scene autosave failed: '+detail+'. Your current map is still open.');
+   if(error?.transient&&currentSceneId===id&&roomProfile?.token===ticket&&roomProfile.gm&&roomDraftAttached){
     sceneAutosaveFailures=Math.min(sceneAutosaveFailures+1,6);
     const retryDelay=Math.min(20000,1200*2**(sceneAutosaveFailures-1));
     sceneAutosaveRetryAt=Date.now()+retryDelay;
@@ -1459,8 +1465,31 @@ async function preserveDetachedDraftBeforeSceneSwitch(){
  message('Scene switch cancelled: the detached draft could not be saved to browser recovery. Export the map before switching.');
  return false;
 }
-async function flushOrPreserveDetachedDraft(){
- if(await flushSceneAutosave())return true;
+const sceneSwitchRecoveryKey=profile=>'battlemap.sceneSwitchRecovery.v1.'+profile.name;
+async function preserveSceneSwitchRecovery(id,ticket){
+ const profile=roomProfile;
+ const synchronized=()=>roomProfile===profile&&profile?.gm&&profile.token===ticket&&
+  roomDraftAttached&&currentSceneId===id&&roomState.sceneId===id&&
+  !roomPatchBusy&&!roomPatchPending&&roomBaseline&&!sceneDelta(roomBaseline,roomSnapshot()).length;
+ if(!synchronized())return false;
+ const key=sceneSwitchRecoveryKey(profile);
+ const map=structuredClone({pieces,tokens,areas,view:savePanelView()});
+ const mapValue=canonicalSceneValue(map);
+ const copies=await savedValue(key,[]);
+ if(!synchronized())return false;
+ if(!copies.some(copy=>copy.sourceId===id&&canonicalSceneValue(copy.scene.map)===mapValue)){
+  const title=scenes.find(scene=>scene.id===id)?.name||roomDraftTitle;
+  const copy={id:crypto.randomUUID(),name:(title||'Battlemap').slice(0,65)+' (recovery)',folder:'Recovered scenes',published:false,map};
+  if(!await storeValue(key,[...copies,{sourceId:id,scene:copy}])){
+   throw Error('Could not save a recovery copy in this browser. The current scene is still open.');
+  }
+ }
+ if(!synchronized()||canonicalSceneValue({pieces,tokens,areas,view:savePanelView()})!==mapValue)return false;
+ message('Recovery copy saved in this browser. Download it from Scenes → Save, create or import.');
+ return true;
+}
+async function flushOrPreserveDetachedDraft(preserveOnCatalogConflict=false){
+ if(await flushSceneAutosave(preserveOnCatalogConflict))return true;
  return preserveDetachedDraftBeforeSceneSwitch();
 }
 async function loadSavedScene(scene,resetInitiative=false){
@@ -1735,6 +1764,20 @@ function mergeSceneBackup(existing,backup){
  }
  return {merged,added};
 }
+el('downloadSceneRecovery').onclick=async()=>{
+ const profile=roomProfile;
+ if(!profile?.gm)return;
+ const copies=await savedValue(sceneSwitchRecoveryKey(profile),[]);
+ if(roomProfile!==profile||!el('sceneDialog').open)return;
+ if(!copies.length){el('sceneStatus').textContent='No scene recovery copies in this browser.';return}
+ const url=URL.createObjectURL(new Blob([JSON.stringify(copies.map(copy=>copy.scene))],{type:'application/json'}));
+ const link=document.createElement('a');
+ link.href=url;
+ link.download='battlemap-scene-recovery.json';
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ el('sceneStatus').textContent='Use Restore scene backup to import the downloaded maps as separate scenes.';
+};
 el('restoreSceneBackup').onclick=()=>el('sceneBackupFile').click();
 el('sceneBackupFile').onchange=async e=>{
  const file=e.target.files[0];
