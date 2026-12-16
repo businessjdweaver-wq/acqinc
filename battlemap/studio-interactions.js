@@ -3418,11 +3418,23 @@ function optionalNumber(id){
  const value=el(id).value;
  return value===''?null:Number(value);
 }
+function updateStandeePasteDescription(){
+ const descriptions={
+  individual:'Creates a new standee at full HP (if max HP is set), with its own initiative roll and independent HP.',
+  shared:'Creates a new standee at full HP (if max HP is set). It shares the original’s initiative but tracks its own HP.',
+  split:'Divides the original’s current HP between the two standees (the copy receives the rounded-down half). Each then tracks HP separately; both share initiative. Requires an unlinked original with current HP set.',
+  life:'Links the original and copy to one HP pool and shared initiative. Damage and healing to either affect both. Requires current HP on the original.',
+  true:'Copies the original’s current stats, including current HP, as a separate standee. It keeps the original’s initiative roll, if one exists, in a separate entry; HP is not linked.'
+ };
+ el('standeePasteDescription').textContent=descriptions[el('standeePasteMode').value]||'';
+ el('standeePasteHint').textContent='';
+}
+el('standeePasteMode').onchange=updateStandeePasteDescription;
 function openStandeePaste(){
  if(!pointer){message('Point at the map to paste the standee.');return}
  standeePastePoint=pointer.slice();
  el('standeePasteMode').value='individual';
- el('standeePasteHint').textContent='Choose how the new standee handles initiative and HP.';
+ updateStandeePasteDescription();
  el('standeePasteDialog').showModal();
 }
 function assignStandeeInitiative(source,clone,mode){
