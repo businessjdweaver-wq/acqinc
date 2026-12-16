@@ -32,8 +32,10 @@
    };
    const name=checkbox('Name',true),hp=checkbox('HP',true),ac=checkbox('AC',true),reset=checkbox('Reset HP to maximum'),unmatched=checkbox('Unmatched only');
    const filter=document.createElement('select');filter.setAttribute('aria-label','Filter by encounter area');
+   const sceneFilter=document.createElement('select');sceneFilter.setAttribute('aria-label','Filter by target scene');
    const fields=document.createElement('fieldset');
-   fields.append(combatText('legend','Update properties'),name.label,hp.label,ac.label,reset.label);
+   fields.append(combatText('legend','Update public properties'),name.label,hp.label,ac.label,reset.label,
+    combatText('small','Combat actions, checks and saves are always imported. Standees marked dead remain at 0 HP.'));
    const match=catalogButton('Auto-match all',()=>auto());
    const selectAll=catalogButton('Select all confirmed matches',()=>{
     for(const r of rows)if(r.select.value&&!r.suggested&&!r.box.disabled)r.box.checked=true;
@@ -57,6 +59,7 @@
     const head=table.createTHead().insertRow();
     for(const label of ['Apply','Creature','Area','CR','Existing standee','HP (current/max)','AC','Name after','Status'])head.append(combatText('th',label));
     const body=table.createTBody();
+    sceneFilter.replaceChildren(new Option('All target scenes',''),...run.maps.map(s=>new Option(s.name,s.id)));
     filter.replaceChildren(new Option('All encounter areas',''),...[...new Set(encounter.monsters.map(m=>m.group))].map(g=>new Option(g,g)));
     for(const m of encounter.monsters){
      const row=body.insertRow(),box=document.createElement('input');box.type='checkbox';box.setAttribute('aria-label','Apply '+m.name);
@@ -107,7 +110,7 @@
       r.ac.textContent='— → '+r.m.snapshot.ac;r.name.textContent=r.m.name;
      }
      if(r.box.checked)selected++;
-     r.row.hidden=!!(filter.value&&filter.value!==r.m.group)||unmatched.input.checked&&!!c&&!duplicate&&!r.suggested;
+     r.row.hidden=!!(filter.value&&filter.value!==r.m.group)||!!(sceneFilter.value&&c?.sceneId!==sceneFilter.value)||unmatched.input.checked&&!!c&&!duplicate&&!r.suggested;
     }
     status.textContent=matched+' of '+rows.length+' matched; '+selected+' selected across all areas. '+candidates.filter(c=>c.blocked).length+' protected or unavailable standees.';
     if(!encounter?.encounterId)status.textContent+=' This file needs a stable encounterId before applying.';
@@ -115,7 +118,7 @@
     match.disabled=selectAll.disabled=clear.disabled=busy||!rows.length;
    }
    for(const item of [name,hp,ac,reset,unmatched])item.input.onchange=refresh;
-   filter.onchange=refresh;
+   filter.onchange=sceneFilter.onchange=refresh;
    runSelect.onchange=render;
    file.onchange=async()=>{
     const selected=file.files[0],id=++request;
@@ -131,13 +134,14 @@
    async function save(){
     if(busy||apply.disabled||!authorized())return;
     const lookup=byKey(),chosen=rows.filter(r=>r.box.checked&&!r.box.disabled);
-    const updates=chosen.map(r=>{
+    let updates;
+    try{updates=chosen.map(r=>{
      const c=lookup.get(r.select.value),{before,patch,after}=api.previewStats(r.m,c,options());
      const block=plannerCombatBlock(api.plannerRow(r.m));
      // Keep the private stat block consistent with opted-out public stats.
      Object.assign(block,{name:after.displayName||after.name,maxHp:after.maxHp,ac:after.ac,saveDc:after.saveDc});
      return {sceneId:c.sceneId,roomId:c.roomId,creatureId:r.m.id,before,patch,block};
-    });
+    });}catch(error){status.textContent='Could not prepare the stat block: '+error.message;return}
     if(!confirm('Apply '+updates.length+' selected stat blocks to existing standees? Artwork and positions are unchanged. Existing individual Planner or D&D Beyond stat-block links on these standees will be replaced.'))return;
     busy=true;dialog.inert=true;
     try{
@@ -166,7 +170,7 @@
    }
    dialog.replaceChildren(combatText('h2','Session Canvas encounter mapping'),
     combatText('p','Only inactive, unpublished scenes are editable in this revision. Existing shared HP pools and player-controlled standees are protected.'),
-    runSelect,file,fields,match,selectAll,clear,filter,unmatched.label,status,scroll,apply,close);
+    runSelect,file,fields,match,selectAll,clear,filter,sceneFilter,unmatched.label,status,scroll,apply,close);
    dialog.style.maxWidth='95vw';dialog.style.maxHeight='85vh';dialog.style.overflow='auto';
    dialog.oncancel=e=>{if(busy)e.preventDefault()};
    apply.disabled=match.disabled=selectAll.disabled=clear.disabled=true;
