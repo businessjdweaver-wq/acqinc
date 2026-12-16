@@ -2631,8 +2631,9 @@ const playerNotesToggle=catalogButton('Player notes',()=>{
  drawJournalPins();
  tacticalMapRender();
 });
+playerNotesToggle.id='playerNotesToggle';
 playerNotesToggle.hidden=true;
-el('tacticalMapToggle').after(playerNotesToggle);
+el('tacticalMapToggle').closest('.studio-toolbar-group').after(playerNotesToggle);
 function canEditPlayerNote(note){
  return roomProfile?.gm===false&&!!roomState.sceneId&&!playerScenePaused()&&
   (!note.roomId||note.areaOwner===roomProfile.name);
@@ -2939,7 +2940,7 @@ function drawJournalPins(){
  playerNotesToggle.setAttribute('aria-pressed',String(showPlayerNotes));
  const notes=visiblePlayerNotes();
  const pins=canUseJournal()?areas.filter(area=>area.shape==='journal'):currentPlayerJournalPins();
- const guide=el('guidepostsToggle');guide.textContent='Flags: '+guidepostsModeLabel()+' ('+(window.battlemapDisplayKeys?.().flags||'f').toUpperCase()+')';guide.setAttribute('aria-label',guide.textContent);
+ const guide=el('guidepostsToggle');guide.title='Flags: '+guidepostsModeLabel()+' ('+(window.battlemapDisplayKeys?.().flags||'f').toUpperCase()+')';guide.textContent=roomProfile?.gm===false?guide.title:'Flags';guide.setAttribute('aria-label',guide.title);
  const player=roomProfile?.gm===false;
  const audienceReady=journalAudienceState.scene===roomState.sceneId;
  const sameScene=audienceReady&&playerJournalScene===roomState.sceneId;
@@ -3388,6 +3389,7 @@ el('selectedFaceToward').onclick=()=>armFacingTarget(selected);
 el('terrainLock').onchange=()=>{
  terrainLocked=el('terrainLock').checked;
  if(terrainLocked){
+  marqueeMode=false;marqueeBox.hidden=true;
   tool=null;brush=null;group.clear();
   if(selected&&selected.type!=='standee')selected=null;
   if(!carry&&!tokenTool)ghost=null;

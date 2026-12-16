@@ -993,7 +993,7 @@ async function syncRoomOnce(){
     const roster=await roomRpc('state',{since_revision:Number.MAX_SAFE_INTEGER});
     roomState.profiles=roster.profiles;
    }
-   el('roomPause').disabled=!update.active;el('roomPause').textContent=update.paused?'Unpause':'Pause';
+   el('roomPause').disabled=!update.active;el('roomPause').textContent=update.paused?'Resume':'Pause';
    if((restoreActiveRoom||sceneChanged&&roomDraftAttached)&&update.scene){
     await workspaceLoad;
     const title=update.title||'Battlemap';

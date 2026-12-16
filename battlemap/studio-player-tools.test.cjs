@@ -12,18 +12,24 @@ assert.ok(start >= 0 && end > start, 'expected player tools keydown handler');
 const bodyStart = start + "window.addEventListener('keydown',e=>{".length;
 const handlerSource = toolsSource.slice(bodyStart, end);
 
-function keydown({playing, carry = null}) {
+function keydown({playing, carry = null, target = {closest: () => null}, key = 'r', modal = false, shiftKey = false}) {
   const event = {
-    key: 'r', code: 'KeyR', repeat: false,
-    ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
-    target: {closest: () => null},
+    key, code: 'Key'+key.toUpperCase(), repeat: false,
+    ctrlKey: false, metaKey: false, altKey: false, shiftKey,
+    target,
     prevented: false, stopped: false,
     preventDefault() { this.prevented = true; },
     stopImmediatePropagation() { this.stopped = true; },
   };
   const context = {
     keys: () => ({flags: 'f', grid: 'g', select: 's', area: 'a', target: 't', measure: 'r'}),
-    document: {querySelector: () => null}, playing, carry,
+    document: {querySelector: () => modal ? {} : null}, playing, carry,
+    el: id => id === 'roomLobby' ? {hidden: true} : {open: false},
+    mapShortcutEditing: target => target.isContentEditable,
+    pathKey: 'w', wallDrag: null, floorSceneEditing: false,
+    measuring: false, held: null, marqueeMode: false, route: null,
+    areaMode: false, areaOrigin: null, areaPreview: null, facingTarget: null, panMode: false,
+    currentSceneId: 'test', message() {}, refresh() {}, key: () => 'r',
     roomProfile: {gm: true}, drag: null,
     spellPlacement: null, pendingPolymorph: null, visionTool: null,
     journalPlacing: false, playerNoteMoveDraft: null,
@@ -32,11 +38,15 @@ function keydown({playing, carry = null}) {
   return event;
 }
 
-test('Build mode R remains available to the GM terrain rotate shortcut', () => {
-  const event = keydown({playing: false});
-  assert.equal(event.prevented, false);
-  assert.equal(event.stopped, false);
-  assert.match(engineSource, /if\(e\.key\.toLowerCase\(\)==='r'\)el\('rotate'\)\.click\(\);/);
+test('Build mode R measures and Shift+R remains available for terrain rotation', () => {
+  assert.equal(keydown({playing: false}).stopped, true);
+  assert.equal(keydown({playing: false, shiftKey: true}).stopped, false);
+  assert.match(engineSource, /e\.shiftKey[^\n]*==='r'\)el\('rotate'\)\.click\(\);/);
+});
+
+test('Shortcuts respect editable targets and dialogs', () => {
+  assert.equal(keydown({playing: false, target: {isContentEditable: true}}).stopped, false);
+  assert.equal(keydown({playing: true, modal: true}).stopped, false);
 });
 
 test('Play mode consumes R even when another action blocks measuring', () => {
