@@ -102,6 +102,12 @@ const tunnelsMines = (() => {
       furnMove:raw.furnMove===true,
       furnVision:raw.furnVision===true,
       bioSeed:seed(raw.bioSeed),
+      ...(def.family==='roots'?{
+        rootBranching:clamp(raw.rootBranching,0,100,50),
+        rootThickness:clamp(raw.rootThickness,0,100,50),
+        rootTangle:clamp(raw.rootTangle,0,100,45),
+        rootOpening:clamp(raw.rootOpening,0,100,60)
+      }:{}),
       mineMaterial:preset,
       mineMount:['floor','ceiling','wall'].includes(raw.mineMount) ? raw.mineMount : def.mount
     };
@@ -135,4 +141,100 @@ const tunnelsMines = (() => {
   }
   return Object.freeze({familyLabels,materials,catalog,has,settings,dimensions,random,register,readyKinds,mesh});
 })();
+
+// Root geometry: tapered, ridged tubes with continuous bends, secondary
+// branches and knots. All local faces are normalized to their actual bounds
+// so the component's visual size agrees with the editor and collision size.
+function tunnelsMinesRootMesh(v,rand,detail){
+ const faces=[],n=[5,7,9][detail],steps=[4,6,8][detail],tau=2*Math.PI;
+ const thickness=.65+.85*v.rootThickness/100,tangle=v.rootTangle/100;
+ const count=Math.round(2+5*v.rootBranching/100);
+ const mix=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
+ const norm=a=>{const length=Math.hypot(...a)||1;return a.map(x=>x/length)};
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+ const emit=(points,tone,material='base')=>faces.push({points,tone,material});
+ // Catmull-Rom interpolation keeps elbows smooth even at low detail.
+ function interpolate(path,t){
+  const k=Math.min(path.length-2,Math.floor(t*(path.length-1))),s=t*(path.length-1)-k;
+  const a=path[Math.max(0,k-1)],b=path[k],c=path[k+1],d=path[Math.min(path.length-1,k+2)];
+  return b.map((x,i)=>.5*((2*x)+(-a[i]+c[i])*s+(2*a[i]-5*x+4*c[i]-d[i])*s*s+(-a[i]+3*x-3*c[i]+d[i])*s*s*s));
+ }
+ function tube(path,start,end,material='base'){
+  const segments=Math.max(steps,(path.length-1)*2),phase=rand()*tau;
+  const centers=Array.from({length:segments+1},(_,i)=>interpolate(path,i/segments));
+  let previous=null;
+  const rings=centers.map((p,i)=>{
+   const tangent=norm(centers[Math.min(i+1,segments)].map((x,k)=>x-centers[Math.max(0,i-1)][k]));
+   let side=previous?norm(previous.map((x,k)=>x-tangent[k]*previous.reduce((s,y,j)=>s+y*tangent[j],0))):norm(cross(tangent,Math.abs(tangent[2])>.85?[0,1,0]:[0,0,1]));
+   if(Math.hypot(...side)<.1)side=norm(cross(tangent,[0,1,0]));
+   previous=side;const up=norm(cross(tangent,side));
+   const radius=(start+(end-start)*(i/segments))*thickness;
+   return Array.from({length:n},(_,j)=>{
+    const a=j*tau/n,r=radius*(1+.14*Math.sin(a*3+phase+i*.35));
+    return p.map((x,k)=>x+r*(side[k]*Math.cos(a)+up[k]*Math.sin(a)));
+   });
+  });
+  for(let i=1;i<rings.length;i++)for(let j=0;j<n;j++){
+   const k=(j+1)%n,tone=.70+.28*(.5+.5*Math.cos(j*tau/n+phase))+.03*Math.sin(i+j);
+   const mat=j%4===0&&material==='base'?'accent':material;
+   // Split the curved strip into triangles (nonplanar quads may not tessellate reliably).
+   emit([rings[i-1][j],rings[i-1][k],rings[i][k]],tone,mat);
+   emit([rings[i-1][j],rings[i][k],rings[i][j]],tone,mat);
+  }
+  emit([...rings[0]].reverse(),.78,material);emit(rings.at(-1),.9,material);
+ }
+ function radial(i,total,origin=[0,0,.16],endZ=.08,base=.065){
+  const a=(i+(rand()-.5)*.6)*tau/total,dx=Math.cos(a),dy=Math.sin(a),bend=(rand()-.5)*tangle*.36;
+  const path=[origin,[dx*.15-dy*bend,dy*.15+dx*bend,.22+rand()*.12],[dx*.30+dy*bend,dy*.30-dx*bend,endZ+.10],[dx*.46,dy*.46,endZ]];
+  tube(path,base,.007);
+  if(v.rootBranching>25){
+   const b=path[2],side=i%2?1:-1;
+   tube([path[1],mix(path[1],b,.75).map((x,k)=>x+(k===0?dy:k===1?-dx:0)*side*.09),[dx*.35+dy*.13*side,dy*.35-dx*.13*side,endZ]],base*.48,.004);
+  }
+ }
+ switch(v.componentKind){
+ case 'exposedRoots':
+  for(let i=0;i<count;i++)radial(i,count,[0,0,.26],.04,.065);
+  break;
+ case 'tangledRootMound':
+  for(let i=0;i<count+2;i++){
+   const a=(i+rand()*.4)*tau/(count+2),b=a+Math.PI*(.6+tangle*.6),c=a+Math.PI;
+   tube([[.46*Math.cos(a),.46*Math.sin(a),.04],[.23*Math.cos(b),.23*Math.sin(b),.55],[.18*Math.cos(c),.18*Math.sin(c),.77],[.45*Math.cos(c),.45*Math.sin(c),.12]],.065,.035);
+  }break;
+ case 'rootArch':{
+  const opening=.23+.17*v.rootOpening/100;
+  for(let i=0;i<Math.max(2,count-1);i++){
+   const y=(i/(Math.max(2,count-1)-1)-.5)*.48;
+   tube([[-.43,y,.04],[-opening,y+.06*Math.sin(i),.48],[-opening*.63,y-.05,.78],[0,y+.06,.87],[opening*.65,y-.06,.78],[opening,y,.48],[.43,y,.04]],.048+.015*rand(),.045);
+  }
+  // Small terminal roots splay away from the passage, not into it.
+  for(const sign of [-1,1])for(let i=0;i<2;i++)tube([[sign*opening,0,.28],[sign*.43,(i-.5)*.18,.1],[sign*.49,(i-.5)*.38,.03]],.035,.006);
+  break;
+ }
+ case 'hangingRoots':
+  for(let i=0;i<count+2;i++){
+   const a=i*tau/(count+2),x=.35*Math.cos(a),y=.35*Math.sin(a),end=.05+rand()*.35,bend=.13*tangle;
+   tube([[x,y,.97],[x+Math.sin(a)*bend,y-Math.cos(a)*bend,.68],[x-Math.sin(a)*bend,y+Math.cos(a)*bend,.36+end*.25],[x*.75,y*.75,end]],.052,.005);
+   if(v.rootBranching>35)tube([[x,y,.78],[x*.65,y*.65,.48],[x*.4,y*.4,end+.1]],.023,.004);
+  }break;
+ case 'heartroot':
+  // Thick central heart and intertwined vascular roots, not a sphere decal.
+  tube([[0,0,.08],[-.04,0,.28],[.02,.02,.48],[.08,0,.70],[0,0,.86]],.20,.09);
+  for(let i=0;i<count;i++){
+   const a=i*tau/count,dx=Math.cos(a),dy=Math.sin(a);
+   tube([[dx*.45,dy*.45,.05],[dx*.25,dy*.25,.25],[dx*.14,dy*.14,.62],[dx*.05,dy*.05,.83]],.075,.036,i%3===0?'accent':'base');
+  }break;
+ case 'rootNexus':
+  for(let i=0;i<count+2;i++){
+   const a=i*tau/(count+2),dx=Math.cos(a),dy=Math.sin(a),end=.6+rand()*.29;
+   tube([[dx*.46,dy*.46,.03],[dx*.30,dy*.30,.20],[dx*.12-dy*.10*tangle,dy*.12+dx*.10*tangle,.45],[dx*.04,dy*.04,end]],.10,.045);
+  }break;
+ }
+ const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
+ for(const f of faces)for(const p of f.points)for(let i=0;i<3;i++){low[i]=Math.min(low[i],p[i]);high[i]=Math.max(high[i],p[i]);}
+ return faces.map(f=>({...f,points:f.points.map(p=>p.map((x,i)=>(x-low[i])/Math.max(1e-8,high[i]-low[i])-(i===2?0:.5)))}));
+}
+for(const kind of Object.keys(tunnelsMines.catalog).filter(k=>tunnelsMines.catalog[k].family==='roots'))tunnelsMines.register(kind,tunnelsMinesRootMesh);
+
+const tunnelsMinesRootKinds=new Set(tunnelsMines.readyKinds());
 if(typeof module==='object'&&module.exports)module.exports=tunnelsMines;
