@@ -4,6 +4,7 @@ const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const {PGlite}=require('@electric-sql/pglite');
 const migration=readFileSync(join(__dirname,'../migrations/20261216005000_battlemap_dungeon_encounter_import.sql'),'utf8');
+const publishedMigration=readFileSync(join(__dirname,'../migrations/20261216030211_battlemap_published_dungeon_import.sql'),'utf8');
 const gm='10000000-0000-4000-8000-000000000001',player='10000000-0000-4000-8000-000000000002';
 const original=id=>({type:'standee',roomId:id,name:'Oni',hp:80,maxHp:100,ac:15,x:4,y:7,z:1,src:'art',incognito:true,conditions:['prone']});
 const scene=(id,token,published=false)=>({id,name:id,dungeonRunId:'run',published,map:{tokens:[token],pieces:[],areas:[]}});
@@ -31,6 +32,7 @@ async function fixture(t){
   if(sid!=='cave')await db.query('insert into battlemap_room.encounters(scene_id,scene,revision) values($1,$2,10)',[sid,JSON.stringify(record.map)]);
  }
  await db.exec(migration);
+ await db.exec(publishedMigration);
  const apply=(updates,ticket=gm,version=50)=>db.transaction(async tx=>{
   await tx.exec('set local role anon');
   return (await tx.query('select public.battlemap_room_encounter_import($1,$2,$3,$4,$5) ack',[ticket,'run','xibalba',version,JSON.stringify(updates)])).rows[0].ack;
@@ -50,13 +52,13 @@ test('updates unopened and previously opened inactive maps in one transaction, p
  const again={...a,before:{...before,...a.patch}};
  assert.equal((await apply([again],gm,51)).updated,1);
 });
-test('rejects player, stale catalog, duplicate, published, active and working maps without partial writes',async t=>{
+test('rejects player, stale catalog, duplicate, active and working maps without partial writes',async t=>{
  const {apply,read}=await fixture(t);const initial=await read(),a=update('ruins','a','oni');
  await assert.rejects(apply([a],player),/Sign in as GM/);
  await assert.rejects(apply([a],gm,49),/catalog changed/);
  await assert.rejects(apply([a,a]),/Duplicate/);
- for(const [sid,tid] of [['pub','e'],['working','d'],['live','c']]){
-  await assert.rejects(apply([a,update(sid,tid,'other')]),/Published, open, live/);
+ for(const [sid,tid] of [['working','d'],['live','c']]){
+  await assert.rejects(apply([a,update(sid,tid,'other')]),/Open, live and archived/);
  }
  assert.deepEqual(await read(),initial);
 });
@@ -82,4 +84,35 @@ test('refuses silently moving an existing association to a different standee',as
  const initial=await read();
  await assert.rejects(apply([update('cave','b','oni')],gm,51),/already linked/);
  assert.deepEqual(await read(),initial);
+});
+
+test('imports published inactive scenes without unpublishing or exposing private blocks',async t=>{
+ const {apply,read}=await fixture(t),a=update('pub','e','publishedOni');
+ assert.deepEqual(await apply([a]),{updated:1,catalogVersion:51,sceneCount:1});
+ const result=await read(),pub=result.saved.find(s=>s.id==='pub');
+ assert.equal(pub.published,true);
+ assert.deepEqual(pub.map.tokens[0],{...original('e'),...a.patch,plannerCombat:a.block});
+ assert.deepEqual(result.live.find(s=>s.tokens[0].roomId==='e').tokens[0],{...original('e'),...a.patch});
+ assert.deepEqual(result.private,[{plannerCombat:a.block}]);
+});
+test('unpublishes only the metadata and protects active scenes and stale or unauthorized requests',async t=>{
+ const {db,apply,read}=await fixture(t);
+ await apply([update('pub','e','publishedOni')]);
+ const unpublish=(id,ticket=gm,version=51)=>db.transaction(async tx=>{
+  await tx.exec('set local role anon');
+  return (await tx.query('select public.battlemap_room_scene_unpublish($1,$2,$3) ack',[ticket,id,version])).rows[0].ack;
+ });
+ const initial=await read();
+ await assert.rejects(unpublish('pub',player),/Sign in as GM/);
+ await assert.rejects(unpublish('pub',gm,50),/catalog changed/);
+ await assert.rejects(unpublish('live'),/Deactivate the live/);
+ assert.deepEqual(await read(),initial);
+ assert.deepEqual(await unpublish('pub'),{published:false,catalogVersion:52,changed:true});
+ const after=await read();
+ assert.deepEqual(after.saved,initial.saved.map(s=>s.id==='pub'?{...s,published:false}:s));
+ assert.deepEqual(after.live,initial.live);
+ assert.deepEqual(after.private,initial.private);
+ assert.deepEqual(await unpublish('pub',gm,52),{published:false,catalogVersion:52,changed:false});
+ await db.exec("update battlemap_room.saved_scene_records set scene=jsonb_set(scene,'{archived}','true') where scene_id='pub'");
+ await assert.rejects(unpublish('pub',gm,52),/Scene unavailable/);
 });
