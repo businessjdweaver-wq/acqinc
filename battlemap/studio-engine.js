@@ -6022,6 +6022,8 @@ const formationFields={...Object.fromEntries(furnitureKinds.map(k=>[k,furnitureF
  [['rootBranching','Branching'],['rootThickness','Root thickness'],['rootTangle','Tangledness'],...(k==='rootArch'?[['rootOpening','Arch opening']]:[])]:
  tunnelsMines.catalog[k].family==='minerals'?
  [['mineralDensity','Crystal / ore density'],['mineralSize','Crystal size'],['mineralVariation','Crystal variation'],...(k==='openGeode'?[['mineralOpening','Geode opening']]:[]),...(k==='exposedMineralVein'?[['mineralSpread','Vein spread']]:[])]:
+ tunnelsMines.catalog[k].family==='pods'?
+ [['podTaper','Shape taper'],['podTexture','Surface texture'],['podVariation','Shape variation'],...(k==='eggCluster'?[['podCount','Egg count']]:[]),...(['silkenCocoon','organicPod','seedPod'].includes(k)?[['podRidges',k==='silkenCocoon'?'Silk windings':'Rib prominence']]:[])]:
  [['geoIrregularity','Rock irregularity'],['geoLayering','Layering'],...(['mineStalagmite','mineStalactite','stalagmiteCluster','stalactiteCluster','naturalStoneColumn'].includes(k)?[['geoTaper','Taper']]:[]),...(['stalagmiteCluster','stalactiteCluster','basaltCluster','rubbleMound'].includes(k)?[['geoCount','Formation density'],['geoHeightVariation','Height variation']]:[]),...(k==='naturalRockArch'?[['geoOpening','Arch opening']]:[])])]])),ropeBridge:[['bridgeWidth','Width'],['bridgeSag','Sag'],['bridgeSpacing','Plank spacing'],['bridgePlank','Timber thickness'],['bridgeRope','Rope thickness']],
  column:[['columnHeight','Height'],['columnDiameter','Diameter'],['columnTaper','Taper'],['columnOrnament','Ornamentation'],['columnWear','Degradation'],['columnOxidation','Oxidation'],['columnBase','Base size'],['columnTop','Top size']],
  tree:[['treeThickness','Trunk thickness'],['treeHeight','Trunk height'],['treeBark','Bark grooves'],['treeBranches','Branch quantity'],['treeBranchAngle','Branch angle'],['treeBranchThickness','Branch thickness'],['treeBulb','Trunk bulbousness'],['treeCrannies','Trunk crannies'],["treeBaseDiameter","Base diameter"],["treeRoots","Exposed root count"],["treeRootTangle","Root tangledness"],["treeRootSpread","Root spread"],["treeFoliageWidth","Foliage width"],["treeFoliageDrop","Foliage drop"],["treeRootThickness","Root thickness"]],
@@ -6143,7 +6145,7 @@ function renderFormationSliders(formation){
  if(tunnelsMinesReadyKinds.has(formation)){
   const row=document.createElement('label'),select=document.createElement('select');
   const def=tunnelsMines.catalog[formation],materialOptions=tunnelsMines.materials[def.family];
-  const materialLabels={wood:'Natural wood',paleWood:'Pale wood',rottenWood:'Decaying wood',corruptedWood:'Corrupted wood',goldOre:'Gold ore',silverOre:'Silver ore',copperOre:'Copper ore',ironOre:'Iron ore',magicalCrystal:'Magical crystal'};
+  const materialLabels={wood:'Natural wood',paleWood:'Pale wood',rottenWood:'Decaying wood',corruptedWood:'Corrupted wood',goldOre:'Gold ore',silverOre:'Silver ore',copperOre:'Copper ore',ironOre:'Iron ore',magicalCrystal:'Magical crystal',shell:'Eggshell',silk:'Silk',organic:'Organic tissue',seed:'Seed husk',amber:'Amber'};
   for(const id of Object.keys(materialOptions))select.add(new Option(materialLabels[id]??id.charAt(0).toUpperCase()+id.slice(1),id));
   select.value=formationDraft.values.mineMaterial??def.preset;
   select.onchange=()=>{
@@ -6151,11 +6153,12 @@ function renderFormationSliders(formation){
    Object.assign(v,{mineMaterial:select.value,furnColor:palette.color,furnAccent:palette.accent});
    renderFormationSliders(formation);draw();
   };
-  row.append(def.family==='roots'?'Wood material':def.family==='minerals'?'Crystal / ore material':'Rock material',select);panel.append(row);
+  row.append(def.family==='roots'?'Wood material':def.family==='minerals'?'Crystal / ore material':def.family==='pods'?'Shell / organic material':'Rock material',select);panel.append(row);
   const vision=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=formationDraft.values.furnVision===true;
   check.onchange=()=>{formationDraft.values.furnVision=check.checked;draw()};
   vision.append('Blocks vision (whole footprint)',check);panel.append(vision);
   const note=document.createElement('small');note.textContent='Movement blocking also uses the whole footprint. Leave off for open arches and sparse formations.';panel.append(note);
+  if(formation==='amberEnclosure'){const amberNote=document.createElement('small');amberNote.textContent='Faceted opaque amber casing; does not render an enclosed creature.';panel.append(amberNote);}
   if(formation==='exposedMineralVein'){const mountNote=document.createElement('small');mountNote.textContent='Rotate and place against a wall; wall mounting is manual.';panel.append(mountNote);}
  }
  if(biologicalComponents[formation]||treasureComponents[formation]||tunnelsMinesReadyKinds.has(formation)){
