@@ -108,6 +108,14 @@ const tunnelsMines = (() => {
         rootTangle:clamp(raw.rootTangle,0,100,45),
         rootOpening:clamp(raw.rootOpening,0,100,60)
       }:{}),
+      ...(def.family==='geology'?{
+        geoCount:clamp(raw.geoCount,0,100,50),
+        geoTaper:clamp(raw.geoTaper,0,100,75),
+        geoIrregularity:clamp(raw.geoIrregularity,0,100,55),
+        geoOpening:clamp(raw.geoOpening,0,100,60),
+        geoHeightVariation:clamp(raw.geoHeightVariation,0,100,50),
+        geoLayering:clamp(raw.geoLayering,0,100,40)
+      }:{}),
       mineMaterial:preset,
       mineMount:['floor','ceiling','wall'].includes(raw.mineMount) ? raw.mineMount : def.mount
     };
@@ -236,5 +244,92 @@ function tunnelsMinesRootMesh(v,rand,detail){
 }
 for(const kind of Object.keys(tunnelsMines.catalog).filter(k=>tunnelsMines.catalog[k].family==='roots'))tunnelsMines.register(kind,tunnelsMinesRootMesh);
 
-const tunnelsMinesRootKinds=new Set(tunnelsMines.readyKinds());
+
+// Geological geometry uses planar triangular facets and irregular stacked
+// cross sections. Coordinates are normalized after assembly, not per stone.
+function tunnelsMinesGeologyMesh(v,rand,detail){
+ const faces=[],tau=2*Math.PI,rough=v.geoIrregularity/100,taper=v.geoTaper/100,
+  heightVariation=v.geoHeightVariation/100,layering=v.geoLayering/100,count=Math.round(3+9*v.geoCount/100);
+ const sides=[5,7,9][detail];
+ const emit=(points,tone,material='base')=>faces.push({points,tone,material});
+ function connect(rings,phase=0){
+  for(let i=1;i<rings.length;i++)for(let j=0;j<rings[i].length;j++){
+   const q=(j+1)%rings[i].length,a=rings[i-1][j],b=rings[i-1][q],c=rings[i][q],d=rings[i][j];
+   const tone=.68+.24*(.5+.5*Math.cos(j*tau/rings[i].length+phase))+.08*(rand()-.5);
+   const mat=(i%3===0&&layering>.55)?'accent':'base';
+   emit([a,b,c],tone,mat);emit([a,c,d],tone,mat);
+  }
+  const bottom=rings[0],top=rings.at(-1);
+  for(let i=1;i<bottom.length-1;i++)emit([bottom[0],bottom[i+1],bottom[i]],.70);
+  for(let i=1;i<top.length-1;i++)emit([top[0],top[i],top[i+1]],.96);
+ }
+ function rock(x,y,z,r,h,{n=sides,shape='spike',lean=.15}={}){
+  const phase=rand()*tau,dx=(rand()-.5)*lean*rough,dy=(rand()-.5)*lean*rough;
+  const profile=shape==='basalt'?[[0,1],[.84,1],[1,.93]]:
+   shape==='rubble'?[[0,.68],[.28,1],[.73,.76],[1,.32]]:
+   shape==='column'?[[0,1],[.12,.82],[.31,.87],[.51,.68],[.72,.84],[.9,.77],[1,.94-taper*.28]]:
+   [[0,1],[.20,.88],[.50,.70-taper*.23],[.79,.43-taper*.20],[1,.22*(1-taper)+.026]];
+  const baseRad=Array.from({length:n},()=>1+(rand()-.5)*rough*.42);
+  const rings=profile.map(([t,width],i)=>Array.from({length:n},(_,j)=>{
+   const a=j*tau/n+phase;
+   const radius=r*width*baseRad[j]*(1+(rand()-.5)*rough*(shape==='basalt'?.10:.24))*(1+.10*layering*Math.sin(i*2.4));
+   return [x+dx*t+Math.cos(a)*radius,y+dy*t+Math.sin(a)*radius,z+h*t];
+  }));
+  connect(rings,phase);
+ }
+ function cluster(shape){
+  const total=detail===0?Math.max(3,Math.round(count*.65)):count;
+  for(let i=0;i<total;i++){
+   const a=i*2.399963229728653,dist=i===0?0:.40*Math.sqrt(i/total),x=Math.cos(a)*dist,y=Math.sin(a)*dist;
+   const r=(shape==='basalt'?.15:shape==='rubble'?.13:.115)*(1+(rand()-.5)*.55);
+   const h=i===0?1:Math.max(.14,1-heightVariation*(.35+rand()*.65));
+   rock(x,y,0,r,h,{shape,n:shape==='basalt'?6:sides,lean:shape==='basalt'?.03:.12});
+  }
+ }
+ switch(v.componentKind){
+  case 'mineStalagmite':case 'mineStalactite':rock(0,0,0,.45,1);break;
+  case 'stalagmiteCluster':case 'stalactiteCluster':cluster('spike');break;
+  case 'naturalStoneColumn':rock(0,0,0,.45,1,{shape:'column',lean:.09});break;
+  case 'basaltCluster':cluster('basalt');break;
+  case 'rubbleMound':{
+   const total=detail===0?count:count*2;
+   for(let i=0;i<total;i++){
+    const angle=i*2.399963229728653,dist=.42*Math.sqrt(i/total);
+    const height=(.3+.7*(1-dist/.48))*(1-heightVariation*.5*rand());
+    rock(Math.cos(angle)*dist,Math.sin(angle)*dist,0,.13+rand()*.07,height,{shape:'rubble',n:Math.max(4,sides-2),lean:.12});
+   }break;
+  }
+  case 'naturalRockArch':{
+   // Build the span from cross sections along an elliptical centerline.
+   // The lower legs remain apart, with a genuine open passage beneath.
+   const opening=.20+.18*v.geoOpening/100,radius=.115-.045*v.geoOpening/100;
+   const segments=[8,12,16][detail],phase=rand()*tau;
+   const rings=Array.from({length:segments+1},(_,i)=>{
+    const t=i*Math.PI/segments,cx=opening*Math.cos(t),cz=.08+.78*Math.sin(t);
+    const nx=Math.cos(t),nz=Math.sin(t),cy=(rand()-.5)*rough*.065;
+    return Array.from({length:sides},(_,j)=>{
+     const a=j*tau/sides+phase,r=radius*(1+(rand()-.5)*rough*.55);
+     return [cx+nx*r*Math.cos(a),cy+.22*Math.sin(a)*(1+(rand()-.5)*rough*.28),cz+nz*r*Math.cos(a)];
+    });
+   });
+   connect(rings,phase);
+   // Wide natural shoulders near the feet; do not cross the opening.
+   for(const sign of [-1,1])rock(sign*opening,0,0,radius*1.15,.27,{shape:'column',lean:.03});
+   break;
+  }
+ }
+ const invert=['mineStalactite','stalactiteCluster'].includes(v.componentKind);
+ // Clusters and columns are intentionally built upright, then mirrored in Z
+ // for the ceiling-mounted counterparts. Reverse winding after reflection.
+ const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
+ for(const f of faces)for(const p of f.points)for(let i=0;i<3;i++){low[i]=Math.min(low[i],p[i]);high[i]=Math.max(high[i],p[i]);}
+ return faces.map(f=>{
+  const points=f.points.map(p=>p.map((x,i)=>(x-low[i])/Math.max(1e-8,high[i]-low[i])-(i===2?0:.5)));
+  if(invert){for(const p of points)p[2]=1-p[2];points.reverse()}
+  return {...f,points};
+ });
+}
+for(const kind of Object.keys(tunnelsMines.catalog).filter(k=>tunnelsMines.catalog[k].family==='geology'))tunnelsMines.register(kind,tunnelsMinesGeologyMesh);
+
+const tunnelsMinesReadyKinds=new Set(tunnelsMines.readyKinds());
 if(typeof module==='object'&&module.exports)module.exports=tunnelsMines;
