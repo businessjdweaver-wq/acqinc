@@ -277,6 +277,7 @@ function renderScenePanelRuns(session,runs,active){
    const loaded=await scenePanelRun(session,run);
    return [combatText('p',loaded.maps.map(scene=>scene.name).join(' · ')),
     catalogButton('Open flowchart',()=>showDungeonFlowchart(loaded)),
+    ...(session.profile?.gm&&run.id.startsWith('run:')?[catalogButton('Import encounter',()=>window.openEncounterImport(run.id))]:[]),
     catalogButton('Delete dungeon',()=>window.openDungeonDelete(loaded))];
   });
   details.open=open.has(run.id);
@@ -324,7 +325,10 @@ function renderActiveDungeonRun(run,activeId,verified){
  if(list.children.length)container.append(paths);
  activeDungeonObserver=new ResizeObserver(()=>drawDungeonEdges(graph,canvas,cards,edges));
  activeDungeonObserver.observe(graph);
- if(verified)container.append(catalogButton('Open flowchart',()=>showDungeonFlowchart(run)));
+ if(verified){
+  container.append(catalogButton('Open flowchart',()=>showDungeonFlowchart(run)));
+  if(roomProfile?.gm&&run.id.startsWith('run:'))container.append(catalogButton('Import encounter',()=>window.openEncounterImport(run.id)));
+ }
 }
 
 async function renderCachedActiveDungeon(session,activeId){
