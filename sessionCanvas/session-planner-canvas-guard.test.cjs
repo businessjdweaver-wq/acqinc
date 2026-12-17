@@ -114,3 +114,29 @@ test('missing recovery snapshot does not silently load another session',async()=
   assert.equal(h.restored,null);assert.equal(h.fetches,0);
   assert.match(h.notices[0],/could not be opened/);
 });
+
+test('reconnect does not clear recovery or reload when a newer edit arrives during its save',async()=>{
+  let gate, release, onWrite;
+  const h=fixture({confirm:true,beforeWrite:()=>{if(gate){onWrite();return gate;}}});
+  h.run('spcBlockCloud()');h.edit('earlier durable edit');await h.drain();
+  const key=h.storage.get('spc_guard_backup_key');
+  let started=new Promise(r=>{onWrite=r;});
+  gate=new Promise(r=>{release=r;});
+  h.edit('generation being saved');
+  const reconnect=h.run('spcToggleCloud()');
+  await started;
+  h.edit('newest edit during reconnect');
+  release();gate=null;
+  await reconnect;
+  assert.equal(h.reloads,0);
+  assert.equal(h.storage.get('spc_guard_backup_key'),key);
+  assert.equal(h.run('spcCloudGuard.blocked'),true);
+  assert.equal(h.labels.at(-1),'dirty');
+  await h.drain();
+  assert.equal(h.snapshots.at(-1).key,key);
+  assert.equal(h.snapshots.at(-1).blocks.nodes[0].value,'newest edit during reconnect');
+  await h.run('spcToggleCloud()');
+  assert.equal(h.reloads,1);
+  assert.equal(h.storage.has('spc_guard_backup_key'),false);
+  assert.equal(h.fetches,0);
+});
