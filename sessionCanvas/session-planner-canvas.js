@@ -292,8 +292,16 @@ function spcCloudStatus(){
 }
 async function spcToggleCloud(){
   if (spcCloudGuard.blocked && sessionState.currentSessionId) {
+    const sessionId = String(sessionState.currentSessionId);
     if (!(await spcWriteLocalSnapshot())) {
       alert('Local save failed. Export Offline JSON from the current tab before reconnecting.');
+      return;
+    }
+    // A successful write may only have saved an earlier generation. Keep the
+    // recovery pointer and the current canvas until all visible edits are durable.
+    if (loadingSession || String(sessionState.currentSessionId) !== sessionId ||
+        spcLocalSavedStamp !== spcLocalStamp()) {
+      alert('The canvas changed while saving. Stay on this tab and try reconnecting once the latest changes are saved locally.');
       return;
     }
   }
