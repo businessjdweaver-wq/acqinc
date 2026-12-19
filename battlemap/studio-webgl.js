@@ -156,8 +156,11 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
  }
  function uploadWallPattern(image,index,expected,retrying){
   const attempts=retrying?1:2;
-  let result={ok:false};
-  for(let attempt=0;attempt<attempts;attempt++){
+  // A blank staging canvas and an empty atlas layer compare equal. A wall
+  // pattern must contain visible alpha before its atlas slot can be published.
+  const visible=expected.some((byte,i)=>i%4===3&&byte!==0);
+  let result={ok:false,emptyStaging:!visible};
+  for(let attempt=0;visible&&attempt<attempts;attempt++){
    if(gl.isContextLost()){result={ok:false,contextLost:true};break;}
    probeErrors();
    gl.activeTexture(gl.TEXTURE1);
@@ -299,12 +302,16 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
   if(failure==='failed'||failure==='waiting')return -1;
   if(tiles.size>=maxTiles){console.warn('[Battlemap WebGL] Terrain texture atlas full',image.src||image);return -1;}
   const index=tiles.size;
-  tileBrush.clearRect(0,0,tileSize,tileSize);
-  tileBrush.drawImage(image,0,0,tileSize,tileSize);
   if(validWallPatternUrl(image.src)){
    let bytes;
    try{
-    const pixels=tileBrush.getImageData(0,0,tileSize,tileSize).data;
+    // Use a fresh, readback-oriented canvas for each attempt. Do not reuse
+    // the terrain staging canvas, whose contents may be GPU-backed.
+    const staging=document.createElement('canvas');
+    staging.width=staging.height=tileSize;
+    const brush=staging.getContext('2d',{willReadFrequently:true});
+    brush.drawImage(image,0,0,tileSize,tileSize);
+    const pixels=brush.getImageData(0,0,tileSize,tileSize).data;
     bytes=new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
    }catch(error){
     wallUploadFailures.set(image,'failed');
@@ -313,6 +320,8 @@ function createStudioWebGL(onContextLost,onContextRestored,layer=document.create
    }
    return uploadWallPattern(image,index,bytes,failure==='retry');
   }
+  tileBrush.clearRect(0,0,tileSize,tileSize);
+  tileBrush.drawImage(image,0,0,tileSize,tileSize);
   gl.activeTexture(gl.TEXTURE1);
   try{
    gl.bindTexture(gl.TEXTURE_2D_ARRAY,atlas);

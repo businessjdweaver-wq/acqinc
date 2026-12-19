@@ -177,4 +177,55 @@ test('WebGL rejects an empty wall atlas layer and retries before caching it', ()
   assert.equal(sandbox.wallUploadFailures.has(image), false);
   assert.equal(framebuffer, 'previous');
   assert.equal(timers.length, 1);
+
+  // Reproduce an empty source and empty GPU layer matching byte for byte.
+  const blankImage = { src: 'https://patterns.test/blank.webp' };
+  const blank = new Uint8Array(4);
+  layer = blank.slice();
+  assert.equal(sandbox.uploadWallPattern(blankImage, 1, blank, false), -1);
+  assert.equal(sandbox.tiles.has(blankImage), false);
+  assert.equal(sandbox.wallUploadFailures.get(blankImage), 'waiting');
+  assert.equal(timers.length, 2);
+  timers[1]();
+  assert.equal(sandbox.uploadWallPattern(blankImage, 1, expected, true), 1);
+  assert.equal(sandbox.tiles.get(blankImage), 1);
+  assert.equal(sandbox.wallUploadFailures.has(blankImage), false);
+});
+
+test('WebGL custom walls stage on a fresh readback canvas on retry', () => {
+  const image = { src: 'https://patterns.test/wall.webp' };
+  const canvases = [], uploads = [];
+  const shared = { clearRect() { assert.fail('custom wall used shared terrain canvas'); } };
+  const sandbox = {
+    tiles: new Map(), wallUploadFailures: new WeakMap(), maxTiles: 8, tileSize: 1,
+    validWallPatternUrl: () => true, tileBrush: shared,
+    document: { createElement(tag) {
+      assert.equal(tag, 'canvas');
+      const bytes = new Uint8Array([0, 0, 0, canvases.length ? 255 : 0]);
+      const canvas = { getContext(type, options) {
+        assert.equal(type, '2d');
+        assert.equal(options.willReadFrequently, true);
+        return {
+          drawImage(source) { assert.equal(source, image); },
+          getImageData() { return { data: bytes }; }
+        };
+      }};
+      canvases.push(canvas);
+      return canvas;
+    }},
+    uploadWallPattern(source, index, bytes, retry) {
+      uploads.push({ source, index, alpha: bytes[3], retry });
+      return retry ? index : -1;
+    }
+  };
+  vm.createContext(sandbox);
+  const start = webgl.indexOf('function tileIndex(');
+  const end = webgl.indexOf('const positionBuffer=', start);
+  vm.runInContext(webgl.slice(start, end), sandbox);
+  assert.equal(sandbox.tileIndex(image), -1);
+  sandbox.wallUploadFailures.set(image, 'retry');
+  assert.equal(sandbox.tileIndex(image), 0);
+  assert.equal(canvases.length, 2);
+  assert.notEqual(canvases[0], canvases[1]);
+  assert.deepEqual(uploads.map(({ alpha, retry }) => [alpha, retry]), [[0, false], [255, true]]);
 });
