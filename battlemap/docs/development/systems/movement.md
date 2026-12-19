@@ -1,13 +1,15 @@
 # Movement, hover, collision and ceiling
 
-**Start:** `studio-engine.js` geometry and gesture handlers; `studio-movement-preview.js` temporary multiplayer channel; `studio-ceiling-movement.js` ceiling helpers.
+**Start:** `studio-movement-geometry.js` support/collision/carry declarations, `studio-engine.js` gesture handlers; `studio-movement-preview.js` temporary multiplayer channel; `studio-ceiling-movement.js` ceiling helpers.
 
 ## Entry points
 
 | File | Search symbols |
 | --- | --- |
-| studio-engine.js | `candidate`, `hit`, `basePoint`, `standeeLocalFloor`, `shadowLevel`, `flightSurfaceAt`, `standeeLandingPosition`, `resolveGroundedSlab` |
-| studio-engine.js | `movementInterval`, `movementTerrainBlock`, `flightPrismInterval`, `flightTerrainBlocker`, `movementSegment`, `carrySegment`, `validCarryDestination`, `routeWithDetours`, `movementBlocked` |
+| studio-engine.js | `candidate`, `hit`, `basePoint`, `shadowLevel`, `flightSurfaceAt` |
+| studio-movement-geometry.js | `standeeLocalFloor`, `standeeLandingPosition`, `resolveGroundedSlab` |
+| studio-movement-geometry.js | `movementInterval`, `movementTerrainBlock`, `flightPrismInterval`, `flightTerrainBlocker`, `movementSegment`, `carrySegment`, `validCarryDestination` |
+| studio-engine.js | `routeWithDetours`, `movementBlocked` |
 | studio-engine.js | `updateCarry`, `commitCarry`, `moveRoomStandee`, `adjustStandeeAltitude`, `beginStandeeAltitudeDrag`, `finishStandeeAltitudeDrag` |
 | studio-ceiling-movement.js | `ceilingHeadroomFt`, `ceilingFlightFits`, `ceilingAltitudeLimitFt`, `ceilingCombatReminder` |
 | studio-movement-preview.js | `sendMovementPreview`, `endMovementPreview`, `receiveMovementPreview`, `movementPreviewOwnsCarry` |

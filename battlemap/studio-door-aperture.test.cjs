@@ -4,7 +4,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 
-const source=fs.readFileSync(path.join(__dirname,'studio-engine.js'),'utf8');
+const {readEngineSources}=require('./tests/source-loader.cjs');
+const source=readEngineSources();
 const html=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
 function engineFunction(name){
  const start=source.indexOf('function '+name+'(');

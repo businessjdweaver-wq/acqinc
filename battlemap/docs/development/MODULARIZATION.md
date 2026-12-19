@@ -1,10 +1,10 @@
 # Proposed modularization: evidence and safe extraction plan
 
-**Recommendation only.** This Phase 4 audit does not move any runtime source. Baseline: v1.882 / `b6e0add`; engine 18,229 lines, interactions 6,391 lines. The approximate spans below were measured by parsing the actual files as JS and inspecting top-level declarations. They identify candidate source boundaries, not proven independent modules. Numbers are snapshot evidence, not stable navigation keys.
+**Phase 5B:** the two initial Wave A extracts (movement and wall geometry) are implemented in the geometry refactor. Remaining candidates are recommendations only. Baseline: v1.882 / `b6e0add`; engine 18,229 lines, interactions 6,391 lines. The approximate spans below were measured by parsing the actual files as JS and inspecting top-level declarations. They identify candidate source boundaries, not proven independent modules. Numbers are snapshot evidence, not stable navigation keys.
 
 ## Why split
 
-The current bootstrap concatenates its 30 sources into one shared function. Smaller logical files reduce retrieval and change-review overhead, but splitting text alone does not create independent modules, eliminate global dependencies, or guarantee lower model usage. We should preserve exact execution behavior first; later pass explicit data/callbacks into testable functions. Do not introduce a bundler or change framework simply to reduce context.
+The Phase 4 bootstrap concatenated 30 sources (32 after the two geometry extracts) into one shared function. Smaller logical files reduce retrieval and change-review overhead, but splitting text alone does not create independent modules, eliminate global dependencies, or guarantee lower model usage. We should preserve exact execution behavior first; later pass explicit data/callbacks into testable functions. Do not introduce a bundler or change framework simply to reduce context.
 
 ### Wave A — declaration-only extracts (recommended first)
 
@@ -12,14 +12,14 @@ These ranges consist of consecutive top-level function declarations, with **no i
 
 | Proposed file | Audited existing range | Approx. lines | Boundary and verification |
 | --- | --- | ---: | --- |
-| `studio-movement-geometry.js` | engine: `standeeLocalFloor` through `standeeDetour` (10801–11203) | 403 | Support/landing, optical base, movement intervals, flight blockers, path segment/carry checks. Review coupling to pieces, areas, route and geometry. Hover, movement, terrain, lighting tests. |
-| `studio-wall-geometry.js` | engine: `flattenWallPath` through `sceneWallPaths` (3776–3928) | 153 | Wall sampling, opening fit and prism compilation; keep `pathWallCache`, `noWallPaths` and dependent initializers in correct order initially. Test wall/door geometry, scene previews and visibility. |
+| `studio-movement-geometry.js` (implemented) | engine: `standeeLocalFloor` through `standeeDetour` (10801–11203) | 403 | Support/landing, optical base, movement intervals, flight blockers, path segment/carry checks. Review coupling to pieces, areas, route and geometry. Hover, movement, terrain, lighting tests. |
+| `studio-wall-geometry.js` (implemented) | engine: `flattenWallPath` through `sceneWallPaths` (3776–3928) | 153 | Wall sampling, opening fit and prism compilation; keep `pathWallCache`, `noWallPaths` and dependent initializers in correct order initially. Test wall/door geometry, scene previews and visibility. |
 | `studio-initiative.js` | engine: `initiativeOrder` through `updateInitiativePanel` (18022–18187) | 166 | Sorting/key resolution, linked tokens, panel rendering and controls. Shared initiative state remains where initialized. Test copy modes, hidden NPCs and player/DM initiative actions. |
 | `studio-roll-application.js` | interactions: `rollDamageChanges` through `attachAreaSpellApplication` (141–423) | 283 | Damage/saves and roll-to-target application; inspect shared application sets and permission checks, test identities and area outcomes. |
 | `studio-chat-cards.js` | interactions: `spellDescriptionText` through `postChat` (425–751) | 327 | Spell descriptions, multi-target chat, roll card rendering/posting; preserve placement ordering and deduplication. |
 | `studio-player-combat.js` | interactions: `updatePlayCombatStats` through `playerInitiativeCard` (4622–5393) | 772 | Combat stats, profile and spellbook, area outcomes. Mixed responsibilities and async ownership; begin after characterization tests and decide whether split further into profile/area submodules. |
 
-About **722 engine lines** and **1,382 interactions lines** are candidate declarations (2,104 combined, ~8.5% of the two files). Only first two should be trialed immediately if separately authorized; larger or UI-heavy extracts require more tests. Move declarations, not unrelated initialization. For any new shared-scope file verify declaration hoisting, combined syntax and exact ordering of non-declaration statements. Do not claim these are pure modules.
+About **722 engine lines** and **1,382 interactions lines** are candidate declarations (2,104 combined, ~8.5% of the two files). The first two were extracted verbatim (30 declarations, 556 engine lines); the baseline comparison verified all top-level function bodies, duplicate declaration order, and non-declaration statements were unchanged. Larger or UI-heavy extracts require more tests. Move declarations, not unrelated initialization. For any new shared-scope file verify declaration hoisting, combined syntax and exact ordering of non-declaration statements. Do not claim these are pure modules.
 
 ### Wave B — coherent feature blocks with initialization/listeners
 
@@ -48,4 +48,4 @@ The central engine rendering block `projectedBounds` through `basePoint` spans ~
 4. Browser smoke on both roles: startup/no error, scene load, camera, movement, rendering, doors, targeting and open sheet during remote updates as applicable. Use disposable room and avoid production mutations.
 5. If the new split proves safe, convert one cluster at a time into explicit dependency-injected functions with Node tests. Example: movement geometry consumes terrain and dimensions explicitly rather than reaching into global scene arrays. Avoid circular modules and repeated duplicate globals. Measure file/context retrieval versus baseline in Phase 8.
 
-The proposed extraction names are not existing files. No runtime changes are authorized by this document; the user can choose whether to schedule a separate refactoring phase.
+The remaining proposed extraction names are not existing files. No additional runtime changes are authorized by this document; the user can choose whether to schedule a separate refactoring phase.

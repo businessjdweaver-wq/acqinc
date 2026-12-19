@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+const {readEngineSources}=require('./tests/source-loader.cjs');
 const {standeeVisibilityHeight,standeeVisionEyeOffset,standeeVisibilityTargets,visionCeilingUnits,constrainedVisionPoint}=require('./studio-vision-height.js');
 
 test('medium observers see from head height, above a one-square platform',()=>{
@@ -50,7 +51,7 @@ function engineFunction(source,name){
  throw Error('Unclosed '+name);
 }
 function actualSightline(ceiling=null){
- const source=fs.readFileSync(path.join(__dirname,'studio-engine.js'),'utf8');
+ const source=readEngineSources();
  // Exercise the real production segment/box intersection; only the spatial
  // candidate index is replaced with a direct exhaustive list.
  return new Function('rayBlockerCandidates','turnTerrainPoints','wallPassage','wallSightInterval','sightlineReplayProfile','sceneVisionCeiling',

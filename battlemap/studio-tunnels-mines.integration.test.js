@@ -2,7 +2,8 @@
    VM with a minimal scene (no cloud, DOM painting, or GPU). */
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const read=n=>fs.readFileSync(path.join(__dirname,n),'utf8');
-const engine=read('studio-engine.js'),webgl=read('studio-webgl.js');
+const {readEngineSources}=require('./tests/source-loader.cjs');
+const engine=readEngineSources(),webgl=read('studio-webgl.js');
 function extract(src,name){
  const start=src.indexOf('function '+name+'(');assert.ok(start>=0,name);
  const lines=src.slice(start).split('\n');let code='';
