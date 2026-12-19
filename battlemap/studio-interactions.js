@@ -3441,6 +3441,7 @@ async function applyFacingTarget(hitFace,x,y){
  const actor=facingTarget,target=hitFace?.p;
  if(!tokens.includes(actor)){facingTarget=null;message('Select a standee first.');refresh();return}
  if(target?.type==='standee'){
+  window.battlemapPlayerDiagnostics?.record('target_selected',{player:roomProfile?.gm===false});
   if(target===actor){message('Click another standee or a point on the map.');return}
   if(roomProfile?.gm===false){
    if(!ownsRoomStandee(actor)||standeeHidden(target)||!target.roomId)return;
@@ -4623,6 +4624,9 @@ function updatePlayCombatStats(){
  if(!playCombatStandee)return;
  const token=playCombatStandee;
  if(!playing||!tokens.includes(token)||roomProfile?.gm===false&&!canUsePlayerRolls(token)){
+  window.battlemapPlayerDiagnostics?.record('sheet_closed_invalid',{
+   playing,standeePresent:tokens.includes(token),player:roomProfile?.gm===false,
+   allowed:roomProfile?.gm===false?canUsePlayerRolls(token):true});
   el('playCombatDialog').close();playCombatStandee=null;return;
  }
  for(const input of playCombatStats?.querySelectorAll('input')??[]){
@@ -5423,6 +5427,7 @@ async function openOwnedStandeeCombat(token){
 }
 function openPlayCombat(token,sharedBlock=token.plannerCombat,session=null){
  if(!playing||!tokens.includes(token)||standeeHidden(token)||roomProfile?.gm===false&&!ownsRoomStandee(token))return;
+ if(!session)window.battlemapPlayerDiagnostics?.record('sheet_opened',{player:roomProfile?.gm===false});
  const panel=el('playCombatDialog'),body=combatElement('playCombatBody');
  if(!session)closeStandeeHud();
  playCombatStandee=selected=token;
@@ -5485,7 +5490,7 @@ document.getElementById('playCombatPopout').onclick=()=>{
  win.addEventListener('blur',()=>trackCombatRollModifiers({}));
  host.addEventListener('keydown',event=>{if(event.key==='Escape'&&!facingTarget)returnCombatWindow()});
 };
-playCombatPanel.addEventListener('close',()=>{if(spellbookHost)returnCombatWindow()});
+playCombatPanel.addEventListener('close',()=>{window.battlemapPlayerDiagnostics?.record('sheet_closed',{poppedOut:!!spellbookHost});if(spellbookHost)returnCombatWindow()});
 window.addEventListener('pagehide',()=>{if(spellbookPopup&&!spellbookPopup.closed)spellbookPopup.close()});
 const combatRollModeKey='battlemap.combatRollMode';
 let combatRollMode='normal';

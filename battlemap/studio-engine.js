@@ -17842,6 +17842,8 @@ function buildPreferencesModal(){
  if(qualityLabel)performance.append(qualityLabel);
  performance.append(el('graphicsQuality'));
  const diagnostics=el('studioGraphicsDiagnostics');if(diagnostics)performance.append(diagnostics);
+ const playerDiagnostics=el('playerDiagnosticsDownload');
+ if(playerDiagnostics){const help=playerDiagnostics.nextElementSibling;account.append(playerDiagnostics);if(help?.tagName==='SMALL')account.append(help)}
  for(const id of ['enhancedMiniatureFinishes','playerPreload'])movePreferenceControl(id,performance);
  movePreferenceControl('fogMemory',display);
  for(const id of ['focusZoom','markerSize','markerColor','standeeNameDefault','standeeReadoutSize'])movePreferenceControl(id,display);

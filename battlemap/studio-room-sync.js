@@ -358,6 +358,18 @@ function applySceneChange(scene,change){
   Object.assign(list[i],structuredClone(change.item));
  }else list.push(structuredClone(change.item));
 }
+// Sheet controls and pending profile requests close over this object. Keep its
+// identity only when a snapshot belongs to the same scene and the player still
+// controls the same standee. All other tokens use the authoritative snapshot.
+function preservePlayerSheetStandee(snapshotTokens,previous,sceneChanged,owns){
+ if(sceneChanged||!previous?.roomId||!Array.isArray(snapshotTokens))return false;
+ const matches=snapshotTokens.filter(token=>token.roomId===previous.roomId);
+ if(matches.length!==1||!owns(matches[0]))return false;
+ const incoming=matches[0],index=snapshotTokens.indexOf(incoming);
+ for(const key of Object.keys(previous))if(!Object.hasOwn(incoming,key))delete previous[key];
+ Object.assign(previous,incoming);snapshotTokens[index]=previous;
+ return true;
+}
 function scheduleRoomPatch(delay=180){
  if(!roomProfile?.gm||!roomDraftAttached||!roomBaseline||currentSceneId!==roomState.sceneId)return;
  clearTimeout(roomPatchTimer);
@@ -947,6 +959,8 @@ async function syncRoomOnce(){
   if(profileAtStart!==roomProfile||sceneAtStart!==requestedRoomScene)return false;
   const sceneChanged=(update.sceneId||null)!==(roomState.sceneId||null);
   const missingRevision=(!roomProfile.gm||roomDraftAttached)&&!hasCompleteRoomDeltas(update,roomRevision);
+  if(sceneChanged||missingRevision||update.reset)window.battlemapPlayerDiagnostics?.record('sync_recovery',{
+   sceneChanged,missingRevision,reset:!!update.reset,revision:roomRevision,incomingRevision:update.revision});
   if(!roomProfile.gm&&update.active&&(sceneChanged||el('roomTurnState').hidden)){
    el('scenePreparing').hidden=false;
    if(!document.hidden)await Promise.race([
@@ -1063,6 +1077,9 @@ async function syncRoomOnce(){
    if(update.scene){
     endMovementPreview();carry=null;ghost=null;drag=null;route=null;selected=null;
     const hudId=hudToken?.roomId;
+    const preserved=preservePlayerSheetStandee(update.scene.tokens,playCombatStandee,sceneChanged,ownsRoomStandee);
+    window.battlemapPlayerDiagnostics?.record('scene_snapshot',{
+     sceneChanged,sheetOpen:!!el('playCombatDialog')?.open,preserved,revision:update.revision});
     ({pieces,tokens,areas}=update.scene);areas??=[];
     if(hudId){
      const current=tokens.find(token=>token.roomId===hudId&&ownsRoomStandee(token)&&!standeeHidden(token));
@@ -1096,6 +1113,15 @@ async function syncRoomOnce(){
   for(const ping of update.pings||[])if(!seenRoomPings.has(ping.id)){
    seenRoomPings.set(ping.id,now+15000);pings.push(ping);
   }
+  const tokenChanges=update.events.filter(event=>event.kind==='delta').flatMap(event=>event.body?.changes||[]).filter(change=>change.bucket==='tokens');
+  const targetChanges=tokenChanges.filter(change=>{
+   const prior=tokens.find(token=>token.roomId===change.id);
+   return prior&&change.item&&(prior.targetRoomId!==change.item.targetRoomId||prior.targetId!==change.item.targetId);
+  });
+  if(tokenChanges.length)window.battlemapPlayerDiagnostics?.record('token_updates',{
+   count:tokenChanges.length,includesSheet:!!playCombatStandee&&tokenChanges.some(change=>change.id===playCombatStandee.roomId),
+   targetChanges:targetChanges.length,targetsSheet:!!playCombatStandee&&targetChanges.some(change=>change.item.targetRoomId===playCombatStandee.roomId),
+   revision:update.revision});
   const changed=applyRoomEvents([...update.events,...pings],update.reset,update.scene?update.revision:oldRevision);
   if(roomProfile.gm&&roomDraftAttached&&typeof queueLocalMiniatureMigrations==='function')queueLocalMiniatureMigrations(tokens);
   roomCursor=update.cursor;roomRevision=update.revision;
@@ -1116,6 +1142,7 @@ async function syncRoomOnce(){
   roomFailureCount=0;roomRetryAt=0;roomConnection(roomPatchPending&&roomPatchFailures?'Synchronizing':'Connected',!!(roomPatchPending&&roomPatchFailures));
   return true;
  }catch(err){
+  window.battlemapPlayerDiagnostics?.record('sync_error',{name:typeof err?.name==='string'?err.name.slice(0,60):'Error',revision:roomRevision});
   if(roomProfile&&['GM session expired.','Choose your profile again.'].includes(err.message)){
    sessionStorage.setItem('battlemap.signOutNotice',err.message);
    resetScenePanel();
