@@ -8,7 +8,8 @@ For cross-system work, see [ARCHITECTURE.md](ARCHITECTURE.md). For possible engi
 
 - `index.html`, `studio.css`: visible UI, controls and build/cache markers.
 - `studio-bootstrap.js`: ordered concatenation of runtime files into one function scope; read its parts list when unsure which scripts execute. Shared declarations and initialization order cross file boundaries.
-- `studio-engine.js`: substantial shared state, rendering, movement, geometry and gameplay helpers.
+- `studio-engine.js`: substantial shared state, rendering, movement gestures, geometry and gameplay helpers.
+- `studio-movement-geometry.js`: support, landing, collision and carry declarations; `studio-wall-geometry.js`: sampling, aperture fit, prism compilation. Both share engine state and bootstrap scope.
 - `studio-interactions.js`: input/UI handlers, editing and scene persistence orchestration.
 - `studio-room-sync.js`: shared room revisions, patching and synchronization. Treat state updates as cross-system changes.
 - `studio-webgl.js`: WebGL rendering. Do not read these large files in full for routine localized tasks.
@@ -20,9 +21,9 @@ Open the linked guide for verified entry symbols, state boundaries, expected beh
 | Symptom/system | Source candidates | Tests / existing notes |
 | --- | --- | --- |
 | [Camera, pan/rotation, grid, hotkeys](systems/camera.md) | `studio-engine.js`, `studio-interactions.js`, `studio-player-tools.js`, `index.html` | `studio-held-grid`, `studio-player-tools`; [performance review](../../PAN-ROTATION-RESPONSIVENESS-REVIEW.md) |
-| [Movement, hover, collision, ceiling](systems/movement.md) | `studio-engine.js`, `studio-interactions.js`, `studio-ceiling-movement.js`, `studio-movement-preview.js` | `tests/hover-altitude.test.cjs`, `studio-player-standee-drag`, `studio-ceiling-movement`, `studio-movement-preview` |
-| [Terrain, walls, doors](systems/terrain.md) | `studio-engine.js`, `studio-interactions.js`, `studio-webgl.js` | `studio-natural-terrain`, `studio-door-aperture`, `studio-door-webgl`, `studio-wall-chain`, `studio-wall-cylinder`, `studio-wall-pattern-render`, `studio-wall-pattern`, `studio-boulder`, `studio-floor-variant-sync`; [terrain](../../NATURAL-TERRAIN.md) |
-| [Lighting, vision and fog](systems/lighting.md) | `studio-engine.js`, `studio-webgl.js`, `studio-vision-height.js`, `studio-fog-worker.js`, `studio-room-sync.js` | `studio-vision-height`, `studio-vertical-environment`, `studio-room-revision`, `studio-invisible-outline` |
+| [Movement, hover, collision, ceiling](systems/movement.md) | `studio-movement-geometry.js`, `studio-engine.js`, `studio-interactions.js`, `studio-ceiling-movement.js`, `studio-movement-preview.js` | `tests/hover-altitude.test.cjs`, `studio-player-standee-drag`, `studio-ceiling-movement`, `studio-movement-preview` |
+| [Terrain, walls, doors](systems/terrain.md) | `studio-wall-geometry.js`, `studio-engine.js`, `studio-interactions.js`, `studio-webgl.js` | `studio-natural-terrain`, `studio-door-aperture`, `studio-door-webgl`, `studio-wall-chain`, `studio-wall-cylinder`, `studio-wall-pattern-render`, `studio-wall-pattern`, `studio-boulder`, `studio-floor-variant-sync`; [terrain](../../NATURAL-TERRAIN.md) |
+| [Lighting, vision and fog](systems/lighting.md) | `studio-engine.js`, `studio-movement-geometry.js`, `studio-webgl.js`, `studio-vision-height.js`, `studio-fog-worker.js`, `studio-room-sync.js` | `studio-vision-height`, `studio-vertical-environment`, `studio-room-revision`, `studio-invisible-outline` |
 | [Standees, art, minis](systems/standees.md) | `studio-engine.js`, `studio-interactions.js`, `studio-artwork.js`, `studio-miniatures.js`, `studio-miniature-editor.js`, `studio-miniature-scene.js`, `studio-webgl.js` | `studio-folded-art`, `studio-standee-paste`, `studio-miniature-scene`, `studio-miniature-glb`, `studio-miniature-finishes`, `studio-miniature-unity`, `studio-miniature-zip`; [miniatures](../../MINIATURES.md) |
 | [Targeting, area spells, character sheets, initiative](systems/combat.md) | `studio-engine.js`, `studio-interactions.js`, `studio-player-tools.js`, `studio-resources.js`, `studio-room-sync.js`, `index.html` | `studio-area-spell`, `studio-object-target`, `studio-player-tools`, `studio-room-revision`; inspect explicit remote UI updates, identity and ownership |
 | [Room sync, reconnect, live revisions](systems/sync.md) | `studio-room-sync.js`, `studio-engine.js`, `studio-interactions.js`, `studio-movement-preview.js` | `studio-room-revision`, `studio-movement-preview`; relevant repository-root `supabase/tests/` |

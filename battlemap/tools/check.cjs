@@ -21,12 +21,13 @@ const suites = {
   scatter: ['studio-biological', 'studio-tunnels-mines.test.js', 'studio-tunnels-mines.integration.test.js'],
   composer: ['map-composer'],
   rendering: ['studio-webgl-priority.test.js', 'studio-webgl-recovery', 'studio-door-webgl', 'studio-wall-pattern-render', 'studio-invisible-outline'],
-  tooling: ['tools/check.test.cjs', 'tools/release.test.cjs', 'tools/context.test.cjs'],
+  tooling: ['tools/check.test.cjs', 'tools/release.test.cjs', 'tools/context.test.cjs', 'tests/shared-geometry.test.cjs'],
 };
 const testName = name => name.includes('.test.') ? name : name + '.test.cjs';
 const testPattern = /\.test\.(?:cjs|js|mjs)$/;
 const shared = new Set(['studio-engine.js', 'studio-interactions.js', 'studio-bootstrap.js',
-  'studio-room-sync.js', 'studio-webgl.js', 'studio.css', 'index.html', 'popout.html']);
+  'studio-room-sync.js', 'studio-webgl.js', 'studio-movement-geometry.js', 'studio-wall-geometry.js',
+  'studio.css', 'index.html', 'popout.html']);
 
 const routes = [
   [/^studio-(?:ceiling-movement|movement-preview|path-benchmark)\.js$/, ['movement', 'sync']],

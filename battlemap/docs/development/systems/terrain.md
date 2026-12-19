@@ -1,11 +1,12 @@
 # Terrain, walls, doors and floors
 
-**Start:** `studio-engine.js`, `studio-webgl.js`. Existing [natural terrain](../../../NATURAL-TERRAIN.md) describes scene fields.
+**Start:** `studio-wall-geometry.js` path compilation, `studio-engine.js` editing/geometry, `studio-webgl.js` rendering. Existing [natural terrain](../../../NATURAL-TERRAIN.md) describes scene fields.
 
 | File | Search symbols |
 | --- | --- |
 | studio-engine.js | `dimensions`, `terrainBounds`, `terrainFootprint`, `volumeRoof`, `floorSlab`, `planFloorEdit`, `subtractVolume`, `drawTerrainVolume` |
-| studio-engine.js | `validWallPatternUrl`, `flattenWallPath`, `sampleWall`, `wallOpeningFit`, `compileWallPath`, `sceneWallPaths`, `wallVisibilityTopology`, `wallPrismInterval` |
+| studio-wall-geometry.js | `flattenWallPath`, `sampleWall`, `wallOpeningFit`, `compileWallPath`, `sceneWallPaths` |
+| studio-engine.js | `validWallPatternUrl`, `wallVisibilityTopology`, `wallPrismInterval` |
 | studio-engine.js | `updateSceneWallPaths`, `handleWallPointerDown`, `finishWallDrag`, `updatePathOpening`, `togglePathOpening`, `emitPortcullisGeometry`, `openingPassesSight`, `wallStopsMovement` |
 | studio-engine.js | `prepareFloorImage`, `updateFloorSceneGrid`, `validWallCustomPattern`, `optimizeWallPattern`, `windowWallSections`, `addDoorFaces` |
 | studio-webgl.js | `studioWebGLTriangles`, `redrawStudioWallPattern`, `prepareStudioWebGL` |

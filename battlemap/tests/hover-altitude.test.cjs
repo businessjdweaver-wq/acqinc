@@ -1,10 +1,9 @@
 /* Run with node battlemap/tests/hover-altitude.test.cjs from the repository root.
  * Extract the production functions; stub unrelated renderer and network globals.
  */
-const fs=require('node:fs');
 const assert=require('node:assert/strict');
-const path=require('node:path');
-const source=fs.readFileSync(path.join(__dirname,'../studio-engine.js'),'utf8');
+const {readEngineSources}=require('./source-loader.cjs');
+const source=readEngineSources();
 function extract(name){
  const start=source.indexOf('function '+name+'(');
  assert.ok(start>=0,name+' missing');

@@ -4,7 +4,8 @@
 
 | File | Search symbols |
 | --- | --- |
-| studio-engine.js | `standeeEyePoint`, `standeeVisionBase`, `visionBlockers`, `sceneRayBlockerIndex`, `visionRayClear`, `opticalRayClear`, `openingPassesSight`, `sceneVisionCeiling` |
+| studio-engine.js | `standeeEyePoint`, `visionBlockers`, `sceneRayBlockerIndex`, `visionRayClear`, `opticalRayClear`, `openingPassesSight`, `sceneVisionCeiling` |
+| studio-movement-geometry.js | `standeeVisionBase` |
 | studio-engine.js | `activeLights`, `computeLightAt`, `ambientAt`, `visionObservers`, `computePlayerCanSeePoint`, `prepareFogObservers`, `startLightingFrame`, `fogPointVisible`, `cachedFogSightline` |
 | studio-engine.js | `standeeHidden`, `standeeIllumination`, `standeeDisplayIllumination`, `drawBattlefield`, `scheduleScenePreparation`, `draw` |
 | studio-vision-height.js | `standeeVisibilityHeight`, `standeeVisionEyeOffset`, `visionCeilingUnits`, `constrainedVisionPoint`, `standeeVisibilityTargets` |

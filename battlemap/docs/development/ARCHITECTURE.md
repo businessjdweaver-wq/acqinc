@@ -1,13 +1,14 @@
 # Battlemap runtime architecture
 
-Read for cross-system changes. For a bounded fix use [INDEX.md](INDEX.md) and only the relevant system guide. Verified against v1.882 at the Phase 4 baseline, commit `b6e0add`; symbol names, not fixed line numbers, are the navigation contract.
+Read for cross-system changes. For a bounded fix use [INDEX.md](INDEX.md) and only the relevant system guide. Initially verified against v1.882 at the Phase 4 baseline, commit `b6e0add`; updated for Phase 5B geometry extraction. Symbol names, not fixed line numbers, are the navigation contract.
 
 ## Startup and boundaries
 
-`index.html` provides the controls and canvas; `studio.css` controls layout. `studio-bootstrap.js` fetches 30 ordered sources, tags their requests with the visible build, joins text with a semicolon separator, and executes the result in a single function. The array order, not completion order of network requests, determines initialization. `startStudio` in `studio-room-sync.js` coordinates startup.
+`index.html` provides the controls and canvas; `studio.css` controls layout. `studio-bootstrap.js` fetches 32 ordered sources, tags their requests with the visible build, joins text with a semicolon separator, and executes the result in a single function. The array order, not completion order of network requests, determines initialization. `startStudio` in `studio-room-sync.js` coordinates startup.
 
 This is **not** an ES module graph. Function declarations can be hoisted across files; top-level const/let initialization, DOM listeners, caches, and IIFE exports depend on execution order. Some local helpers are already separately testable. The large files are:
 - `studio-engine.js`: shared state, geometry, camera, fog/rendering, gestures, placement, art, display and initiative.
+- `studio-movement-geometry.js` and `studio-wall-geometry.js`: shared-scope declarations for movement/support/collision and wall sampling/compilation; their shared state, caches and event initialization remain in the engine.
 - `studio-interactions.js`: chat, scenes and autosave, area spells, journal, HUD, combat and profile dialogs, image management.
 - `studio-room-sync.js`: RPC, authorization-aware client views, revision merging, room events, workspace, connection lifecycle.
 - `studio-webgl.js`: accelerated rendering, projection/capture and recovery; CPU path remains in the engine.

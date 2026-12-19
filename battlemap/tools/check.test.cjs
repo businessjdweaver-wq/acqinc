@@ -18,6 +18,7 @@ test('each named subsystem resolves real test files, and full includes all targe
   assert.ok(all.includes('battlemap/tests/hover-altitude.test.cjs'));
   assert.ok(all.includes('battlemap/tools/release.test.cjs'));
   assert.ok(all.includes('battlemap/tools/context.test.cjs'));
+  assert.ok(all.includes('battlemap/tests/shared-geometry.test.cjs'));
   assert.ok(!all.some(file => file.startsWith('supabase/')));
 });
 
@@ -32,7 +33,7 @@ test('isolated movement and explicit test changes select a focused union', () =>
 });
 
 test('shared or unmapped runtime changes expand to full suite', () => {
-  for (const file of ['battlemap/studio-engine.js', 'battlemap/index.html', 'battlemap/new-module.js']) {
+  for (const file of ['battlemap/studio-engine.js', 'battlemap/studio-movement-geometry.js', 'battlemap/studio-wall-geometry.js', 'battlemap/index.html', 'battlemap/new-module.js']) {
     const plan = changedPlan([file]);
     assert.equal(plan.all, true);
     assert.deepEqual(select(plan, available), available);

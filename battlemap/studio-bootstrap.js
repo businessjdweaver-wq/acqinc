@@ -18,6 +18,8 @@
     "./studio-ceiling-movement.js",
     "./studio-invisible-outline.js",
     "./studio-engine.js",
+    "./studio-movement-geometry.js",
+    "./studio-wall-geometry.js",
     "./studio-movement-preview.js",
     "./studio-path-benchmark.js",
     "./tactical-discovery.js",
