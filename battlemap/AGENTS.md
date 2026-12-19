@@ -17,11 +17,11 @@ Scope: `battlemap/` in `businessjdweaver-wq/acqinc`. Work from the current targe
 
 ## Verification
 - Run the smallest meaningful relevant checks first; widen for shared-state, rendering, synchronization, security, or database changes. A passing test only covers what it actually exercises.
-- Use the existing Node 24 suites and documented SQL tests; see WORKFLOW.md for current commands. Verify changed UI in the relevant DM/player mode when available. Do not claim browser or live multiplayer verification unless performed.
+- Use `node battlemap/tools/check.cjs <subsystem>`, `--changed` or `--all` (Node 24); see WORKFLOW.md for database checks and options. Verify changed UI in the relevant DM/player mode when available. Do not claim browser or live multiplayer verification unless performed.
 - Do not rerun passing checks without changed relevant inputs, a required integration/release gate, or new evidence. Do not skip required checks to save usage.
 - Keep durable documentation current when behavior, routing, or verification commands materially change. Avoid maintaining two competing sources of truth.
 
 ## Release and completion
-- Every published runtime change requires a new unique visible build number and synchronized cache markers. Inspect current `index.html` and loader convention; never derive the next version from old comments. Documentation-only changes do not require a runtime version bump.
+- Every published runtime change requires a new unique visible build number and synchronized cache markers. Use `node battlemap/tools/release.cjs --check` and `--next --dry-run` / `--next` against a refreshed target branch. Never derive the next version from old comments. Documentation-only changes do not require a runtime version bump.
 - Prepare and verify the authorized scope; do not merge, publish, apply migrations, or modify live data without applicable authorization. Use disposable rooms/data for multiplayer and database testing.
 - Report the change, affected files, tests and limitations, commit/PR, and build version when changed. If a task must stop, use the compact handoff in WORKFLOW.md. Do not claim completion beyond the evidence.

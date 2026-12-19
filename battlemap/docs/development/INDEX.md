@@ -32,6 +32,8 @@ Additional rendering checks: `studio-webgl-priority.test.js`, `studio-webgl-reco
 
 ## Existing utilities
 
+- `tools/check.cjs`: targeted, changed-file, full and optional database checks; use `--dry-run` for selection. Keep its subsystem map aligned with tests.
+- `tools/release.cjs`: check or prepare the three build/cache markers; `--next --dry-run` previews without edits.
 - `tools/validate-dungeon-manifest.cjs`: validate dungeon manifest JSON; usage in the manifest document.
 - `tools/convert-hero-forge-demo.py`: demo conversion utility.
 - See [WORKFLOW.md](WORKFLOW.md) for actual test and release commands. Update this routing map when entry files, tests or notes move; do not maintain brittle fixed line numbers.

@@ -20,28 +20,30 @@ If the intended behavior is unclear or the change crosses a permission, schema, 
 3. Inspect the relevant test and any linked design notes. Read additional code only when the dependency or failure path justifies it.
 4. Make a minimal diff; examine `git diff --stat` and the changed hunks. Use `git diff --check`. Never reset unrelated changes.
 
-## Existing checks (Node 24)
+## Checks (Node 24)
 
-Examples from the repository root:
+From the repository root, use the dependency-free runner:
 
-- Focused: `node --test battlemap/studio-room-revision.test.cjs battlemap/studio-scene-autosave.test.cjs`.
-- Hover: `node battlemap/tests/hover-altitude.test.cjs` (standalone assertions; not included in current CI glob).
-- Full current CI equivalent: `(cd battlemap && node --test *.test.cjs *.test.js)`.
-- Syntax: `node --check <changed-js-file>` where appropriate; shared-scope changes also need bootstrap integration/functional checks.
-- Database: relevant `supabase/tests/*.pglite.test.cjs` with `@electric-sql/pglite` available; consult linked deployment/verification notes. Do not use production data to test.
+- Subsystem: `node battlemap/tools/check.cjs movement` (multiple names accepted; use `--help` for the list).
+- Changed: `node battlemap/tools/check.cjs --changed` (compares committed branch changes against local `origin/main` plus staged, unstaged, and untracked files; refresh the base first, or supply `--base-ref <ref>`).
+- Plan only: append `--dry-run` to list selected test paths without running them.
+- Full: `node battlemap/tools/check.cjs --all` (top-level tests, nested `tests/` and `tools/` tests, including hover).
+- Database: `node battlemap/tools/check.cjs --database` (local PGlite tests; requires `@electric-sql/pglite` installed where the Supabase tests can resolve it). Add `--database` to other modes, or use `--changed` for SQL/migration/test changes. No live database writes.
+- Add `--verbose` for full TAP output; default reports counts and failing diagnostics. Run a specific test directly with `node --test battlemap/<file>` if narrower verification is appropriate.
+- Syntax: `node --check <changed-js-file>`; shared-scope changes also need integration/functional checks.
 
-[Battlemap CI](../../../.github/workflows/battlemap-ci.yml) runs the top-level Node test glob on matching pull requests. It does not currently include the nested hover test or Supabase suites. Expand checks for shared infrastructure; run the full suite for integration/release as warranted or CI requires. For Markdown-only edits, validate paths, commands and diff scope; no gameplay test or version increment is needed.
+[Battlemap CI](../../../.github/workflows/battlemap-ci.yml) checks release marker consistency and runs the full client test runner on matching pull requests. Supabase suites remain separate; the changed-file runner expands SQL changes to client plus database suites and fails clearly if PGlite is missing. Shared runtime files or unmapped Battlemap paths conservatively expand to all client tests. Documentation-only changes need path and diff validation, not gameplay tests or build increments.
 
 For UI changes verify the relevant user role, interactions, and actual visible version if a runtime release is intended. For multiplayer changes include unrelated remote events and relevant conflicting/reconnecting clients where feasible. Clearly distinguish automated, manual, and unperformed checks.
 
 ## Release preparation
 
 When a runtime release is authorized:
-1. Verify the base and next unused build; synchronize visible `#battlemapBuild`, CSS and bootstrap cache query values in `index.html`, and any other affected runtime references. The bootstrap derives its component fetch cache key from the visible build.
+1. Refresh the target branch and check `node battlemap/tools/release.cjs --check`. Preview the next version with `--next --dry-run`; execute `--next` only when preparing an authorized runtime release. It updates exactly three known `index.html` markers and refuses drift or a working version different from the base (default local `origin/main`, optional `--base-ref <ref>`). Check for concurrent releases before merging; the script never fetches or reserves remote versions. The bootstrap derives its component cache key from the visible build. If new entry points/cache markers are introduced, review the marker contract rather than bypassing the check.
 2. Run relevant and integration checks; handle migration order only as explicitly authorized and documented.
 3. Review the diff, commit/PR within scope, and follow authorized merge/deployment procedure. Verify the served build and affected behavior if browser access is available. Do not assert publication just because a commit exists.
 
-No dedicated release or changed-system test runner exists yet; use these actual commands until a verified utility replaces them. Prefer short output showing counts, failure messages, and necessary evidence over verbose logs.
+The release helper does not stage, commit, push, merge, migrate or deploy. Tooling-only changes do not increment the runtime build. Prefer short output showing counts, failure messages and necessary evidence over verbose logs.
 
 ## Compact handoff/report
 
