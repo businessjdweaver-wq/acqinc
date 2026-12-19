@@ -17,6 +17,7 @@
     "./studio-vision-height.js",
     "./studio-ceiling-movement.js",
     "./studio-invisible-outline.js",
+    "./studio-player-diagnostics.js",
     "./studio-engine.js",
     "./studio-movement-preview.js",
     "./studio-path-benchmark.js",
