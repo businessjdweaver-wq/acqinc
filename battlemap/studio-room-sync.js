@@ -5,9 +5,10 @@ let restoreActiveRoom=false;
 let roomProfile=null,roomRevision=-1,roomState={},roomMoving=false,roomDraftTitle='Battlemap',roomDraftAttached=false;
 const roomBackoff=(failures,base=450)=>Math.round(Math.min(20000,base*2**Math.min(6,Math.max(0,failures-1)))*(.8+Math.random()*.4));
 let roomFailureCount=0,roomRetryAt=0,roomPatchPending=false,roomPatchFailures=0,roomPatchAcknowledged=null;
+window.battlemapPlayerDiagnostics?.setContext(()=>({role:roomProfile?.gm?'dm':roomProfile?'player':'lobby',sceneId:roomState.sceneId||null,revision:roomRevision}));
 function roomConnection(label,issue=false){
  const indicator=el('roomConnection');
- if(indicator.textContent!==label)indicator.textContent=label;
+ if(indicator.textContent!==label){window.battlemapPlayerDiagnostics?.record('connection_changed',{state:label,issue});indicator.textContent=label;}
  indicator.dataset.issue=String(issue);
 }
 function roomProblem(message,kind,transient=false){
@@ -369,6 +370,15 @@ function preservePlayerSheetStandee(snapshotTokens,previous,sceneChanged,owns){
  for(const key of Object.keys(previous))if(!Object.hasOwn(incoming,key))delete previous[key];
  Object.assign(previous,incoming);snapshotTokens[index]=previous;
  return true;
+}
+// Compare only target references, not character data or scene contents.
+function diagnosticTargetChanges(before,after){
+ const prior=new Map((before||[]).filter(token=>token.roomId).map(token=>[token.roomId,token]));
+ return (after||[]).flatMap(token=>{
+  const old=prior.get(token.roomId);
+  if(!old||old.targetRoomId===token.targetRoomId&&old.targetId===token.targetId)return [];
+  return [{actorId:token.roomId,previousTargetId:old.targetRoomId||old.targetId||null,targetId:token.targetRoomId||token.targetId||null}];
+ }).slice(0,30);
 }
 function scheduleRoomPatch(delay=180){
  if(!roomProfile?.gm||!roomDraftAttached||!roomBaseline||currentSceneId!==roomState.sceneId)return;
@@ -960,7 +970,7 @@ async function syncRoomOnce(){
   const sceneChanged=(update.sceneId||null)!==(roomState.sceneId||null);
   const missingRevision=(!roomProfile.gm||roomDraftAttached)&&!hasCompleteRoomDeltas(update,roomRevision);
   if(sceneChanged||missingRevision||update.reset)window.battlemapPlayerDiagnostics?.record('sync_recovery',{
-   sceneChanged,missingRevision,reset:!!update.reset,revision:roomRevision,incomingRevision:update.revision});
+   sceneChanged,missingRevision,reset:!!update.reset,incomingSceneId:update.sceneId||null,incomingRevision:update.revision});
   if(!roomProfile.gm&&update.active&&(sceneChanged||el('roomTurnState').hidden)){
    el('scenePreparing').hidden=false;
    if(!document.hidden)await Promise.race([
@@ -979,6 +989,15 @@ async function syncRoomOnce(){
    else sessionStorage.removeItem('battlemap.viewedScene');
   }
   const oldRevision=roomRevision,wasPaused=roomState.paused;
+  const oldOnline=Array.isArray(roomState.onlinePlayers)?roomState.onlinePlayers.length:null;
+  if(update.paused!==wasPaused||sceneChanged)window.battlemapPlayerDiagnostics?.record('scene_state',{
+   incomingSceneId:update.sceneId||null,incomingRevision:update.revision,sceneChanged,paused:!!update.paused,active:!!update.active});
+  if(roomProfile.gm&&Array.isArray(update.onlinePlayers)&&oldOnline!==update.onlinePlayers.length)
+   window.battlemapPlayerDiagnostics?.record('presence_changed',{onlinePlayers:update.onlinePlayers.length});
+  if(update.scene&&!sceneChanged){
+   const targetChanges=diagnosticTargetChanges(roomProfile.gm&&roomBaseline?roomBaseline.tokens:tokens,update.scene.tokens);
+   if(targetChanges.length)window.battlemapPlayerDiagnostics?.record('snapshot_target_changes',{incomingRevision:update.revision,changes:targetChanges});
+  }
   const fogSettings=()=>areas.find(area=>area.shape==='appearance')?.appearance;
   const previousFog=fogSettings();
   const wasFogEnabled=previousFog?.fogOfWar===true,previousFogRevision=previousFog?.fogRevision;
@@ -1120,7 +1139,7 @@ async function syncRoomOnce(){
   });
   if(tokenChanges.length)window.battlemapPlayerDiagnostics?.record('token_updates',{
    count:tokenChanges.length,includesSheet:!!playCombatStandee&&tokenChanges.some(change=>change.id===playCombatStandee.roomId),
-   targetChanges:targetChanges.length,targetsSheet:!!playCombatStandee&&targetChanges.some(change=>change.item.targetRoomId===playCombatStandee.roomId),
+   changes:diagnosticTargetChanges(tokens,targetChanges.map(change=>change.item)),targetChanges:targetChanges.length,targetsSheet:!!playCombatStandee&&targetChanges.some(change=>change.item.targetRoomId===playCombatStandee.roomId),
    revision:update.revision});
   const changed=applyRoomEvents([...update.events,...pings],update.reset,update.scene?update.revision:oldRevision);
   if(roomProfile.gm&&roomDraftAttached&&typeof queueLocalMiniatureMigrations==='function')queueLocalMiniatureMigrations(tokens);
@@ -1142,7 +1161,7 @@ async function syncRoomOnce(){
   roomFailureCount=0;roomRetryAt=0;roomConnection(roomPatchPending&&roomPatchFailures?'Synchronizing':'Connected',!!(roomPatchPending&&roomPatchFailures));
   return true;
  }catch(err){
-  window.battlemapPlayerDiagnostics?.record('sync_error',{name:typeof err?.name==='string'?err.name.slice(0,60):'Error',revision:roomRevision});
+  window.battlemapPlayerDiagnostics?.record('sync_error',{kind:['network','timeout','revision','workspace_read_missing'].includes(err?.kind)?err.kind:'other',transient:!!err?.transient,failures:roomFailureCount+1});
   if(roomProfile&&['GM session expired.','Choose your profile again.'].includes(err.message)){
    sessionStorage.setItem('battlemap.signOutNotice',err.message);
    resetScenePanel();

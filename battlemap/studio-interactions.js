@@ -3441,11 +3441,10 @@ async function applyFacingTarget(hitFace,x,y){
  const actor=facingTarget,target=hitFace?.p;
  if(!tokens.includes(actor)){facingTarget=null;message('Select a standee first.');refresh();return}
  if(target?.type==='standee'){
-  window.battlemapPlayerDiagnostics?.record('target_selected',{player:roomProfile?.gm===false});
   if(target===actor){message('Click another standee or a point on the map.');return}
   if(roomProfile?.gm===false){
    if(!ownsRoomStandee(actor)||standeeHidden(target)||!target.roomId)return;
-   try{await customizeRoomObject(actor,'target',target.roomId);facingTarget=null;await pollRoom();message('Target set.');refresh();}
+   try{await customizeRoomObject(actor,'target',target.roomId);window.battlemapPlayerDiagnostics?.record('target_set',{actorId:actor.roomId||null,targetId:target.roomId});facingTarget=null;await pollRoom();message('Target set.');refresh();}
    catch(err){message(err.message)}
    return;
   }
@@ -3454,6 +3453,7 @@ async function applyFacingTarget(hitFace,x,y){
   actor.trackingId??=crypto.randomUUID();
   target.trackingId??=crypto.randomUUID();
   actor.targetId=target.trackingId;
+  window.battlemapPlayerDiagnostics?.record('target_set',{actorId:actor.roomId||actor.trackingId,targetId:target.roomId||target.trackingId});
   const facing=trackingFacing(actor);
   if(facing!==undefined)actor.facing=facing;
   if(carry?.piece===actor&&ghost){ghost.targetId=actor.targetId;ghost.facing=actor.facing}
@@ -5485,6 +5485,7 @@ document.getElementById('playCombatPopout').onclick=()=>{
  playCombatPanel.style.visibility='hidden';
  combatElement('playCombatPopout').textContent='Return to map';
  win.addEventListener('pagehide',()=>{if(spellbookPopup===win)returnCombatWindow()});
+ window.battlemapPlayerDiagnostics?.watch(win,'sheet_popout');
  win.addEventListener('keydown',trackCombatRollModifiers,true);
  win.addEventListener('keyup',trackCombatRollModifiers,true);
  win.addEventListener('blur',()=>trackCombatRollModifiers({}));
@@ -5526,7 +5527,7 @@ window.addEventListener('keyup',trackCombatRollModifiers,true);
 window.addEventListener('pointerdown',trackCombatRollModifiers,true);
 window.addEventListener('blur',()=>trackCombatRollModifiers({}));
 updateCombatRollMode();
-combatElement('playCombatClose').onclick=()=>{playCombatStandee=null;playCombatPanel.close()};
+combatElement('playCombatClose').onclick=()=>{window.battlemapPlayerDiagnostics?.record('sheet_close_requested');playCombatStandee=null;playCombatPanel.close()};
 playCombatPanel.addEventListener('keydown',event=>{
  if(event.key==='Escape'&&!facingTarget){event.stopPropagation();combatElement('playCombatClose').click()}
 });
