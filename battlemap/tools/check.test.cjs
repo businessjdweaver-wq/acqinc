@@ -17,6 +17,7 @@ test('each named subsystem resolves real test files, and full includes all targe
   assert.deepEqual(all, available);
   assert.ok(all.includes('battlemap/tests/hover-altitude.test.cjs'));
   assert.ok(all.includes('battlemap/tools/release.test.cjs'));
+  assert.ok(all.includes('battlemap/tools/context.test.cjs'));
   assert.ok(!all.some(file => file.startsWith('supabase/')));
 });
 
@@ -50,6 +51,7 @@ test('database changes expand to full client and database suites', () => {
 test('docs and unrelated project files do not run gameplay tests', () => {
   assert.deepEqual(select(changedPlan(['battlemap/docs/development/INDEX.md', 'rq-v2-integration-i1/combat49.html']), available), []);
   assert.deepEqual(changedPlan(['battlemap/tools/release.cjs']).groups, ['tooling']);
+  assert.deepEqual(changedPlan(['battlemap/tools/context.cjs']).groups, ['tooling']);
 });
 
 test('missing mapped tests fail; deleted test paths expand to all available tests', () => {

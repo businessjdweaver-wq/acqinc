@@ -17,8 +17,22 @@ If the intended behavior is unclear or the change crosses a permission, schema, 
 
 1. Confirm target branch and local status. Use the index to pick a subsystem, not to read the entire project.
 2. Search relevant files for the symptom, handler, state field, or exact symbol; inspect definitions and necessary callers. For example, `rg -n 'battlemapBuild|studio-bootstrap' battlemap/index.html battlemap/studio-bootstrap.js`.
-3. Inspect the relevant test and any linked design notes. Read additional code only when the dependency or failure path justifies it.
+3. Use the source-context helper below for cross-file symbols or subsystem entry points. Inspect the relevant test and any linked design notes. Read additional code only when the dependency or failure path justifies it.
 4. Make a minimal diff; examine `git diff --stat` and the changed hunks. Use `git diff --check`. Never reset unrelated changes.
+
+## Source context (Node 24)
+
+Use local `rg` for simple text searches. For JavaScript boundaries and cross-file navigation:
+
+- `node battlemap/tools/context.cjs --system movement` resolves a guide's file/symbol rows and suggests the relevant test command. Use `--help` for subsystem names.
+- `node battlemap/tools/context.cjs --symbol movementSegment` returns definition location(s), possible direct callers/callees, bounded body and test-file mentions.
+- `node battlemap/tools/context.cjs --find WallPath --limit 12` locates definitions by partial name.
+- Add `--file <Battlemap-relative JS path>` and optionally `--line <line>` to disambiguate same-name definitions; callers still search all indexed sources.
+- Add `--no-body` for a location/call-only report, `--references` for identifier occurrences, or adjust `--limit`, `--max-lines` and `--max-chars` only as warranted.
+
+The helper parses the current working tree on demand, using bootstrap paths plus other non-legacy top-level JS; it does not execute app code, write a generated index or read binary/scene assets. It uses public Acorn if available, otherwise the parser bundled with the repository's Node 24 runtime through a private internal path (no network installation; fail explicitly if unavailable). If a future Node upgrade removes that internal path, supply public Acorn or update the tool. Defaults are 8 results per group, 45 body lines, 8,000 output characters and 320 characters per body line; clipped output is marked. Use exact file/line excerpts for more detail.
+
+Name matches are static candidates, not scope-resolved dependencies: aliases, dynamic dispatch, event handlers, shared state reads/writes and runtime-selected callbacks require direct inspection. Member call names are reported unresolved rather than equated with same-named app functions. Test mentions do not prove coverage. HTML/CSS, SQL, and assets are outside this index; use targeted searches for them. Check the actual relevant source before editing. For source relocation, trace lexical captures and bootstrap init order separately; see [MODULARIZATION.md](MODULARIZATION.md).
 
 ## Checks (Node 24)
 

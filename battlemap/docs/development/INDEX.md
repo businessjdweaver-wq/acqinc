@@ -36,6 +36,7 @@ Additional rendering checks: `studio-webgl-priority.test.js`, `studio-webgl-reco
 
 ## Existing utilities
 
+- `tools/context.cjs`: on-demand source index, bounded function excerpts, static call candidates, guide entry points and test mentions. See [workflow](WORKFLOW.md) for commands and limitations.
 - `tools/check.cjs`: targeted, changed-file, full and optional database checks; use `--dry-run` for selection. Keep its subsystem map aligned with tests.
 - `tools/release.cjs`: check or prepare the three build/cache markers; `--next --dry-run` previews without edits.
 - `tools/validate-dungeon-manifest.cjs`: validate dungeon manifest JSON; usage in the manifest document.

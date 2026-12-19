@@ -21,7 +21,7 @@ const suites = {
   scatter: ['studio-biological', 'studio-tunnels-mines.test.js', 'studio-tunnels-mines.integration.test.js'],
   composer: ['map-composer'],
   rendering: ['studio-webgl-priority.test.js', 'studio-webgl-recovery', 'studio-door-webgl', 'studio-wall-pattern-render', 'studio-invisible-outline'],
-  tooling: ['tools/check.test.cjs', 'tools/release.test.cjs'],
+  tooling: ['tools/check.test.cjs', 'tools/release.test.cjs', 'tools/context.test.cjs'],
 };
 const testName = name => name.includes('.test.') ? name : name + '.test.cjs';
 const testPattern = /\.test\.(?:cjs|js|mjs)$/;
@@ -81,7 +81,7 @@ function changedPlan(files) {
     if (shared.has(rel)) {
       all = true; reasons.add('shared runtime: ' + rel); continue;
     }
-    if (/^tools\/(?:check|release)\.cjs$/.test(rel)) {
+    if (/^tools\/(?:check|release|context)\.cjs$/.test(rel)) {
       groups.add('tooling'); continue;
     }
     const route = routes.find(([regex]) => regex.test(rel));
