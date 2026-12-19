@@ -3,7 +3,7 @@
 Scope: `battlemap/` in `businessjdweaver-wq/acqinc`. Work from the current target branch, normally `main`. Follow any more specific instructions and the user's requested scope.
 
 ## Context and usage efficiency
-- Read this file once per task. Use [INDEX.md](docs/development/INDEX.md) to locate the affected subsystem; open only the relevant existing documents. Read [WORKFLOW.md](docs/development/WORKFLOW.md) when selecting checks, handling a release, or handing off work.
+- Read this file once per task. Use [INDEX.md](docs/development/INDEX.md) to locate the affected subsystem; open only the linked guide(s) and existing documents relevant to the task. Read [WORKFLOW.md](docs/development/WORKFLOW.md) when selecting checks, handling a release, or handing off work.
 - Prefer local Git, `rg -n` with paths/globs, bounded `sed -n` excerpts, and targeted diffs. Find definitions and callers before reading whole files. In particular, do not routinely dump `studio-engine.js`, `studio-interactions.js`, assets, scene JSON or raw logs into context.
 - Start with the smallest plausible investigation. Expand to neighboring systems only when calls, shared state, tests, or diagnostic evidence require it. Do not repeat a successful search or test on unchanged relevant inputs.
 - Reuse existing code, tests, scripts and documented decisions. Check an associated issue or handoff if available; verify it against current code. Do not reconstruct known history or invent function names.
