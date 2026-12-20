@@ -39,7 +39,7 @@ class DraftContract(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
         ids = {x["properties"]["component"]["const"] for x in SCHEMA["$defs"]["effect"]["oneOf"]}
         self.assertEqual(ids, set(REGISTRY["components"]))
-        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D"}})
+        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D", "2E1"}})
         self.assertTrue(all(x["runtimeStatus"] in {"planned", "adapter-tested-import-pending"} for x in REGISTRY["components"].values()))
         validate_draft(SAMPLE)
 
@@ -87,6 +87,30 @@ class DraftContract(unittest.TestCase):
             {**valid[3],"mode":"fixed","amount":31}, {**valid[3],"cap":0},
             {**valid[4],"reward":{**reward,"perPoint":31}},
             {**valid[4],"reward":{**reward,"kind":"heal","target":"self"}},
+        ]
+        for effect in invalid:
+            instance = copy.deepcopy(SAMPLE)
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            with self.subTest(effect=effect), self.assertRaises(Exception):
+                validate_draft(instance)
+
+    def test_status_contract(self):
+        valid = [
+            {"component":"stun","target":"selectedEnemy","rounds":2,"maxRank":3},
+            {"component":"formationMove","target":"selectedAlly","rank":1},
+            {"component":"extendCountdown","ticks":2,"maxRemaining":6},
+            {"component":"counterspell","placement":"random","color":"blue","fortified":True},
+            {"component":"trap","placement":"selected","duration":3,"maxActive":2,"effect":{"kind":"drain","color":"red","amount":4}},
+        ]
+        for effect in valid:
+            instance = copy.deepcopy(SAMPLE)
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            validate_draft(instance)
+        invalid = [
+            {**valid[0],"rounds":6}, {**valid[1],"rank":0},
+            {**valid[2],"maxRemaining":9}, {**valid[3],"color":"gray"},
+            {**valid[4],"maxActive":4}, {**valid[4],"effect":{"kind":"damage","amount":101}},
+            {**valid[4],"effect":{"kind":"drain","color":"gray","amount":5}},
         ]
         for effect in invalid:
             instance = copy.deepcopy(SAMPLE)
