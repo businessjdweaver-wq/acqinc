@@ -1415,6 +1415,98 @@ async function settlePatternBoard(who,resolveMatches=true){
  await wait(470);
  if(resolveMatches)await resolve(who);
 }
+/* Phase 2E1: shared status adapter, with existing turn and match lifecycles.
+   No debit, dialog, counter check, or sequencing at this low-level boundary. */
+function applyEnemyStun(index,rounds){
+ if(!enemies[index]||!targetable(enemies[index]))return false;
+ druidStuns.set(index,Math.max(druidStuns.get(index)||0,rounds));
+ showStunnedCallout(index);return true;
+}
+function modularCountdown(t){
+ if(!t||!tiles.includes(t)||t.smoke||t.towerBrazier||t.groveRoot||t.groveVillager||t.grovePetrified||t.sluiceGear||t.sluiceWaterlock||t.lumberFire||isAshenFire(t)||t.thornclawFire)return null;
+ const ledger=monsterStatusLedger?.active('countdown',t)||[];
+ if(ledger.length===1&&enemies.includes(ledger[0].owner)&&ledger[0].owner.hp>0)return {kind:'ledger',timer:ledger[0],remaining:ledger[0].remaining};
+ if(ledger.length)return null;
+ if(t.minionCountdown&&enemies[t.minionCountdown.owner]?.hp>0)return {kind:'minion',timer:t.minionCountdown,remaining:t.minionCountdown.remaining};
+ if(!storeMode&&t.trap>0&&t.trapOwner!=='player'&&(!Number.isInteger(t.linkedEnemy)||enemies[t.linkedEnemy]?.hp>0))return {kind:'legacy',timer:t,remaining:t.trap};
+ return null;
+}
+function planModularStatus(effect,actorIndex,selection={},random=Math.random){
+ CARD_MECHANICS.validateStatusComponent(effect);
+ if(ended||puzzleMode||side!=='player'||!party[actorIndex]||!targetable(party[actorIndex]))return null;
+ if(effect.component==='stun'){
+  const lineup=livingEnemyLineup(),id=CARD_MECHANICS.formationTarget(lineup,effect.target,selection.selectedEnemy,actorIndex);
+  if(id===undefined||lineup.indexOf(id)>=effect.maxRank||(druidStuns.get(id)||0)>=effect.rounds)return null;
+  return {id,actor:enemies[id]};
+ }
+ if(effect.component==='formationMove'){
+  const hostile=effect.target==='frontEnemy'||effect.target==='selectedEnemy';
+  const roster=hostile?enemies:party,order=hostile?enemyOrder:heroOrder;
+  const lineup=order.slice().reverse().filter(id=>roster[id]&&targetable(roster[id]));
+  const id=CARD_MECHANICS.formationTarget(lineup,effect.target,hostile?selection.selectedEnemy:selection.selectedAlly,actorIndex);
+  const other=lineup[effect.rank-1];
+  if(id===undefined||other===undefined||id===other)return null;
+  if(hostile){
+   const locked=tiles.find(t=>t?.grimmTrail?.team==='enemy'&&enemies[t.grimmTrail.owner]?.hp>0)?.grimmTrail.owner;
+   if(locked===id||locked===other)return null;
+  }else{
+   const locked=heroCountdown('grimmTrail')?.grimmTrail.owner;
+   if(locked===id||locked===other||heroStunned(roster[id])||heroStunned(roster[other]))return null;
+  }
+  return {hostile,id,other,actor:roster[id],destination:roster[other]};
+ }
+ if(effect.component==='extendCountdown'){
+  const tile=selection.tile,info=modularCountdown(tile);
+  if(!info)return null;
+  const added=CARD_MECHANICS.countdownAddition(info.remaining,effect.ticks,effect.maxRemaining);
+  return added?{tile,info,added}:null;
+ }
+ if(effect.component==='counterspell'&&tiles.some(t=>t?.special==='watcher'&&t.specialOwner==='player'))return null;
+ if(effect.component==='trap'&&tiles.filter(t=>t?.hiddenTrap?.modularOwner===actorIndex).length>=effect.maxActive)return null;
+ const candidates=tiles.filter(ordinaryNewHeroTile);
+ const tile=effect.placement==='selected'?selection.tile:candidates[Math.floor(Math.max(0,Math.min(0.999999,random()))*candidates.length)];
+ if(!candidates.includes(tile))return null;
+ return {tile};
+}
+async function applyModularStatus(effect,actorIndex,selection={},random=Math.random){
+ const plan=planModularStatus(effect,actorIndex,selection,random);
+ if(!plan)return {changed:0,added:0};
+ let changed=0,added=0;
+ if(effect.component==='stun'){
+  changed=applyEnemyStun(plan.id,effect.rounds)?1:0;
+ }else if(effect.component==='formationMove'){
+  if(plan.hostile){
+   const from=enemyOrder.indexOf(plan.id),to=enemyOrder.indexOf(plan.other);
+   [enemyOrder[from],enemyOrder[to]]=[enemyOrder[to],enemyOrder[from]];
+   render();changed=1;
+  }else changed=changeHeroFormation(plan.id,plan.other)?1:0;
+ }else if(effect.component==='extendCountdown'){
+  const {tile,info}=plan;
+  if(info.kind==='ledger'){
+   await monsterStatusLedger.adjust(e=>e.kind==='countdown'&&e.target===tile&&e.owner===info.timer.owner,'extend',plan.added,()=>ended);
+  }else if(info.kind==='minion')info.timer.remaining+=plan.added;
+  else tile.trap+=plan.added;
+  const current=modularCountdown(tile);added=Math.max(0,(current?.remaining||0)-info.remaining);
+  if(added){paint(tile);changed=1;}
+ }else if(effect.component==='counterspell'){
+  const t=plan.tile;
+  t.v=labels.indexOf(effect.color);t.special='watcher';t.specialOwner='player';t.specialStrength=1;t.watcherReady=true;
+  if(effect.fortified)t.effectFortified=true;
+  paint(t);changed=1;
+ }else if(effect.component==='trap'){
+  const e=effect.effect,t=plan.tile;
+  const trap=placeCardTrap(t,{id:'modular-'+crypto.randomUUID(),owner:'player',triggerTeam:'enemy',
+   effect:e.kind==='damage'?{type:'modular-damage',amount:e.amount}:{type:'modular-drain',color:labels.indexOf(e.color),amount:e.amount},charges:1});
+  trap.duration=effect.duration;trap.modularOwner=actorIndex;paint(t);changed=1;
+ }
+ render();
+ if(effect.component==='formationMove'&&changed){
+  const order=plan.hostile?enemyOrder:heroOrder,roster=plan.hostile?enemies:party;
+  const lineup=order.slice().reverse().filter(id=>roster[id]&&targetable(roster[id]));
+  if(lineup[effect.rank-1]!==plan.id)changed=0;
+ }
+ return {changed,added};
+}
 function placeCardTrap(tile,definition){
  if(!CARD_MECHANICS||!ordinaryNewHeroTile(tile))throw Error('Trap unavailable');
  tile.hiddenTrap=CARD_MECHANICS.makeTrap(definition);
@@ -1438,7 +1530,14 @@ function resolveHiddenTrapMatches(matched,who,dreadBudget){
  for(const t of matched)if(t?.el)paint(t);
  for(const event of events){
   const effect=event.effect||{};
-  if(effect.type==='damage'){
+  if(effect.type==='modular-damage'||effect.type==='modular-drain'){
+   if(ended||event.owner!=='player'||event.targetTeam!=='enemy')continue;
+   const amount=Math.max(0,Number(effect.amount)||0);
+   if(effect.type==='modular-damage')damageEnemy(amount);
+   else if(Number.isInteger(effect.color)&&effect.color>=0&&effect.color<ORDINARY_COLOR_COUNT&&effect.color!==SUPPORT_COLOR){
+    CARD_MECHANICS.changeResource(enemyEnergy,effect.color,-amount);render();
+   }
+  }else if(effect.type==='damage'){
    const amount=Math.max(0,Number(effect.amount)||0)*(1+Math.max(0,Number(event.trap?.age||event.age||0)))*(who==='enemy'?2:1);
    if(event.targetTeam==='player')damageParty(amount);
    else damageEnemy(amount);
@@ -5853,7 +5952,7 @@ async function runThreeStarPower(i,j,enemyIndex){
      const id=chosen(n),rows=livingEnemyLineup(),other=rows[rows.indexOf(id)+target];
      if(other!==undefined&&targetable(enemies[id])){const a=enemyOrder.indexOf(id),b=enemyOrder.indexOf(other);[enemyOrder[a],enemyOrder[b]]=[enemyOrder[b],enemyOrder[a]];}break;
     }
-    case 'stun':{const id=chosen(n);if(targetable(enemies[id])){druidStuns.set(id,Math.max(1,druidStuns.get(id)||0));showStunnedCallout(id);}break;}
+    case 'stun':{const id=chosen(n);applyEnemyStun(id,1);break;}
     case 'mark': s.marks.set(enemy,value(n));break;
     case 'dazzle': countdown('dazzle',enemy,1,{amount:value(n)});break;
     case 'hide': countdown('hide',ally,1);break;
@@ -5936,7 +6035,7 @@ async function usePower(i,j,enemyIndex=null){if(heroStunned(party[i]))return;let
    for(const tile of chosen){if(tiles.includes(tile)){await animatePowerTile(tile,'🐊');await collapseRemovedTile(tile);}}
    const raw=Math.round(p[5].damage[lv-1]*(1+p[5].bonusPerTile*chosen.length)),damage=Math.round(raw*RQCharacterCatalog.characterDamageMultiplier(party[i].archetype,party[i].level));damageEnemy(damage,frontEnemy());say('Chomp destroys '+chosen.length+' green tile(s) and deals '+damage+' damage to the front enemy.');
   }else if(type==='rusk-venom'){
-   const rounds=p[5].stunRounds[lv-1];druidStuns.set(enemyIndex,Math.max(druidStuns.get(enemyIndex)||0,rounds));showStunnedCallout(enemyIndex);say('Venom Dart stuns '+enemies[enemyIndex].name+' for '+rounds+' round(s).');
+   const rounds=p[5].stunRounds[lv-1];applyEnemyStun(enemyIndex,rounds);say('Venom Dart stuns '+enemies[enemyIndex].name+' for '+rounds+' round(s).');
   }else if(type==='kestrel-thief'){
    const colors=CARD_MECHANICS.rankResourcePools(enemyEnergy,enemyEnergy.map((_,color)=>color),'fullest',{positiveOnly:true}).slice(0,p[5].colorCount[lv-1]).map(color=>({color,amount:enemyEnergy[color]}));let stolen=0;const details=[];
    for(const item of colors){const amount=Math.min(item.amount,p[5].stealPerColor[lv-1]);if(amount<=0)continue;enemyEnergy[item.color]-=amount;render();await animateEnergyTheft(item.color,amount,frontEnemy(),i);energy[item.color]+=amount;stolen+=amount;details.push(amount+' '+labels[item.color]);render();for(const button of document.querySelectorAll('[data-p]')){const [hero,power]=button.dataset.p.split('-').map(Number);if(party[hero]?.powers[power]?.[1]===item.color){button.classList.add('pulse');setTimeout(()=>button.classList.remove('pulse'),700);}}}
