@@ -1556,7 +1556,7 @@ function cardResourceColor(who,rank='best',eligible=null){
  return CARD_MECHANICS.rankResourceColor(who==='player'?energy:enemyEnergy,rank,eligible);
 }
 function countEffectTiles(criteria){return tiles.filter(t=>t&&tileEffect(t,{type:'count',...criteria})).length;}
-function refillColor(r,c,fallback){const aura=tiles.find(t=>t?.auraSentinel&&!t.locked);if(aura&&Math.random()*100<aura.auraSentinel.chance)return 2;return fallback;}
+function refillColor(r,c,fallback){const aura=tiles.find(t=>t?.auraSentinel&&!t.locked);if(aura)return Math.random()*100<aura.auraSentinel.chance?2:fallback;const bias=modularPersistentTiles('refillBias')[0]?.threeStarStatus;return bias&&Math.random()*100<bias.chance?labels.indexOf(bias.color):fallback;}
 function create(v,r,c,from=null){let el=document.createElement('div');el.className='tile';el.innerHTML='<div></div>';let t={id:++seq,v,r,c,el,trap:0,rat:false,hay:false,lore:false,loreTimer:0,loreLockTimer:0,loreUnlocked:false,loreFortified:false,loreHits:0,loreCracked:false,locked:false,effectFortified:false,specialStrength:1,trapOwner:undefined,fresh:false,power:false,special:null,specialOwner:null,linkedEnemy:null,independent:false,returnShield:0,returnShieldEnergy:0,lumberFire:false,groveRoot:false,groveVillager:false,groveVillagerTimer:0,groveVillagerBornTurn:-1,grovePetrified:false,groveTimer:0,sluiceGear:0,sluiceWaterlock:false,smoke:false,supply:false};board.appendChild(el);paint(t);el.onclick=(e)=>{if(tileDevMode){e.preventDefault();e.stopPropagation();return;}if(suppressSwipeClick){e.preventDefault();e.stopPropagation();return;}pick(t);};if(from!==null){t.r=from;place(t,true);t.r=r;requestAnimationFrame(()=>requestAnimationFrame(()=>place(t)));}else place(t,true);return t;}
 function runs(){const out=[],seen=new Set();const scan=line=>{for(let start=0;start<8;start++){for(let color=0;color<ORDINARY_COLOR_COUNT;color++){if(!line[start]||line[start].groveRoot||line[start].towerBrazier||(groveMode&&line[start].groveVillager&&line[start].groveVillagerBornTurn>=0)||line[start].sluiceWaterlock||line[start].sluiceGear||line[start].lumberFire||(line[start]?.ashenStationaryFire)||line[start].loreJustCracked||!(line[start].v===color||line[start].special==='wild'))continue;let end=start;while(end<8&&line[end]&&!line[end].groveRoot&&!line[end].towerBrazier&&!(groveMode&&line[end].groveVillager&&line[end].groveVillagerBornTurn>=0)&&!line[end].sluiceWaterlock&&!line[end].sluiceGear&&!line[end].lumberFire&&!(line[end]?.ashenStationaryFire)&&!line[end].loreJustCracked&&(line[end].v===color||line[end].special==='wild'))end++;if(end-start<3)continue;const run=line.slice(start,end);if(!run.some(t=>t.special!=='wild'&&t.v===color))continue;const key=run.map(t=>t.id).join(':');if(!seen.has(key)){seen.add(key);out.push(run)}}}};for(let r=0;r<8;r++)scan(tiles.slice(r*8,r*8+8));for(let col=0;col<8;col++)scan(Array.from({length:8},(_,r)=>tiles[r*8+col]));return out;}
 function matchInfo(){let rr=runs(),all=[...new Set(rr.flat())],seen=new Set(),components=[];for(let t of all){if(seen.has(t))continue;let stack=[t],comp=[];seen.add(t);while(stack.length){let x=stack.pop();comp.push(x);for(let y of all)if(!seen.has(y)&&(x.v===y.v||x.special==='wild'||y.special==='wild')&&Math.abs(x.r-y.r)+Math.abs(x.c-y.c)===1){seen.add(y);stack.push(y);}}components.push(comp);}let five=rr.some(x=>x.length>=5)||components.some(comp=>comp.length>=5&&rr.filter(r=>r.some(t=>comp.includes(t))).length>=2);return {runs:rr,all,five,four:rr.some(x=>x.length===4),components};}
@@ -1753,7 +1753,7 @@ function applyPartyHpLoss(i,hit){
 }
 function damageParty(n,{singleTarget=false,areaTarget=null,fixedDamage=false,bypassDefense=false}={}){if(puzzleMode)return;if(merrixConfusion?.resolving){const target=merrixConfusion.victim;if(targetable(enemies[target])){damageEnemy(Math.max(0,Math.round(Number(n)||0)),target);say('Confused '+(enemies[merrixConfusion.attacker]?.name||'enemy')+' redirects '+n+' damage to '+enemies[target].name+'.');}return;}/* Signal Tower is tuned for two-star parties. Scale incoming raw damage once, before defense and mitigation, across enemy matches, specials, attack tiles, and traps. */n=Math.max(0,Number(n)||0);if(towerMode&&!fixedDamage)n=Math.round(n*1.5);if(!fixedDamage)n=Math.max(0,n+specialStrengthTotal('enemy','strike')-(bypassDefense?0:specialStrengthTotal('player','defense')));if(!fixedDamage&&astralStillness&&n>0){const blocked=Math.floor(n*astralStillness.reduction);n-=blocked;say('Stillness Beyond Form prevents '+blocked+' damage.');astralStillness=null;}let i=areaTarget===null?frontHero():areaTarget;if(i===undefined||!targetable(party[i]))return;
  if(partyUsesThreeStar()&&side==='enemy'&&!fixedDamage&&threeStarEnemyCaster===null)n=threeStarEnemyStrike(frontEnemy(),n);
- const tierHit=threeStarIncoming(i,n,areaTarget!==null&&!singleTarget,fixedDamage);i=tierHit.index;n=tierHit.amount;
+ const tierHit=threeStarIncoming(i,n,areaTarget!==null&&!singleTarget,fixedDamage);i=tierHit.index;n=tierHit.amount;if(ended)return;
  if(fixedDamage){
   applyPartyHpLoss(i,n);saveHealth();render();
   float(combatSpriteTarget('hero',i),'−'+n,'#ff7777');
@@ -1765,7 +1765,7 @@ function damageParty(n,{singleTarget=false,areaTarget=null,fixedDamage=false,byp
   say(party[attackTarget].name+' evades the attack while invisible.');return;
  }
  let absorbed=0;if(areaTarget===null&&guard&&targetable(party[guard.i])){i=guard.i;heroOrder=heroOrder.filter(x=>x!==i).concat(i);absorbed=Math.floor(n*guard.ratio);guard=null;say(party[i].name+' intercepts the attack!');}if(phantomWard&&n>0){const blocked=Math.min(n,phantomWard.hp);phantomWard.hp=Math.max(0,phantomWard.hp-blocked);n-=blocked;float(document.querySelector('[data-member="'+i+'"]'),(phantomWard.label|| (phantomWard.fogCloud?'FOG':'PHANTOM'))+' −'+blocked,'#c9b0ff');if(blocked&&!phantomWard.fogCloud&&phantomWard.retaliate)damageEnemy(phantomWard.retaliate);say((phantomWard.label||(phantomWard.fogCloud?'Fog Cloud':'Prismatic Veil'))+' absorbs '+blocked+' damage; '+phantomWard.hp+' '+(phantomWard.fogCloud?'fog protection':'phantom HP')+' remain.');if(phantomWard.hp<=0)phantomWard=null;}if(n>0&&merrixProtection('player','resistance',i)){const ward=merrixProtection('player','resistance',i);const before=n;n=Math.ceil(n*(1-ward.reduction));float(combatSpriteTarget('hero',i),'RESIST −'+(before-n),'#a9dcff',.1,true);say('Merrix Damage Resistance prevents '+(before-n)+' damage ('+Math.round(ward.reduction*100)+'%).');}if(party[i]?.name.startsWith('Vex')&&n>0){const j=party[i].powers.findIndex(p=>p[4]==='uncanny-dodge');if(j>=0){const flags=tiles.filter(t=>t?.special==='attack'&&t.specialOwner==='enemy').length;const reduction=Math.min(.85,.15+level(i,j)*.10+flags*.05);const beforeDodge=n;n=Math.ceil(n*(1-reduction));const dodged=Number(Math.max(0,beforeDodge-n).toFixed(2));if(dodged>0)float(combatSpriteTarget('hero',i),'UNCANNY DODGE\n'+dodged+' prevented','#d9bfff',.1,true);say('Uncanny Dodge prevents '+dodged+' damage ('+Math.round(reduction*100)+'% reduction before rounding).');}}syncTorGrapples();const ward=juggernautWards.get(i);let shielded=Math.min(shield,Math.max(0,n-absorbed));shield-=shielded;let hit=Math.max(0,n-absorbed-shielded);if(ward&&hit>0){const grips=tiles.filter(t=>t?.torGrip===ward.token&&t.locked).length,redirect=Math.floor(hit*ward.reduction*grips);hit-=redirect;if(redirect>0){damageEnemy(redirect,ward.enemy,{fixedDamage:true,wovenShare:true});say('Immovable Object redirects '+redirect+' damage to the grappled enemy.');}}
- const woven=heroCountdown('wovenLife')?.wovenLife;
+ const woven=heroCountdown('wovenLife')?.wovenLife||(side==='enemy'&&!fixedDamage?modularPersistentTiles('shareDamage')[0]?.threeStarStatus:null);
  if(woven&&hit>0){
   const conscious=heroOrder.slice().reverse().filter(k=>targetable(party[k]));
   emitCombatEvent('character-targeted',{index:i,damage:n});
@@ -1775,7 +1775,7 @@ function damageParty(n,{singleTarget=false,areaTarget=null,fixedDamage=false,byp
    if(damage>0)float(combatSpriteTarget('hero',index),'−'+damage,'#ff7777');
   }
   
-  say('Woven Life reduces and distributes '+shares.reduce((sum,share)=>sum+share.damage,0)+' damage across '+shares.length+' allies.');
+  say((woven.modularId?'Damage Sharing':'Woven Life')+' reduces and distributes '+shares.reduce((sum,share)=>sum+share.damage,0)+' damage across '+shares.length+' allies.');
   saveHealth();render();if(party.every(p=>p.hp===0))finish(false);return;
  }
  const interception=areaTarget===null?rookInterception(i,hit,singleTarget):null;
@@ -2541,6 +2541,7 @@ function renderPixelSpriteStage(){
  if(spriteLab.enabled)spriteLabRefresh();
 }
 function render(){
+ pruneModularPersistent();
  syncTorGrapples();
  const encounterHeading=$('combatEncounterTitle');if(encounterHeading){const title=currentEncounter?.title||'Encounter';encounterHeading.textContent='🧭 '+title;encounterHeading.title=title;}
  if(sandboxEnemyParty?.ai==='monster')RQMonsterHunt.syncFleetFoot({
@@ -4182,7 +4183,7 @@ async function runEnemyTurn(){if(ended)return;
     else say('Confused enemy could not make a legal match.');
    }finally{
     confusion.resolving=false;merrixConfusion=null;
-    if(!ended){tickNewHeroCountdowns();round++;side='player';await tickBleedOut();busy=ended;if(ended)return;say(enemies[confusion.attacker]?.name+' turns back toward the heroes. Player control restored.');render();}
+    if(!ended){tickNewHeroCountdowns();if(ended)return;round++;side='player';await tickBleedOut();busy=ended;if(ended)return;say(enemies[confusion.attacker]?.name+' turns back toward the heroes. Player control restored.');render();}
    }
    return;
   }
@@ -4483,7 +4484,7 @@ function boardPowerTargetActive(){return !!(pendingCardPattern||threeStarPick||t
 function openSpecialTileModal(t){
  if(boardPowerTargetActive()||!isInspectableSpecial(t))return;
  const title=$('specialTileModalTitle'),body=$('specialTileModalBody');
- if(t.threeStarStatus){const cd=t.threeStarStatus;title.textContent='⏳ '+cd.name;body.textContent=''+cd.remaining+' enemy turn(s) remaining. '+(t.locked?'Countdown paused while locked. ':'')+(cd.kind==='ash'?'On expiry, restore up to '+cd.amount+' HP to the most wounded ally. ':'The effect can end early when used. ')+'Matching or removing the tile ends the effect.';}
+ if(t.threeStarStatus){const cd=t.threeStarStatus;title.textContent='⏳ '+cd.name;body.textContent=''+cd.remaining+' enemy turn(s) remaining. '+(t.locked?'Countdown paused while locked. ':'')+(cd.modularId?modularPersistentDescription(cd):cd.kind==='ash'?'On expiry, restore up to '+cd.amount+' HP to the most wounded ally. ':'The effect can end early when used. ')+'Matching or removing the tile ends the effect.';}
  else if(t.minionCountdown){const cd=t.minionCountdown;title.textContent='⏳ '+cd.power.name+' · '+(enemies[cd.owner]?.name||'Minion');body.textContent=(t.locked?'Paused while locked. ':'')+'Detonates in '+cd.remaining+' enemy turn(s). '+RQMinionWaves.describe(cd.power,labels)+' Match or remove this tile, defeat its owner, or counterspell the activation to prevent it.';}
  else if(t.smoke){const count=tiles.filter(x=>x?.smoke).length;title.textContent='☁ Smoke defense';body.textContent='Selected cloud: 1 defense. Board-wide smoke defense: '+count+' ('+count+' clouds × 1). Smoke disappears when its tile is matched.';}
  else if(t.special){const energyTile=tileMatchEnergy(t)>1,owner=t.specialOwner==='enemy'?'enemy':'player',group=tiles.filter(x=>(energyTile?tileMatchEnergy(x)>1:x?.special===t.special)&&(x.specialOwner==='enemy'?'enemy':'player')===owner),value=tileDisplayStrength(t),total=group.reduce((n,x)=>n+tileDisplayStrength(x),0);title.textContent=(owner==='enemy'?'Enemy ':'Ally ')+(energyTile?'energy':t.special)+' tile';body.textContent=energyTile?'Selected tile: '+value+' '+labels[t.v]+' energy when matched. Board-wide '+(owner==='enemy'?'enemy':'ally')+' energy tile value: '+total+' across '+group.length+' tile(s).':'Selected strength: '+value+'. Board-wide '+t.special+' strength: '+total+' across '+group.length+' tile(s).';}
@@ -5568,6 +5569,7 @@ function cleanNewHeroTiles(){
 }
 function tickNewHeroCountdowns(){
  tickThreeStarCountdowns();
+ if(ended)return;
  for(const t of tiles)if(t?.merrixProtection){if(t.locked)t.merrixProtection.expires++;else if(t.merrixProtection.expires<=round)delete t.merrixProtection;paint(t);}
  for(const t of tiles)for(const key of ['grimmTrail','wovenLife'])if(t?.[key]&&!t.locked&&t[key].team!=='enemy'){
   if(--t[key].remaining<=0)delete t[key];
@@ -5725,6 +5727,131 @@ function chooseThreeStarTile(label,eligible){
  $('targetPanel').classList.remove('hidden');
  return new Promise(resolve=>{threeStarPick={eligible,resolve};});
 }
+// Modular effects use the existing three-star tile overlay and independent
+// cast IDs; distinct kinds never collide with legacy status lookups.
+function modularPersistentDescription(s){
+ const reward=s.reward?(' '+s.reward.kind+' '+s.reward.amount+' ('+s.reward.target+'). '):'';
+ switch(s.component){
+  case 'mitigate':return 'Blocks up to '+s.amount+' damage per hit ('+s.hits+' hits left). '+(s.singleOnly?'Single-target only. ':'');
+  case 'intercept':return 'Redirects one single-target attack to the caster; blocks up to '+s.amount+' damage. ';
+  case 'evasion':return 'Redirects one single-target attack to another eligible ally. ';
+  case 'summon':return 'Phantom barrier: '+s.hp+' HP; '+s.retaliate+' retaliation damage. ';
+  case 'shareDamage':return 'Reduces damage by '+s.reduction+'% and distributes the remainder among living allies. ';
+  case 'countdown':return (s.timing==='expiry'?'On expiry:':'Each enemy tick:')+reward;
+  case 'tileNetwork':return 'Each enemy tick; reward scales with surviving unlocked anchors of '+s.total+'.'+reward;
+  case 'refillBias':return s.chance+'% chance to refill tiles with '+s.color+'. ';
+  default:return '';
+ }
+}
+function modularPersistentValid(status){
+ return !!status?.modularId&&status.remaining>0&&!!party[status.owner]&&targetable(party[status.owner])&&
+  (status.target===null||!!party[status.target]&&targetable(party[status.target]));
+}
+function modularPersistentTiles(component,target=undefined){
+ return tiles.filter(t=>t&&!t.locked&&modularPersistentValid(t.threeStarStatus)&&
+  t.threeStarStatus.kind==='modular-'+component&&(target===undefined||t.threeStarStatus.target===target));
+}
+function pruneModularPersistent(clear=false){
+ for(const t of tiles)if(t?.threeStarStatus?.modularId&&(clear||!modularPersistentValid(t.threeStarStatus)))removeThreeStarStatus(t);
+}
+function planModularPersistent(effect,actorIndex,selection={},random=Math.random){
+ CARD_MECHANICS.validatePersistentComponent(effect);
+ if(ended||puzzleMode||storeMode||side!=='player'||!party[actorIndex]||party[actorIndex].starTier!==3||!targetable(party[actorIndex]))return null;
+ const kind='modular-'+effect.component;
+ if(tiles.some(t=>t?.threeStarStatus?.kind===kind&&t.threeStarStatus.owner===actorIndex&&modularPersistentValid(t.threeStarStatus)))return null;
+ let target=null;
+ if(effect.component==='intercept')target=selection.selectedAlly;
+ else if(effect.target==='self')target=actorIndex;
+ else if(effect.target==='selectedAlly')target=selection.selectedAlly;
+ if(effect.component==='intercept'||effect.target){
+  if(!Number.isInteger(target)||!party[target]||!targetable(party[target])||effect.component==='intercept'&&target===actorIndex)return null;
+ }
+ const count=effect.component==='tileNetwork'?effect.count:1,candidates=tiles.filter(ordinaryNewHeroTile);
+ if(candidates.length<count)return null;
+ let chosen=[];
+ if(effect.placement==='selected'){
+  chosen=count===1?[selection.tile]:selection.tiles;
+  if(!Array.isArray(chosen)||chosen.length!==count||new Set(chosen).size!==count||chosen.some(t=>!candidates.includes(t)))return null;
+ }else for(let n=0;n<count;n++)chosen.push(candidates.splice(Math.floor(Math.max(0,Math.min(.999999,random()))*candidates.length),1)[0]);
+ if(chosen.some(t=>!t))return null;
+ return {chosen,target};
+}
+function applyModularPersistent(effect,actorIndex,selection={},random=Math.random){
+ const plan=planModularPersistent(effect,actorIndex,selection,random);
+ if(!plan)return {changed:0};
+ const id=crypto.randomUUID();
+ const titles={mitigate:'Ward',intercept:'Interception',evasion:'Evasion',summon:'Phantom Barrier',shareDamage:'Damage Sharing',countdown:'Timed Effect',tileNetwork:'Linked Network',refillBias:'Refill Bias'};
+ for(const t of plan.chosen){
+  t.threeStarStatus={...JSON.parse(JSON.stringify(effect)),kind:'modular-'+effect.component,modularId:id,
+   owner:actorIndex,target:plan.target,name:titles[effect.component],remaining:effect.duration,total:plan.chosen.length};
+  paint(t);
+ }
+ render();return {changed:plan.chosen.length,id};
+}
+function modularIncoming(index,amount,isArea){
+ if(amount<=0)return {index,amount};
+ if(!isArea){
+  const veil=modularPersistentTiles('evasion',index)[0];
+  if(veil){
+   const replacement=heroOrder.slice().reverse().find(i=>i!==index&&targetable(party[i])&&!modularPersistentTiles('evasion',i).length&&!threeStarStatusTile('hide',i));
+   if(replacement!==undefined){removeThreeStarStatus(veil);index=replacement;}
+  }
+  const guard=modularPersistentTiles('intercept',index)[0];
+  if(guard){
+   const status=guard.threeStarStatus;
+   index=status.owner;amount=Math.max(0,amount-status.amount);
+   threeStarEffects.interceptRound.set(index,round);removeThreeStarStatus(guard);
+  }
+ }
+ const ward=modularPersistentTiles('mitigate',index).find(t=>!t.threeStarStatus.singleOnly||!isArea);
+ if(ward&&amount>0){
+  const status=ward.threeStarStatus;amount=Math.max(0,amount-status.amount);
+  if(--status.hits<=0)removeThreeStarStatus(ward);else paint(ward);
+ }
+ // One independent phantom absorbs per hit; remaining phantoms retain their
+ // HP for the next hit. No recursive triggering through fixed damage.
+ const phantom=modularPersistentTiles('summon')[0];
+ if(phantom&&amount>0){
+  const status=phantom.threeStarStatus,blocked=Math.min(amount,status.hp);
+  status.hp-=blocked;amount-=blocked;
+  if(status.hp<=0)removeThreeStarStatus(phantom);else paint(phantom);
+  if(blocked>0&&status.retaliate>0&&!ended)damageEnemy(status.retaliate);
+ }
+ return {index,amount};
+}
+function modularTimedReward(status,amount){
+ if(ended||amount<=0)return;
+ const reward=status.reward;
+ if(reward.kind==='damage'){
+  const ids=reward.target==='frontEnemy'?livingEnemyLineup().slice(0,1):livingEnemyLineup();
+  const targets=ids.map(id=>({id,actor:enemies[id]}));
+  for(const {id,actor} of targets)if(!ended&&enemies[id]===actor&&targetable(actor))damageEnemy(amount,id);
+ }else{
+  const living=party.filter(p=>p.hp>0);
+  const targets=reward.target==='self'?[party[status.owner]]:reward.target==='mostWoundedAlly'?living.sort((a,b)=>a.hp/a.max-b.hp/b.max).slice(0,1):living;
+  for(const target of targets){if(ended)break;healHero(target,amount);}
+ }
+}
+function tickModularPersistent(){
+ pruneModularPersistent();
+ const groups=new Map();
+ for(const t of tiles){
+  const s=t?.threeStarStatus;
+  if(!s?.modularId||t.locked||!modularPersistentValid(s))continue;
+  if(!groups.has(s.modularId))groups.set(s.modularId,[]);
+  groups.get(s.modularId).push(t);
+ }
+ for(const [id,group] of groups){
+  if(ended)break;
+  const live=group.filter(t=>tiles.includes(t)&&t.threeStarStatus?.modularId===id&&!t.locked&&modularPersistentValid(t.threeStarStatus));
+  if(!live.length)continue;
+  const status={...live[0].threeStarStatus};
+  const expired=live[0].threeStarStatus.remaining===1;
+  for(const t of live){const s=t.threeStarStatus;if(--s.remaining<=0)removeThreeStarStatus(t);else paint(t);}
+  if(status.kind==='modular-tileNetwork')modularTimedReward(status,CARD_MECHANICS.persistentRewardAmount(status.reward.amount,live.length,status.total));
+  else if(status.kind==='modular-countdown'&&(status.timing==='eachTurn'||expired))modularTimedReward(status,status.reward.amount);
+ }
+}
 const threeStarStatusTile=(kind,target)=>tiles.find(t=>t?.threeStarStatus?.kind===kind&&t.threeStarStatus.target===target);
 function removeThreeStarStatus(tile){
  if(!tile)return;
@@ -5732,10 +5859,12 @@ function removeThreeStarStatus(tile){
 }
 function tickThreeStarCountdowns(){
  if(!partyUsesThreeStar())return;
+ tickModularPersistent();
+ if(ended)return;
  const expired=[];
  for(const t of tiles){
   const status=t?.threeStarStatus;
-  if(!status||t.locked)continue;
+  if(!status||status.modularId||t.locked)continue;
   if(--status.remaining){paint(t);continue;}
   removeThreeStarStatus(t);
   if(status.kind==='ash')expired.push(status.amount);
@@ -5770,7 +5899,7 @@ function threeStarIncoming(index,amount,isArea,fixed){
   if(blocked)float(combatSpriteTarget('hero',index),'WARD −'+blocked,'#a9dcff');
   if(--ward.hits===0)removeThreeStarStatus(tile);
  }
- return {index,amount};
+ return modularIncoming(index,amount,isArea);
 }
 function threeStarSurvival(index,amount,isArea){
  if(!partyUsesThreeStar()||side!=='enemy'||isArea)return amount;
@@ -6301,6 +6430,7 @@ function finish(win){
  if(ended)return;
  if(win&&outstandingPatronDebts()>0){if(!patronDebtVictoryPending){patronDebtVictoryPending=true;banner('PATRON DEBT REMAINS!');say('Enemies defeated. Clear all Patron Debt tiles or let their countdowns expire before victory.');}return;}
  monsterStatusLedger?.clear();monsterStatusLedger=null;
+ pruneModularPersistent(true);
  clearFleetFootTiles();
  patronDebtVictoryPending=false;RQPatronDebt.clear(tiles.filter(t=>t?.patronDebt?.team==='enemy'));RQPatronDebt.endEncounter(tiles,(owner,damage)=>{const hero=party[owner];if(hero){if(!monsterPowerTestParties)hero.hp=Math.max(0,hero.hp-damage);say('Unsettled fortified Patron Debt collects '+damage+' HP from '+hero.name+' at encounter end.');}});malvekClaims.clear();for(const t of tiles){if(!t)continue;if(t.grimmTrail||t.wovenLife||t.bleedOut){delete t.grimmTrail;delete t.wovenLife;RQGrimmHester.clearBleedOut(t);paint(t);}}ended=true;busy=true;if(!combatSandbox&&groveMode){try{const key='rq_v2_ashes_01_grove_best';localStorage.setItem(key,String(Math.max(groveSaved,Number(localStorage.getItem(key))||0)));}catch(e){}}
  // Terminal outcomes cannot be resumed or replayed for rewards.
