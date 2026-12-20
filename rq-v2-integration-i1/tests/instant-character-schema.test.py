@@ -29,6 +29,8 @@ def validate_draft(definition):
                     raise ValueError("Selected patterns require one center")
                 if effect["component"] == "convertEnergy" and effect["fromColor"] == effect["toColor"]:
                     raise ValueError("Energy conversion must use distinct colors")
+                if effect["component"] in {"generateEnergy","transferEnergy","resourceDrain","resourceImpact"} and effect["poolCount"] > len(effect["colors"]):
+                    raise ValueError("Pool count exceeds allowed colors")
                 if effect["component"] in ("amplifySpecials", "dampenSpecials", "flipSpecials") and effect["filter"]["tileKind"] == "ordinary":
                     raise ValueError("Special modifiers cannot target ordinary tiles")
 
@@ -37,7 +39,7 @@ class DraftContract(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
         ids = {x["properties"]["component"]["const"] for x in SCHEMA["$defs"]["effect"]["oneOf"]}
         self.assertEqual(ids, set(REGISTRY["components"]))
-        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C"}})
+        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D"}})
         self.assertTrue(all(x["runtimeStatus"] in {"planned", "adapter-tested-import-pending"} for x in REGISTRY["components"].values()))
         validate_draft(SAMPLE)
 
@@ -58,6 +60,33 @@ class DraftContract(unittest.TestCase):
             {**valid[1],"amounts":[1,2,3,4]}, {**valid[1],"amounts":[0]},
             {**valid[2],"count":0}, {**valid[2],"target":"self"},
             {**valid[3],"target":"self"}, {**valid[3],"amount":0},
+        ]
+        for effect in invalid:
+            instance = copy.deepcopy(SAMPLE)
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            with self.subTest(effect=effect), self.assertRaises(Exception):
+                validate_draft(instance)
+
+    def test_resource_contract(self):
+        pool = {"selection":"emptiest","colors":["red","blue"],"poolCount":2}
+        reward = {"kind":"damage","target":"frontEnemy","perPoint":3,"cap":50,"bypassDefense":False}
+        valid = [
+            {"component":"generateEnergy",**pool,"perPool":3},
+            {"component":"transferEnergy",**pool,"perPool":2},
+            {"component":"convertEnergy","fromColor":"yellow","toColor":"red","spend":3,"gain":5},
+            {"component":"resourceDrain",**pool,"mode":"percent","amount":50,"cap":12,"reward":reward},
+            {"component":"resourceImpact",**pool,"poolOwner":"ally","reward":reward},
+        ]
+        for effect in valid:
+            instance = copy.deepcopy(SAMPLE)
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            validate_draft(instance)
+        invalid = [
+            {**valid[0],"colors":["gray"]}, {**valid[0],"poolCount":3},
+            {**valid[1],"perPool":31}, {**valid[2],"fromColor":"red"},
+            {**valid[3],"mode":"fixed","amount":31}, {**valid[3],"cap":0},
+            {**valid[4],"reward":{**reward,"perPoint":31}},
+            {**valid[4],"reward":{**reward,"kind":"heal","target":"self"}},
         ]
         for effect in invalid:
             instance = copy.deepcopy(SAMPLE)
