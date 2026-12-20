@@ -123,6 +123,107 @@ function applyPattern(board,width,height,options){
  }
  return {indices:[...affected],centers,resources};
 }
+/* Phase 2B: validated, character-independent board selection. No UI, payment
+   or combat mutation here; the combat adapter applies these plans. */
+const BOARD_COMPONENTS=Object.freeze({
+ destroyTiles:['collectResources','resolveMatches'],transformTiles:['color','resolveMatches'],
+ lockTiles:[],unlockTiles:[],fortifyTiles:[],amplifySpecials:['amount'],dampenSpecials:['amount'],
+ createSpecials:['special','owner','strength','fortified'],flipSpecials:['owner']
+});
+const BOARD_COLORS=['red','yellow','blue','purple','green','ivory'];
+const BOARD_SPECIALS=['attack','defense','energy'];
+function validateBoardComponent(effect){
+ const require=(ok,message)=>{if(!ok)throw Error(message);};
+ const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(value,k));
+ const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const enumOf=(v,values)=>values.includes(v);
+ const bool=v=>typeof v==='boolean';
+ require(effect&&Object.prototype.hasOwnProperty.call(BOARD_COMPONENTS,effect.component),'Unsupported board component');
+ require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component]]),'Invalid board component fields');
+ const p=effect.pattern,f=effect.filter;
+ require(exact(p,['center','offsets','centers'])&&enumOf(p.center,['selected','random'])&&int(p.centers,1,8)&&Array.isArray(p.offsets)&&int(p.offsets.length,1,81),'Invalid pattern');
+ require(p.offsets.every(o=>exact(o,['x','y'])&&int(o.x,-4,4)&&int(o.y,-4,4))&&new Set(p.offsets.map(o=>o.x+','+o.y)).size===p.offsets.length,'Invalid or duplicate pattern offset');
+ require(exact(f,['tileKind','owner','special','includeLocked','includeFortified'])&&enumOf(f.tileKind,['ordinary','special','anyEligible'])&&enumOf(f.owner,['ally','enemy','any'])&&enumOf(f.special,[...BOARD_SPECIALS,'any'])&&bool(f.includeLocked)&&bool(f.includeFortified),'Invalid tile filter');
+ require(f.tileKind!=='ordinary'||(f.owner==='any'&&f.special==='any'),'Ordinary tiles have no owner or special type');
+ if('color' in effect)require(enumOf(effect.color,BOARD_COLORS),'Unsupported color');
+ if('special' in effect)require(enumOf(effect.special,BOARD_SPECIALS),'Unsupported special');
+ if('owner' in effect)require(enumOf(effect.owner,['ally','enemy']),'Invalid owner');
+ for(const k of ['collectResources','resolveMatches','fortified'])if(k in effect)require(bool(effect[k]),'Invalid '+k);
+ for(const k of ['strength','amount'])if(k in effect)require(int(effect[k],1,100),'Invalid '+k);
+ if(effect.component==='createSpecials')require(f.tileKind!=='special'&&f.owner==='any'&&f.special==='any','Creation requires ordinary targets');
+ if(['amplifySpecials','dampenSpecials','flipSpecials'].includes(effect.component))require(f.tileKind!=='ordinary','Special effect requires special targets');
+ return effect;
+}
+function boardComponentIndices(width,height,effect,{centers=[],random=Math.random}={}){
+ validateBoardComponent(effect);
+ const p=effect.pattern;
+ if(p.center==='selected'&&(!Array.isArray(centers)||centers.length!==p.centers))throw Error('Exactly '+p.centers+' selected centers required');
+ if(p.center==='random'&&centers.length)throw Error('Random pattern cannot accept selected centers');
+ if(p.center==='random')centers=Array.from({length:p.centers},()=>({x:Math.floor(clamp(random(),0,0.999999)*width),y:Math.floor(clamp(random(),0,0.999999)*height)}));
+ return [...new Set(centers.flatMap(c=>patternTargets(width,height,p.offsets,c).map(pos=>pos.y*width+pos.x)))];
+}
+function boardComponentFilter(effect,tile,team='player'){
+ if(!tile||!['player','enemy'].includes(team))return false;
+ const f=effect.filter,other=team==='player'?'enemy':'player';
+ if(tile.locked&&!f.includeLocked||tile.effectFortified&&!f.includeFortified)return false;
+ if(f.tileKind==='ordinary'&&tile.special||f.tileKind==='special'&&!tile.special)return false;
+ if(f.owner!=='any'&&tile.specialOwner!==(f.owner==='ally'?team:other))return false;
+ return f.special==='any'||tile.special===f.special;
+}
+/* Phase 2C: direct impact definitions. Values are explicit per mastery,
+   not automatically scaled by this low-level component layer. */
+function validateImpactComponent(e){
+ const require=(ok,message)=>{if(!ok)throw Error(message);};
+ const exact=(keys)=>e&&typeof e==='object'&&!Array.isArray(e)&&Object.keys(e).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(e,k));
+ const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const amount=v=>int(v,1,1000);
+ switch(e?.component){
+  case 'damage':
+   require(exact(['component','target','amount','bypassDefense',...(e.target==='rankEnemy'?['rank']:[])])&&['frontEnemy','selectedEnemy','rankEnemy','allEnemies'].includes(e.target)&&amount(e.amount)&&typeof e.bypassDefense==='boolean','Invalid damage component');
+   if(e.target==='rankEnemy')require(int(e.rank,1,3),'Invalid enemy rank');break;
+  case 'rankedDamage':
+   require(exact(['component','amounts','bypassDefense'])&&Array.isArray(e.amounts)&&int(e.amounts.length,1,3)&&Array.from(e.amounts).every(amount)&&typeof e.bypassDefense==='boolean','Invalid ranked damage component');break;
+  case 'heal':
+   require(exact(['component','target','amount',...(e.target==='mostWoundedAllies'?['count']:[])])&&['self','selectedAlly','mostWoundedAlly','mostWoundedAllies','allLivingAllies'].includes(e.target)&&amount(e.amount),'Invalid heal component');
+   if(e.target==='mostWoundedAllies')require(int(e.count,1,3),'Invalid wounded ally count');break;
+  case 'revive':
+   require(exact(['component','target','amount'])&&['selectedAlly','firstFallenAlly'].includes(e.target)&&amount(e.amount),'Invalid revive component');break;
+  default:throw Error('Unsupported impact component');
+ }
+ return e;
+}
+function impactTargets(e,{allies=[],enemies=[],enemyLineup=[],actorIndex,selectedAlly,selectedEnemy}={}){
+ validateImpactComponent(e);
+ const living=a=>!!a&&a.hp>0, present=a=>living(a)&&!a.away;
+ if(!present(allies[actorIndex]))return [];
+ const lineup=[...new Set(enemyLineup)].filter(id=>Number.isInteger(id)&&present(enemies[id]));
+ const validAlly=id=>Number.isInteger(id)&&living(allies[id])&&allies[id].hp<allies[id].max;
+ const wounded=()=>allies.map((_,id)=>id).filter(validAlly).sort((a,b)=>allies[a].hp/allies[a].max-allies[b].hp/allies[b].max||a-b);
+ const fallen=id=>Number.isInteger(id)&&!!allies[id]&&allies[id].hp<=0;
+ let ids=[];
+ if(e.component==='rankedDamage')return lineup.slice(0,e.amounts.length).map((id,i)=>({id,amount:e.amounts[i]}));
+ if(e.component==='damage'){
+  if(e.target==='frontEnemy')ids=lineup.slice(0,1);
+  else if(e.target==='rankEnemy')ids=lineup.slice(e.rank-1,e.rank);
+  else if(e.target==='allEnemies')ids=lineup;
+  else if(lineup.includes(selectedEnemy))ids=[selectedEnemy];
+ }else if(e.component==='heal'){
+  if(e.target==='self')ids=validAlly(actorIndex)?[actorIndex]:[];
+  else if(e.target==='selectedAlly')ids=validAlly(selectedAlly)?[selectedAlly]:[];
+  else if(e.target==='mostWoundedAlly')ids=wounded().slice(0,1);
+  else if(e.target==='mostWoundedAllies')ids=wounded().slice(0,e.count);
+  else ids=allies.map((_,id)=>id).filter(validAlly);
+ }else if(e.target==='selectedAlly')ids=fallen(selectedAlly)?[selectedAlly]:[];
+ else ids=allies.map((_,id)=>id).filter(fallen).slice(0,1);
+ return ids.map(id=>({id,amount:e.amount}));
+}
+/* Legacy healing curve: preserve existing fixed amount and capped fortification
+   bonus, while permitting independent mastery values in the power data. */
+function masteryHealing(profile,level,fortifications=0){
+ if(!Number.isInteger(level)||level<1||level>4)throw Error('Invalid mastery level');
+ const base=profile.amounts[level-1],bonus=profile.fortificationBonus;
+ return base+(bonus?Math.min(bonus.cap,Math.max(0,fortifications))*bonus.perTile[level-1]:0);
+}
 /* Resource colors are numeric keys; ties break by ascending color ID. */
 function rankResourceColor(resources,mode='best',eligible=null){
  const ids=(eligible||Object.keys(resources).map(Number)).map(Number).filter(Number.isInteger).sort((a,b)=>a-b);
@@ -139,6 +240,136 @@ function chooseTeamColor(teams,side,mode='best',eligible=null){
  if(side!=='ally'&&side!=='enemy')throw Error('Invalid team');
  if(!teams[side])throw Error('Missing team resources');
  return rankResourceColor(teams[side],mode,eligible);
+}
+/* Phase 2D — resource definitions and deterministic planning. The gray
+   support pool is excluded from new definitions, not from legacy ranking. */
+const ENERGY_COLOR_IDS=Object.freeze({red:0,yellow:1,blue:2,purple:3,green:4,ivory:6});
+function rankResourcePools(resources,eligible,selection='fullest',{positiveOnly=false}={}){
+ const ids=[...new Set(eligible)].filter(id=>Number.isInteger(id)&&id>=0&&id<resources.length&&Number.isFinite(resources[id])&&resources[id]>=0&&(!positiveOnly||resources[id]>0));
+ if(selection==='specified')return ids;
+ if(!['fullest','emptiest'].includes(selection))throw Error('Invalid resource selection');
+ return ids.sort((a,b)=>(selection==='fullest'?resources[b]-resources[a]:resources[a]-resources[b])||a-b);
+}
+function unlockTheftAmount(profile,level,count){
+ if(!Number.isInteger(level)||level<1||level>4||!Number.isInteger(count)||count<0)throw Error('Invalid unlock event');
+ return count*profile.perLock[level-1]+Math.max(0,count-1)*profile.extraPerAdditionalLock[level-1];
+}
+function validateResourceComponent(e){
+ const require=(ok,message)=>{if(!ok)throw Error(message);};
+ const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(obj,k));
+ const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const color=v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ENERGY_COLOR_IDS,v);
+ const common=['component','selection','colors','poolCount'];
+ function reward(r){
+  require(exact(r,['kind','target','perPoint','cap',...(r?.kind==='damage'?['bypassDefense']:[])])&&['damage','heal'].includes(r.kind)&&int(r.perPoint,1,30)&&int(r.cap,1,1000),'Invalid resource impact');
+  if(r.kind==='damage')require(['frontEnemy','selectedEnemy','allEnemies'].includes(r.target)&&typeof r.bypassDefense==='boolean','Invalid resource damage target');
+  else require(['self','selectedAlly','mostWoundedAlly','allLivingAllies'].includes(r.target),'Invalid resource heal target');
+ }
+ switch(e?.component){
+  case 'convertEnergy':
+   require(exact(e,['component','fromColor','toColor','spend','gain'])&&color(e.fromColor)&&color(e.toColor)&&e.fromColor!==e.toColor&&int(e.spend,1,30)&&int(e.gain,1,30),'Invalid energy conversion');
+   return e;
+  case 'transferEnergy':case 'generateEnergy':
+   require(exact(e,[...common,'perPool'])&&int(e.perPool,1,30),'Invalid energy per pool');break;
+  case 'resourceDrain':
+   require(exact(e,[...common,'mode','amount','cap',...(Object.prototype.hasOwnProperty.call(e,'reward')?['reward']:[])])&&['fixed','percent'].includes(e.mode)&&int(e.amount,1,e.mode==='percent'?100:30)&&int(e.cap,1,180),'Invalid resource drain');
+   if(Object.prototype.hasOwnProperty.call(e,'reward'))reward(e.reward);break;
+  case 'resourceImpact':
+   require(exact(e,[...common,'poolOwner','reward'])&&['ally','enemy'].includes(e.poolOwner),'Invalid resource owner');
+   reward(e.reward);break;
+  default:throw Error('Unsupported resource component');
+ }
+ require(['fullest','emptiest','specified'].includes(e.selection)&&Array.isArray(e.colors)&&e.colors.length>=1&&e.colors.length<=6&&Array.from(e.colors).every(color)&&new Set(e.colors).size===e.colors.length&&int(e.poolCount,1,e.colors.length),'Invalid resource pool selection');
+ return e;
+}
+function planResourceComponent(e,ally,enemy){
+ validateResourceComponent(e);
+ const validPool=pool=>Array.isArray(pool)&&Object.values(ENERGY_COLOR_IDS).every(i=>Number.isFinite(pool[i])&&pool[i]>=0);
+ if(!validPool(ally)||!validPool(enemy))throw Error('Invalid live energy pools');
+ if(e.component==='convertEnergy'){
+  const from=ENERGY_COLOR_IDS[e.fromColor],to=ENERGY_COLOR_IDS[e.toColor];
+  return ally[from]>=e.spend?{debits:[{team:'ally',color:from,amount:e.spend}],credits:[{color:to,amount:e.gain}],points:0}:{debits:[],credits:[],points:0};
+ }
+ const source=e.component==='generateEnergy'||e.component==='resourceImpact'&&e.poolOwner==='ally'?ally:enemy;
+ const positiveOnly=e.component!=='generateEnergy';
+ let ids=rankResourcePools(source,e.colors.map(c=>ENERGY_COLOR_IDS[c]),e.selection,{positiveOnly});
+ if(e.component==='resourceDrain'&&e.mode==='percent')ids=ids.filter(i=>Math.floor(source[i]*e.amount/100)>0);
+ ids=ids.slice(0,e.poolCount);
+ const plan={debits:[],credits:[],points:0};
+ let remaining=e.component==='resourceDrain'?e.cap:Infinity;
+ for(const color of ids){
+  if(e.component==='generateEnergy'){plan.credits.push({color,amount:e.perPool});continue;}
+  if(e.component==='resourceImpact'){plan.points+=source[color];continue;}
+  const asked=e.component==='transferEnergy'?e.perPool:e.mode==='percent'?Math.floor(source[color]*e.amount/100):e.amount;
+  const amount=Math.min(source[color],asked,remaining);
+  if(amount<=0)continue;
+  plan.debits.push({team:'enemy',color,amount});plan.points+=amount;remaining-=amount;
+  if(e.component==='transferEnergy')plan.credits.push({color,amount});
+ }
+ return plan;
+}
+function resourceReward(reward,points){
+ const amount=Math.min(reward.cap,Math.floor(points*reward.perPoint));
+ if(amount<=0)return null;
+ return {component:reward.kind,target:reward.target,amount,...(reward.kind==='damage'?{bypassDefense:reward.bypassDefense}:{})};
+}
+/* Phase 2E1: bounded status and formation definitions. */
+function validateStatusComponent(e){
+ const require=(ok,message)=>{if(!ok)throw Error(message);};
+ const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(obj,k));
+ const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const color=v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ENERGY_COLOR_IDS,v);
+ const placement=v=>['selected','random'].includes(v);
+ switch(e?.component){
+  case 'stun':require(exact(e,['component','target','rounds','maxRank'])&&['frontEnemy','selectedEnemy'].includes(e.target)&&int(e.rounds,1,5)&&int(e.maxRank,1,3),'Invalid stun component');break;
+  case 'formationMove':require(exact(e,['component','target','rank'])&&['self','selectedAlly','frontEnemy','selectedEnemy'].includes(e.target)&&int(e.rank,1,3),'Invalid formation move');break;
+  case 'extendCountdown':require(exact(e,['component','ticks','maxRemaining'])&&int(e.ticks,1,4)&&int(e.maxRemaining,1,8),'Invalid countdown extension');break;
+  case 'counterspell':require(exact(e,['component','placement','color','fortified'])&&placement(e.placement)&&color(e.color)&&typeof e.fortified==='boolean','Invalid counterspell component');break;
+  case 'trap':{
+   require(exact(e,['component','placement','duration','maxActive','effect'])&&placement(e.placement)&&int(e.duration,1,5)&&int(e.maxActive,1,3),'Invalid trap component');
+   const t=e.effect;
+   require(exact(t,['kind','amount',...(t?.kind==='drain'?['color']:[])])&&['damage','drain'].includes(t.kind)&&int(t.amount,1,t.kind==='damage'?100:30),'Invalid trap effect');
+   if(t.kind==='drain')require(color(t.color),'Invalid trap color');break;
+  }
+  default:throw Error('Unsupported status component');
+ }
+ return e;
+}
+function formationTarget(lineup,target,selection,actorIndex){
+ if(target==='frontEnemy')return lineup[0];
+ const id=target==='self'?actorIndex:selection;
+ return Number.isInteger(id)&&lineup.includes(id)?id:undefined;
+}
+function countdownAddition(remaining,ticks,maxRemaining){
+ if(!Number.isInteger(remaining)||remaining<=0)return 0;
+ return Math.max(0,Math.min(ticks,maxRemaining-remaining));
+}
+/* Phase 2E2: portable, tile-anchored persistent definitions. */
+function validatePersistentComponent(e){
+ const require=(ok,msg)=>{if(!ok)throw Error(msg);};
+ const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(obj,k));
+ const integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const common=['component','placement','duration'];
+ const target=v=>['self','selectedAlly'].includes(v);
+ const color=v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ENERGY_COLOR_IDS,v);
+ const reward=r=>exact(r,['kind','target','amount'])&&integer(r.amount,1,100)&&
+  (r.kind==='damage'&&['frontEnemy','allEnemies'].includes(r.target)||r.kind==='heal'&&['self','mostWoundedAlly','allLivingAllies'].includes(r.target));
+ require(e&&['selected','random'].includes(e.placement)&&integer(e.duration,1,5),'Invalid persistent placement/duration');
+ switch(e.component){
+  case 'mitigate':require(exact(e,[...common,'target','amount','hits','singleOnly'])&&target(e.target)&&integer(e.amount,1,100)&&integer(e.hits,1,3)&&typeof e.singleOnly==='boolean','Invalid ward');break;
+  case 'intercept':require(exact(e,[...common,'amount'])&&integer(e.amount,0,100),'Invalid interception');break;
+  case 'evasion':require(exact(e,[...common,'target'])&&target(e.target),'Invalid evasion');break;
+  case 'summon':require(exact(e,[...common,'hp','retaliate'])&&integer(e.hp,1,300)&&integer(e.retaliate,0,100),'Invalid phantom summon');break;
+  case 'shareDamage':require(exact(e,[...common,'reduction'])&&integer(e.reduction,0,50),'Invalid damage sharing');break;
+  case 'countdown':require(exact(e,[...common,'timing','reward'])&&['expiry','eachTurn'].includes(e.timing)&&reward(e.reward),'Invalid timed effect');break;
+  case 'tileNetwork':require(exact(e,[...common,'count','reward'])&&integer(e.count,2,5)&&reward(e.reward),'Invalid network');break;
+  case 'refillBias':require(exact(e,[...common,'color','chance'])&&color(e.color)&&integer(e.chance,1,50),'Invalid refill bias');break;
+  default:throw Error('Unsupported persistent component');
+ }
+ return e;
+}
+function persistentRewardAmount(base,live,total){
+ return live>0&&total>0?Math.floor(base*live/total):0;
 }
 /* Hidden traps are overlays, not replacement match colors. */
 function makeTrap({id,owner,triggerTeam,trigger='matched',effect,charges=1,emoji='⚠️'}){
@@ -163,5 +394,6 @@ function triggerTraps(matchedTiles,actingTeam){
  return fired;
 }
 
-return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,rankResourceColor,changeResource,chooseTeamColor,makeTrap,visibleTile,triggerTraps});
+return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,rankResourcePools,unlockTheftAmount,validateResourceComponent,planResourceComponent,resourceReward,validateStatusComponent,formationTarget,countdownAddition,validatePersistentComponent,persistentRewardAmount,makeTrap,visibleTile,triggerTraps});
 });
+
