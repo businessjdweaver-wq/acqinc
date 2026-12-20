@@ -123,6 +123,53 @@ function applyPattern(board,width,height,options){
  }
  return {indices:[...affected],centers,resources};
 }
+/* Phase 2B: validated, character-independent board selection. No UI, payment
+   or combat mutation here; the combat adapter applies these plans. */
+const BOARD_COMPONENTS=Object.freeze({
+ destroyTiles:['collectResources','resolveMatches'],transformTiles:['color','resolveMatches'],
+ lockTiles:[],unlockTiles:[],fortifyTiles:[],amplifySpecials:['amount'],dampenSpecials:['amount'],
+ createSpecials:['special','owner','strength','fortified'],flipSpecials:['owner']
+});
+const BOARD_COLORS=['red','yellow','blue','purple','green','ivory'];
+const BOARD_SPECIALS=['attack','defense','energy'];
+function validateBoardComponent(effect){
+ const require=(ok,message)=>{if(!ok)throw Error(message);};
+ const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(value,k));
+ const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const enumOf=(v,values)=>values.includes(v);
+ const bool=v=>typeof v==='boolean';
+ require(effect&&Object.prototype.hasOwnProperty.call(BOARD_COMPONENTS,effect.component),'Unsupported board component');
+ require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component]]),'Invalid board component fields');
+ const p=effect.pattern,f=effect.filter;
+ require(exact(p,['center','offsets','centers'])&&enumOf(p.center,['selected','random'])&&int(p.centers,1,8)&&Array.isArray(p.offsets)&&int(p.offsets.length,1,81),'Invalid pattern');
+ require(p.offsets.every(o=>exact(o,['x','y'])&&int(o.x,-4,4)&&int(o.y,-4,4))&&new Set(p.offsets.map(o=>o.x+','+o.y)).size===p.offsets.length,'Invalid or duplicate pattern offset');
+ require(exact(f,['tileKind','owner','special','includeLocked','includeFortified'])&&enumOf(f.tileKind,['ordinary','special','anyEligible'])&&enumOf(f.owner,['ally','enemy','any'])&&enumOf(f.special,[...BOARD_SPECIALS,'any'])&&bool(f.includeLocked)&&bool(f.includeFortified),'Invalid tile filter');
+ require(f.tileKind!=='ordinary'||(f.owner==='any'&&f.special==='any'),'Ordinary tiles have no owner or special type');
+ if('color' in effect)require(enumOf(effect.color,BOARD_COLORS),'Unsupported color');
+ if('special' in effect)require(enumOf(effect.special,BOARD_SPECIALS),'Unsupported special');
+ if('owner' in effect)require(enumOf(effect.owner,['ally','enemy']),'Invalid owner');
+ for(const k of ['collectResources','resolveMatches','fortified'])if(k in effect)require(bool(effect[k]),'Invalid '+k);
+ for(const k of ['strength','amount'])if(k in effect)require(int(effect[k],1,100),'Invalid '+k);
+ if(effect.component==='createSpecials')require(f.tileKind!=='special'&&f.owner==='any'&&f.special==='any','Creation requires ordinary targets');
+ if(['amplifySpecials','dampenSpecials','flipSpecials'].includes(effect.component))require(f.tileKind!=='ordinary','Special effect requires special targets');
+ return effect;
+}
+function boardComponentIndices(width,height,effect,{centers=[],random=Math.random}={}){
+ validateBoardComponent(effect);
+ const p=effect.pattern;
+ if(p.center==='selected'&&(!Array.isArray(centers)||centers.length!==p.centers))throw Error('Exactly '+p.centers+' selected centers required');
+ if(p.center==='random'&&centers.length)throw Error('Random pattern cannot accept selected centers');
+ if(p.center==='random')centers=Array.from({length:p.centers},()=>({x:Math.floor(clamp(random(),0,0.999999)*width),y:Math.floor(clamp(random(),0,0.999999)*height)}));
+ return [...new Set(centers.flatMap(c=>patternTargets(width,height,p.offsets,c).map(pos=>pos.y*width+pos.x)))];
+}
+function boardComponentFilter(effect,tile,team='player'){
+ if(!tile||!['player','enemy'].includes(team))return false;
+ const f=effect.filter,other=team==='player'?'enemy':'player';
+ if(tile.locked&&!f.includeLocked||tile.effectFortified&&!f.includeFortified)return false;
+ if(f.tileKind==='ordinary'&&tile.special||f.tileKind==='special'&&!tile.special)return false;
+ if(f.owner!=='any'&&tile.specialOwner!==(f.owner==='ally'?team:other))return false;
+ return f.special==='any'||tile.special===f.special;
+}
 /* Resource colors are numeric keys; ties break by ascending color ID. */
 function rankResourceColor(resources,mode='best',eligible=null){
  const ids=(eligible||Object.keys(resources).map(Number)).map(Number).filter(Number.isInteger).sort((a,b)=>a-b);
@@ -163,5 +210,6 @@ function triggerTraps(matchedTiles,actingTeam){
  return fired;
 }
 
-return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,rankResourceColor,changeResource,chooseTeamColor,makeTrap,visibleTile,triggerTraps});
+return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,rankResourceColor,changeResource,chooseTeamColor,makeTrap,visibleTile,triggerTraps});
 });
+
