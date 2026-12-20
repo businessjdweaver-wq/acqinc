@@ -241,6 +241,78 @@ function chooseTeamColor(teams,side,mode='best',eligible=null){
  if(!teams[side])throw Error('Missing team resources');
  return rankResourceColor(teams[side],mode,eligible);
 }
+/* Phase 2D — resource definitions and deterministic planning. The gray
+   support pool is excluded from new definitions, not from legacy ranking. */
+const ENERGY_COLOR_IDS=Object.freeze({red:0,yellow:1,blue:2,purple:3,green:4,ivory:6});
+function rankResourcePools(resources,eligible,selection='fullest',{positiveOnly=false}={}){
+ const ids=[...new Set(eligible)].filter(id=>Number.isInteger(id)&&id>=0&&id<resources.length&&Number.isFinite(resources[id])&&resources[id]>=0&&(!positiveOnly||resources[id]>0));
+ if(selection==='specified')return ids;
+ if(!['fullest','emptiest'].includes(selection))throw Error('Invalid resource selection');
+ return ids.sort((a,b)=>(selection==='fullest'?resources[b]-resources[a]:resources[a]-resources[b])||a-b);
+}
+function unlockTheftAmount(profile,level,count){
+ if(!Number.isInteger(level)||level<1||level>4||!Number.isInteger(count)||count<0)throw Error('Invalid unlock event');
+ return count*profile.perLock[level-1]+Math.max(0,count-1)*profile.extraPerAdditionalLock[level-1];
+}
+function validateResourceComponent(e){
+ const require=(ok,message)=>{if(!ok)throw Error(message);};
+ const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(obj,k));
+ const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const color=v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ENERGY_COLOR_IDS,v);
+ const common=['component','selection','colors','poolCount'];
+ function reward(r){
+  require(exact(r,['kind','target','perPoint','cap',...(r?.kind==='damage'?['bypassDefense']:[])])&&['damage','heal'].includes(r.kind)&&int(r.perPoint,1,30)&&int(r.cap,1,1000),'Invalid resource impact');
+  if(r.kind==='damage')require(['frontEnemy','selectedEnemy','allEnemies'].includes(r.target)&&typeof r.bypassDefense==='boolean','Invalid resource damage target');
+  else require(['self','selectedAlly','mostWoundedAlly','allLivingAllies'].includes(r.target),'Invalid resource heal target');
+ }
+ switch(e?.component){
+  case 'convertEnergy':
+   require(exact(e,['component','fromColor','toColor','spend','gain'])&&color(e.fromColor)&&color(e.toColor)&&e.fromColor!==e.toColor&&int(e.spend,1,30)&&int(e.gain,1,30),'Invalid energy conversion');
+   return e;
+  case 'transferEnergy':case 'generateEnergy':
+   require(exact(e,[...common,'perPool'])&&int(e.perPool,1,30),'Invalid energy per pool');break;
+  case 'resourceDrain':
+   require(exact(e,[...common,'mode','amount','cap',...(Object.prototype.hasOwnProperty.call(e,'reward')?['reward']:[])])&&['fixed','percent'].includes(e.mode)&&int(e.amount,1,e.mode==='percent'?100:30)&&int(e.cap,1,180),'Invalid resource drain');
+   if(Object.prototype.hasOwnProperty.call(e,'reward'))reward(e.reward);break;
+  case 'resourceImpact':
+   require(exact(e,[...common,'poolOwner','reward'])&&['ally','enemy'].includes(e.poolOwner),'Invalid resource owner');
+   reward(e.reward);break;
+  default:throw Error('Unsupported resource component');
+ }
+ require(['fullest','emptiest','specified'].includes(e.selection)&&Array.isArray(e.colors)&&e.colors.length>=1&&e.colors.length<=6&&Array.from(e.colors).every(color)&&new Set(e.colors).size===e.colors.length&&int(e.poolCount,1,e.colors.length),'Invalid resource pool selection');
+ return e;
+}
+function planResourceComponent(e,ally,enemy){
+ validateResourceComponent(e);
+ const validPool=pool=>Array.isArray(pool)&&Object.values(ENERGY_COLOR_IDS).every(i=>Number.isFinite(pool[i])&&pool[i]>=0);
+ if(!validPool(ally)||!validPool(enemy))throw Error('Invalid live energy pools');
+ if(e.component==='convertEnergy'){
+  const from=ENERGY_COLOR_IDS[e.fromColor],to=ENERGY_COLOR_IDS[e.toColor];
+  return ally[from]>=e.spend?{debits:[{team:'ally',color:from,amount:e.spend}],credits:[{color:to,amount:e.gain}],points:0}:{debits:[],credits:[],points:0};
+ }
+ const source=e.component==='generateEnergy'||e.component==='resourceImpact'&&e.poolOwner==='ally'?ally:enemy;
+ const positiveOnly=e.component!=='generateEnergy';
+ let ids=rankResourcePools(source,e.colors.map(c=>ENERGY_COLOR_IDS[c]),e.selection,{positiveOnly});
+ if(e.component==='resourceDrain'&&e.mode==='percent')ids=ids.filter(i=>Math.floor(source[i]*e.amount/100)>0);
+ ids=ids.slice(0,e.poolCount);
+ const plan={debits:[],credits:[],points:0};
+ let remaining=e.component==='resourceDrain'?e.cap:Infinity;
+ for(const color of ids){
+  if(e.component==='generateEnergy'){plan.credits.push({color,amount:e.perPool});continue;}
+  if(e.component==='resourceImpact'){plan.points+=source[color];continue;}
+  const asked=e.component==='transferEnergy'?e.perPool:e.mode==='percent'?Math.floor(source[color]*e.amount/100):e.amount;
+  const amount=Math.min(source[color],asked,remaining);
+  if(amount<=0)continue;
+  plan.debits.push({team:'enemy',color,amount});plan.points+=amount;remaining-=amount;
+  if(e.component==='transferEnergy')plan.credits.push({color,amount});
+ }
+ return plan;
+}
+function resourceReward(reward,points){
+ const amount=Math.min(reward.cap,Math.floor(points*reward.perPoint));
+ if(amount<=0)return null;
+ return {component:reward.kind,target:reward.target,amount,...(reward.kind==='damage'?{bypassDefense:reward.bypassDefense}:{})};
+}
 /* Hidden traps are overlays, not replacement match colors. */
 function makeTrap({id,owner,triggerTeam,trigger='matched',effect,charges=1,emoji='⚠️'}){
  if(!id||!owner||!triggerTeam||typeof effect!=='object'||effect===null)throw Error('Invalid trap');
@@ -264,6 +336,6 @@ function triggerTraps(matchedTiles,actingTeam){
  return fired;
 }
 
-return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,makeTrap,visibleTile,triggerTraps});
+return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,rankResourcePools,unlockTheftAmount,validateResourceComponent,planResourceComponent,resourceReward,makeTrap,visibleTile,triggerTraps});
 });
 
