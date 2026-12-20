@@ -1,6 +1,6 @@
 # Modular combat power contract — draft 1 (issue #95)
  
-Phase 2A establishes an explicit design boundary, not a new runtime or production importer. Nine board, four direct-impact, five resource and five status components (23 schema-defined components) have tested adapters. 21 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
+Phase 2A establishes an explicit design boundary, not a new runtime or production importer. Nine board, four direct-impact, five resource and five status and eight persistent components (31 schema-defined components) have tested adapters. 13 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
 
 - [Machine-readable registry](power-components.json): component names, bounded parameters, precedent, migration phase, constraints, implementation status.
 - [JSON schema](../schemas/instant-character.schema.json): strict draft 2020-12 design contract; reject unknown keys and operations.
@@ -10,7 +10,7 @@ Phase 2A establishes an explicit design boundary, not a new runtime or productio
 
 ## Design rules
 
-One definition has three powers and each power contains exactly four mastery records. Each mastery explicitly declares cost and ordered effects; values are not implicitly multiplied by mastery. Character-level damage/HP scaling policy is a separate runtime concern; retain existing legacy balance. The first schema is intentionally restricted to active powers. Passive triggers, persistent lifecycles, compound choices and event result references are reserved until their migration phases; do not generate unsupported objects.
+One definition has three powers and each power contains exactly four mastery records. Each mastery explicitly declares cost and ordered effects; values are not implicitly multiplied by mastery. Character-level damage/HP scaling policy is a separate runtime concern; retain existing legacy balance. The first schema is intentionally restricted to active powers. Passive triggers, additional persistent lifecycles, compound choices and event result references are reserved until their migration phases; do not generate unsupported objects.
 
 Pattern coordinates are relative offsets around chosen or random origins. Runtime must clip board edges, deduplicate overlapping affected cells, enforce objective protection and validate targets before spending energy. Selection, filters and resolution are explicit. Scope effects to a source character, power slot, cast and unique runtime instance. Never use display names for logic. No new combat-engine behavior is implied by schema validation. Do not design any effect with side-effectful arbitrary code.
 
@@ -21,7 +21,7 @@ Distinct power IDs and colors, valid references, selected-center count, legal fi
 2. 2C: four direct-impact adapters and three legacy healing data profiles are implemented; see [direct impact adapter](impact-components-phase-2c.md).
 3. 2D: five resource adapters and the Hardened Tumblers mastery profile are implemented; see [resource adapter](resource-components-phase-2d.md).
 4. 2E1: five status and formation adapters implemented, see [status adapter](status-components-phase-2e1.md).
-5. 2E2: add remaining persistent and reactive components from the reserved registry with deterministic tests of effect lifetime and ownership. Add passive/trigger schema only once these exist.
+5. 2E2: eight tile-anchored persistent adapters implemented; see [persistent adapter](persistent-components-phase-2e2.md). Additional passive triggers, sacrifices, debts, movement and conditional logic remain reserved.
 6. 2F: expose validated components through the instant generator and import flow. Support a versioned schema, semantic validation, actionable errors and independent effect instances. Until then, this is design-only.
 
 ## Verification
