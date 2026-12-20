@@ -39,7 +39,8 @@ function capture() {
     if (legacyPower[5]) {
       delete legacyPower[5].patternLevels;
       delete legacyPower[5].healingProfile;
-      if (!Object.keys(legacyPower[5]).length && power[5].healingProfile) legacyPower.pop();
+      delete legacyPower[5].resourceProfile;
+      if (!Object.keys(legacyPower[5]).length && (power[5].healingProfile || power[5].resourceProfile)) legacyPower.pop();
     }
     return {archetype: i, character: c.name, slot: j, power: legacyPower, levels};
   }));
