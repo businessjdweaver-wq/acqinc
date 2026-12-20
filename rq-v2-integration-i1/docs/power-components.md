@@ -4,7 +4,7 @@ Phase 2A establishes an explicit design boundary, not a new runtime or productio
 
 - [Machine-readable registry](power-components.json): component names, bounded parameters, precedent, migration phase, constraints, implementation status.
 - [JSON schema](../schemas/instant-character.schema.json): strict draft 2020-12 design contract; reject unknown keys and operations.
-- [Example](../examples/instant-characters/rune-test.draft.json): three test-only geometric powers, four explicit mastery levels. The existing staged loader does **not** accept this schema.
+- [Example](../examples/instant-characters/rune-test.draft.json): three test-only geometric powers, four explicit mastery levels. The three-star sandbox now has a separate local draft importer. See [generator guide](instant-character-generator.md) and [compound smoke test](../examples/instant-characters/modular-smoke.draft.json).
 - [Legacy audit](legacy-power-audit.md): 78 legacy entries and 20 Wild Magic outcomes.
 - [Baseline test](../tests/legacy-power-baseline.test.cjs): catalog, effective costs, passive flags, pattern progression and Wild Magic tables.
 
@@ -23,7 +23,7 @@ Distinct power IDs and colors, valid references, selected-center count, legal fi
 4. 2E1: five status and formation adapters implemented, see [status adapter](status-components-phase-2e1.md).
 5. 2E2: eight tile-anchored persistent adapters implemented; see [persistent adapter](persistent-components-phase-2e2.md). Additional passive triggers, sacrifices, debts, movement and conditional logic remain reserved.
 6. 2F1: runtime semantic validation and paid combat activation bridge implemented; see [activation coordinator](activation-phase-2f1.md). Imported templates are not yet exposed.
-7. 2F2: wire validated JSON into the three-star sandbox import and party picker; verify approved sprites, collision protection, generator guidance and full browser play.
+7. 2F2: local JSON import and picker integration implemented; see [generator guide](instant-character-generator.md). Browser smoke test and production roster adoption remain pending.
 
 ## Verification
 Run `node --test rq-v2-integration-i1/tests/legacy-power-baseline.test.cjs`.
