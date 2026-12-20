@@ -1305,6 +1305,65 @@ function tileEffect(t,effect){if(!t||!effect||isAshenFire(t))return false;const 
  default:return false;
  }paint(t);return true;
 }
+/* Phase 2B generic pattern adapter. Keep objective/persistent tiles out of
+   this contract; their dedicated lifecycles are not ordinary board effects. */
+function modularBoardEligible(t,effect,who){
+ if(!t||alchemistBurns.has(t.r*8+t.c)||!CARD_MECHANICS.boardComponentFilter(effect,t,who))return false;
+ const special=t.special;
+ if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)))return false;
+ // Use the same ordinary-tile protection inventory, except for the three
+ // generic modifiers that the component filter explicitly permits.
+ if(!RQOrdinaryTile({...t,special:null,locked:false,effectFortified:false},ORDINARY_COLOR_COUNT))return false;
+ switch(effect.component){
+  case 'destroyTiles':return !t.locked;
+  case 'transformTiles':return t.v!==labels.indexOf(effect.color);
+  case 'lockTiles':return !t.locked;
+  case 'unlockTiles':return !!t.locked;
+  case 'fortifyTiles':return !t.effectFortified;
+  case 'amplifySpecials':return !!special;
+  case 'dampenSpecials':return !!special&&Math.max(0,Number(t.specialStrength??1))>0;
+  case 'createSpecials':return ordinaryNewHeroTile(t);
+  case 'flipSpecials':return !!special&&special!=='energy'&&t.specialOwner!==(effect.owner==='ally'?who:who==='player'?'enemy':'player');
+  default:return false;
+ }
+}
+function planModularBoard(effect,who='player',centers=[],random=Math.random){
+ if(!['player','enemy'].includes(who))throw Error('Invalid acting team');
+ const indices=CARD_MECHANICS.boardComponentIndices(8,8,effect,{centers,random});
+ return indices.map(index=>tiles[index]).filter(t=>modularBoardEligible(t,effect,who));
+}
+async function applyModularBoard(effect,who='player',centers=[],random=Math.random){
+ const planned=planModularBoard(effect,who,centers,random);
+ if(!planned.length)return {changed:0,resources:{}};
+ const resources={};let changed=0,removed=0;
+ const owner=effect.owner==='ally'?who:who==='player'?'enemy':'player';
+ for(const t of planned){
+  if(ended||tiles[t.r*8+t.c]!==t||!modularBoardEligible(t,effect,who))continue;
+  let ok=false;
+  switch(effect.component){
+   case 'destroyTiles':
+    if(t.effectFortified){t.effectFortified=false;paint(t);}
+    else{t.el.remove();tiles[t.r*8+t.c]=null;removed++;
+     if(effect.collectResources)resources[t.v]=(resources[t.v]||0)+1;}
+    ok=true;break;
+   case 'transformTiles':ok=tileEffect(t,{type:'transform',color:labels.indexOf(effect.color)});break;
+   case 'lockTiles':ok=tileEffect(t,{type:'lock'});break;
+   case 'unlockTiles':ok=tileEffect(t,{type:'unlock'});break;
+   case 'fortifyTiles':ok=tileEffect(t,{type:'fortify'});break;
+   case 'amplifySpecials':ok=tileEffect(t,{type:'amplify',amount:effect.amount});break;
+   case 'dampenSpecials':ok=tileEffect(t,{type:'dampen',amount:effect.amount});break;
+   case 'createSpecials':
+    ok=tileEffect(t,{type:'create',special:effect.special,owner,strength:effect.strength});
+    if(ok&&effect.fortified)tileEffect(t,{type:'fortify'});break;
+   case 'flipSpecials':t.specialOwner=owner;paint(t);ok=true;break;
+  }
+  if(ok)changed++;
+ }
+ for(const [color,amount] of Object.entries(resources))charge(Number(color),amount,who);
+ if(removed)await settlePatternBoard(who,effect.resolveMatches);
+ else if(changed&&effect.component==='transformTiles'&&effect.resolveMatches)await resolve(who);
+ return {changed,resources};
+}
 /* Card Studio pattern/trap adapter: callable by future card power definitions.
    Legacy t.trap remains a countdown until checkpoint migration is implemented. */
 async function applyCardPattern(config,who='player'){
@@ -1340,7 +1399,7 @@ async function applyCardPattern(config,who='player'){
  if(config.effect==='destroy'){await settlePatternBoard(who);}else if(config.effect==='transform'&&config.resolveMatches!==false){await resolve(who);}
  return result;
 }
-async function settlePatternBoard(who){
+async function settlePatternBoard(who,resolveMatches=true){
  for(let c=0;c<8;c++){
   const fixed=[],falling=[];
   for(let r=7;r>=0;r--){const t=tiles[r*8+c];if(t)(t.locked||t.towerBrazier||t.lumberFire||isAshenFire(t)||t.sluiceGear||t.groveRoot?fixed:falling).push(t);}
@@ -1354,7 +1413,7 @@ async function settlePatternBoard(who){
   }
  }
  await wait(470);
- await resolve(who);
+ if(resolveMatches)await resolve(who);
 }
 function placeCardTrap(tile,definition){
  if(!CARD_MECHANICS||!ordinaryNewHeroTile(tile))throw Error('Trap unavailable');
@@ -4546,14 +4605,13 @@ async function pick(t){
 function progressedPattern(i,j,wide=false){
  const p=party[i].powers[j],n=level(i,j),base=p[5],effect=base.effect;
  if(base.sandboxLevels)return RQSandboxCharacters.pattern(p,n);
+ const {patternLevels,...defaults}=base;
+ if(patternLevels){
+  const data=patternLevels[n-1];
+  return {...defaults,...data,cells:(data.cells||defaults.cells).map(c=>({...c}))};
+ }
  const cells=base.cells.map(c=>({...c}));
- const config={...base,cells};
- if(p[0]==='Pin the Mechanism'){config.cells=n===1?[{x:0,y:0}]:n===2?[{x:0,y:0},{x:1,y:0}]:n===3?[{x:-1,y:0},{x:0,y:0},{x:1,y:0}]:[{x:0,y:0},{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}];return config;}
- if(p[0]==='Raise the Bulwark'){config.effect='create';config.special='defense';config.amount=n>=3?2:1;config.strength=config.amount;config.fortifyCreated=n>=2;config.cells=n===1?[{x:0,y:0}]:n===2?[{x:0,y:0},{x:1,y:0}]:[{x:0,y:0},{x:1,y:0},{x:0,y:1}];config.bulwarkExtraFortify=n>=4;return config;}
- if(p[0]==='Ambush Marker'){config.cells=[{x:0,y:0},{x:1,y:0},{x:-1,y:0},{x:0,y:1}].slice(0,n);config.amount=1;config.fortifyCreated=true;return config;}
- if(p[0]==='Reinforced Guard'){config.cells=[{x:0,y:0},{x:1,y:0},{x:-1,y:0},{x:0,y:1}].slice(0,Math.min(4,n+1));config.amount=[3,3,5,6][n-1];config.fortifyAmplified=n>=3;config.requiredSpecial='defense';return config;}
- if(p[0]==='Ivory Mirage'){config.ordinaryOnly=true;config.cells=n===1?[{x:0,y:0}]:n===2?[{x:0,y:0},{x:0,y:1}]:[{x:0,y:0},{x:0,y:1},{x:1,y:1}];config.randomTransformTiles=n>=4?3:0;return config;}
- if(p[0]==='Release the Catch'||p[0]==='Unsnare'){config.cells=n<=2?[{x:0,y:0}]:[{x:0,y:0},{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}];config.unlockRepeats=n===2?2:n===4?2:1;config.unlockHeal=p[0]==='Unsnare'?[4,5,6,8][n-1]:0;config.unlockDamage=p[0]==='Release the Catch'?[6,8,10,12][n-1]:0;return config;}
+ const config={...defaults,cells};
  if(['amplify','dampen'].includes(effect))config.amount=Number(base.amount)+Math.min(n-1,2)*2;
  else if(n>=2&&['lock','unlock','fortify','create','transform'].includes(effect)){
   if(cells.length===1){cells.push({x:1,y:0});if(n>=3)cells.push({x:-1,y:0});}
@@ -4568,7 +4626,7 @@ function progressedPattern(i,j,wide=false){
 function chooseProgressedPattern(i,j){
  const p=party[i].powers[j],n=level(i,j);
  const run=(wide)=>{const config=progressedPattern(i,j,wide);if(config.centerMode==='selected')chooseCardPatternCenter(config,'player',{i,j});else executeCardPattern(config,'player',{i,j});};
- if(p[5]?.sandboxLevels||n<4||['Pin the Mechanism','Raise the Bulwark','Ambush Marker','Reinforced Guard','Ivory Mirage','Release the Catch','Unsnare'].includes(p[0])){run(false);return;}
+ if(p[5]?.sandboxLevels||p[5]?.patternLevels||n<4){run(false);return;}
  openModal(p[0]+' · Mastery choice','Focused: retain the stronger level-3 effect. Wide: affect additional tiles (amplify/dampen uses a smaller bonus).','Choose before spending energy.',true,()=>run(false));
  const button=document.createElement('button');button.type='button';button.className='btn';button.textContent='Wide effect';button.onclick=()=>{$('modal').classList.add('hidden');run(true);};
  $('modalDesc').appendChild(document.createElement('br'));$('modalDesc').appendChild(button);
