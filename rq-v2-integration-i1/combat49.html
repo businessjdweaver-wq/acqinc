@@ -627,7 +627,7 @@ body.embedded-compact-combat:has(#game:not(.hidden)) #combatHeader,body.embedded
   <div class="row"><button class="btn" type="button" id="sandboxPartyCancel">Cancel</button><button class="btn primary" type="submit">Apply party setup</button></div>
  </form>
 </dialog>
-<div id="modal" class="modal hidden"><div class="dialog"><h3 id="modalTitle"></h3><p id="modalDesc"></p><p class="muted" id="modalCost"></p><div class="row"><button class="btn" id="modalCancel">Cancel</button><button class="btn primary" id="modalActivate">Activate</button></div></div></div><dialog class="sandbox-dialog" id="enemyEnergyDialog" aria-labelledby="enemyEnergyTitle"><h3 id="enemyEnergyTitle">Enemy Details</h3><div id="enemyProfile"></div><h4>Shared team resources</h4><p class="small" id="enemyEnergySource">Shared energy available to the opposing team.</p><div id="enemyEnergyBuckets"></div><h4>Powers</h4><div id="enemyPowers"></div><form method="dialog"><button class="btn">Close</button></form></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>RQRelease.loadScripts("character-catalog.js");</script><script>RQRelease.loadScripts("power-collection.js");</script><script>RQRelease.loadScripts("card-mechanics.js");</script><script>RQRelease.loadScripts("ordinary-tile.js","grimm-hester.js","enemy-powers.js","ashen-captain.js","monster-cleric-illusionist.js","monster-hunt.js","monster-tor-vex.js","canonical-rank-one-enemy-powers.js","grimm-corvin-enemies.js","monster-merrix.js");</script><script>RQRelease.loadScripts("patron-debt.js");</script>
+<div id="modal" class="modal hidden"><div class="dialog"><h3 id="modalTitle"></h3><p id="modalDesc"></p><p class="muted" id="modalCost"></p><div class="row"><button class="btn" id="modalCancel">Cancel</button><button class="btn primary" id="modalActivate">Activate</button></div></div></div><dialog class="sandbox-dialog" id="enemyEnergyDialog" aria-labelledby="enemyEnergyTitle"><h3 id="enemyEnergyTitle">Enemy Details</h3><div id="enemyProfile"></div><h4>Shared team resources</h4><p class="small" id="enemyEnergySource">Shared energy available to the opposing team.</p><div id="enemyEnergyBuckets"></div><h4>Powers</h4><div id="enemyPowers"></div><form method="dialog"><button class="btn">Close</button></form></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>RQRelease.loadScripts("character-catalog.js");</script><script>RQRelease.loadScripts("power-collection.js");</script><script>RQRelease.loadScripts("card-mechanics.js","modular-cast.js");</script><script>RQRelease.loadScripts("ordinary-tile.js","grimm-hester.js","enemy-powers.js","ashen-captain.js","monster-cleric-illusionist.js","monster-hunt.js","monster-tor-vex.js","canonical-rank-one-enemy-powers.js","grimm-corvin-enemies.js","monster-merrix.js");</script><script>RQRelease.loadScripts("patron-debt.js");</script>
 <script>RQRelease.loadScripts("content/registry.js");</script><script>RQRelease.loadScripts("content/sandbox-characters.js");</script><script>RQRelease.loadScripts("minion-waves.js");</script>
 <script>
 window.addEventListener('error',e=>{const box=document.getElementById('combatRuntimeError');if(box){box.hidden=false;box.textContent='Combat startup error: '+(e.message||'Unknown error')+' · line '+(e.lineno||'?')+':'+(e.colno||'?')}});
@@ -938,6 +938,7 @@ function powerPatternPreview(i,j){
  return '<span style="display:flex;flex-direction:column;gap:3px"><small>'+label+'</small><span style="display:grid;grid-template-columns:repeat('+(right-left+1)+',17px);gap:2px">'+html+'</span></span>';}).join('')+'</span>';
 }
 function powerDetail(i,j){const p=party[i].powers[j],n=level(i,j),type=p[4];
+ if(p[4]==='modular-three-star')return p[5].modularLevels[n-1].effects.map(e=>e.component+': '+JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k])=>k!=='component')))).join(' · ');
  if(p[4]==='three-star')return RQSandboxCharacters.describeThreeStar(p,party[i].level,n);
  if(p[5]?.sandboxLevels)return RQSandboxCharacters.describe(p,n);
  const newHeroDetail=RQCharacterCatalog.grimmHesterPowerDetail(p,n);if(newHeroDetail)return newHeroDetail;
@@ -1291,6 +1292,7 @@ function refreshTileIcons(){for(const t of tiles)if(t)paint(t);}
 // Fortify is intentionally separate from numeric amplify/dampen.
 const TILE_EFFECT_TYPES=Object.freeze(['lock','unlock','fortify','amplify','dampen','move','consume','transform','count','create','pattern','trap']);
 const CARD_MECHANICS=window.RQCardMechanics||null;
+const modularCastCoordinator=RQModularCast.coordinator();
 function tileEffect(t,effect){if(!t||!effect||isAshenFire(t))return false;const amount=Math.max(0,Number(effect.amount)||0);
  switch(effect.type){
  case 'lock':if(t.locked)return false;t.locked=true;break;
@@ -2699,10 +2701,10 @@ function generatedEnergyAmount(n){
 }
 /* Phase 2D low-level ally resource adapter. No payment, targeting UI or
    once-per-turn orchestration; this is not a standalone player action. */
-function planModularResource(effect,actorIndex,selection={}){
+function planModularResource(effect,actorIndex,selection={},allyPool=energy){
  CARD_MECHANICS.validateResourceComponent(effect);
  if(ended||puzzleMode||side!=='player'||!party[actorIndex]||!targetable(party[actorIndex]))return null;
- const plan=CARD_MECHANICS.planResourceComponent(effect,energy,enemyEnergy);
+ const plan=CARD_MECHANICS.planResourceComponent(effect,allyPool,enemyEnergy);
  if(effect.component==='convertEnergy'||effect.component==='generateEnergy'){
   if(!plan.credits.some(c=>generatedEnergyAmount(c.amount)>0))return null;
  }
@@ -4866,7 +4868,7 @@ async function animateTargetedPowerTiles(targets,powerName,iconOverride=null){
  await Promise.all(unique.map(t=>animatePowerTile(t,icon)));
 }
 async function animatePowerTile(t,emote='🔎'){if(!t?.el)return Promise.resolve();const marker=document.createElement('span');marker.textContent=emote;marker.setAttribute('aria-hidden','true');marker.style.cssText='position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(24px,5vw,42px);z-index:12;pointer-events:none;filter:drop-shadow(0 2px 3px #000);animation:rqInspectOrbit .48s ease-in-out both';t.el.appendChild(marker);await new Promise(resolve=>setTimeout(resolve,500));marker.remove();}
-async function activateCardPower(i,j){if(heroStunned(party[i])){say(party[i].name+' is stunned.');return;}const type=party[i].powers[j][4];if(type==='three-star')return usePower(i,j);if(type==='card-pattern'){const p=party[i].powers[j],config=p[5];if(!config||busy||ended||side!=='player'||party[i].away||energy[p[1]]<cost(i,j))return;chooseProgressedPattern(i,j);return;}if(isPassivePower(i,j)){say('This is an automatic passive ability.');return;}if(type==='rusk-guide'){if(busy||ended||side!=='player'||energy[party[i].powers[j][1]]<cost(i,j))return;target={i,j,picks:[],remaining:1,paid:false,ruskGuide:true};$('targetPanel').classList.remove('hidden');$('targetText').textContent='Marsh Guide: choose two unlocked tiles within '+party[i].powers[j][5].distance[level(i,j)-1]+' spaces. Cancel is free.';return;}if(type==='rusk-venom'){const maxRank=party[i].powers[j][5].targetRanks[level(i,j)-1];choosePowerEnemyTarget(i,j,1,maxRank);return;}if(type==='vega-archer'){choosePowerEnemyTarget(i,j,1,99);return;}if(type==='enemy-special-burst'&&level(i,j)>=4){openModal('Feed the Chaos · Mastery choice','Deal up to 52 damage or disarm up to four unlocked enemy special tiles or minion countdowns.','No energy spent until you choose.',true,()=>{burstMasteryDisarm=false;usePower(i,j);});const button=document.createElement('button');button.type='button';button.className='btn';button.textContent='Disarm enemy specials';button.onclick=()=>{$('modal').classList.add('hidden');burstMasteryDisarm=true;usePower(i,j);};$('modalDesc').appendChild(document.createElement('br'));$('modalDesc').appendChild(button);return;}if(type==='inspect'){
+async function activateCardPower(i,j){if(heroStunned(party[i])){say(party[i].name+' is stunned.');return;}const type=party[i].powers[j][4];if(type==='three-star'||type==='modular-three-star')return usePower(i,j);if(type==='card-pattern'){const p=party[i].powers[j],config=p[5];if(!config||busy||ended||side!=='player'||party[i].away||energy[p[1]]<cost(i,j))return;chooseProgressedPattern(i,j);return;}if(isPassivePower(i,j)){say('This is an automatic passive ability.');return;}if(type==='rusk-guide'){if(busy||ended||side!=='player'||energy[party[i].powers[j][1]]<cost(i,j))return;target={i,j,picks:[],remaining:1,paid:false,ruskGuide:true};$('targetPanel').classList.remove('hidden');$('targetText').textContent='Marsh Guide: choose two unlocked tiles within '+party[i].powers[j][5].distance[level(i,j)-1]+' spaces. Cancel is free.';return;}if(type==='rusk-venom'){const maxRank=party[i].powers[j][5].targetRanks[level(i,j)-1];choosePowerEnemyTarget(i,j,1,maxRank);return;}if(type==='vega-archer'){choosePowerEnemyTarget(i,j,1,99);return;}if(type==='enemy-special-burst'&&level(i,j)>=4){openModal('Feed the Chaos · Mastery choice','Deal up to 52 damage or disarm up to four unlocked enemy special tiles or minion countdowns.','No energy spent until you choose.',true,()=>{burstMasteryDisarm=false;usePower(i,j);});const button=document.createElement('button');button.type='button';button.className='btn';button.textContent='Disarm enemy specials';button.onclick=()=>{$('modal').classList.add('hidden');burstMasteryDisarm=true;usePower(i,j);};$('modalDesc').appendChild(document.createElement('br'));$('modalDesc').appendChild(button);return;}if(type==='inspect'){
  const lv=level(i,j),threshold=[2,3,4,6][lv-1],power=lv===4?2:1;
  const enemySpecial=q=>!!(q.special&&q.specialOwner==='enemy');
  const objective=q=>(groveMode&&q.groveRoot)||(sluiceMode&&q.sluiceGear)||(loreMode&&q.lore)||(puzzleMode&&!lumbermillMode&&q.hay)||(lumbermillMode&&q.lumberFire);
@@ -5940,6 +5942,116 @@ function threeStarRetaliate(index){
   threeStarEffects.marks.delete(index);damageEnemy(hit,index,{fixedDamage:true});
  }
 }
+/* Phase 2F1: the existing adapters share one guarded paid cast path.
+   Only a future validated modular template can reach this route. */
+function modularCastFingerprint(family,plan,effect,selection){
+ if(!plan||(Array.isArray(plan)&&!plan.length))return null;
+ const refs=[],key=[];
+ if(family==='board'){refs.push(...plan);key.push(...plan.map(t=>t.r*8+t.c));}
+ else if(family==='impact'){refs.push(...plan.map(p=>p.actor));key.push(...plan.map(p=>[p.id,p.amount]));}
+ else if(family==='resource'){
+  key.push(plan);
+  if(effect.reward){
+   const impact=CARD_MECHANICS.resourceReward(effect.reward,plan.points);
+   const targets=impact?planModularImpact(impact,selection.actorIndex,selection):[];
+   if(!targets.length)return null;
+   refs.push(...targets.map(t=>t.actor));key.push(...targets.map(t=>[t.id,t.amount]));
+  }
+ }else if(family==='status'){
+  if(plan.tile)refs.push(plan.tile);
+  if(plan.actor)refs.push(plan.actor);
+  if(plan.destination)refs.push(plan.destination);
+  if(plan.info){refs.push(plan.info.timer);key.push(plan.info.kind,plan.info.remaining);}
+  key.push(plan.id,plan.other,plan.added);
+ }else{
+  refs.push(...plan.chosen);key.push(plan.target,...plan.chosen.map(t=>t.r*8+t.c));
+  if(plan.target!==null)refs.push(party[plan.target]);
+ }
+ return {refs,key:JSON.stringify(key)};
+}
+async function prepareModularCastEffect(effect,i,power,price,ordinal){
+ const f=RQModularCast.family(effect),selection={actorIndex:i},centers=[];
+ const seed=Math.floor(Math.random()*4294967296);
+ const rng=()=>RQModularCast.replayRandom(seed);
+ const target=effect.target||effect.reward?.target;
+ const choose=async(roster,eligible,description)=>{
+  const options=roster.flatMap((a,id)=>a&&eligible(a,id)?[{label:a.name+' · '+a.hp+' HP',value:String(id)}]:[]);
+  if(!options.length)return null;
+  const answer=await malvekChoice(power[0],description,options);
+  return answer===null?null:Number(answer);
+ };
+ if(target==='selectedEnemy'){
+  selection.selectedEnemy=await choose(enemies,(a,id)=>targetable(a)&&(effect.component!=='stun'||livingEnemyLineup().indexOf(id)<effect.maxRank),'Choose enemy for effect '+ordinal);
+  if(selection.selectedEnemy===null)return null;
+ }
+ if(target==='selectedAlly'||effect.component==='intercept'){
+  selection.selectedAlly=await choose(party,(a,id)=>effect.component==='revive'?a.hp<=0:
+   targetable(a)&&(effect.component!=='intercept'||id!==i),'Choose ally for effect '+ordinal);
+  if(selection.selectedAlly===null)return null;
+ }
+ if(f==='board'&&effect.pattern.center==='selected'){
+  const t=await chooseThreeStarTile('Choose pattern center for effect '+ordinal,t=>!!t&&planModularBoard(effect,'player',[{x:t.c,y:t.r}],rng()).length>0);
+  if(!t)return null;
+  centers.push({x:t.c,y:t.r});selection.centerTile=t;
+ }
+ if(effect.component==='extendCountdown'||effect.placement==='selected'){
+  const count=effect.component==='tileNetwork'?effect.count:1,selected=[];
+  for(let n=0;n<count;n++){
+   const t=await chooseThreeStarTile('Choose tile '+(n+1)+' of '+count+' for effect '+ordinal,t=>!!t&&!selected.includes(t)&&
+    (effect.component==='extendCountdown'?!!planModularStatus(effect,i,{tile:t},rng()):ordinaryNewHeroTile(t)));
+   if(!t)return null;selected.push(t);
+  }
+  selection.tile=selected[0];selection.tiles=selected;
+ }
+ const actor=party[i],chosenEnemy=enemies[selection.selectedEnemy],chosenAlly=party[selection.selectedAlly];
+ function plan(paid){
+  if(party[i]!==actor||selection.selectedEnemy!==undefined&&enemies[selection.selectedEnemy]!==chosenEnemy||
+      selection.selectedAlly!==undefined&&party[selection.selectedAlly]!==chosenAlly||
+      selection.centerTile&&tiles[centers[0].y*8+centers[0].x]!==selection.centerTile)return null;
+  if(f==='board')return planModularBoard(effect,'player',centers,rng());
+  if(f==='impact')return planModularImpact(effect,i,selection);
+  if(f==='resource'){
+   const projected=energy.slice();if(!paid)projected[power[1]]-=price;
+   if(projected[power[1]]<0)return null;
+   return planModularResource(effect,i,selection,projected);
+  }
+  if(f==='status')return planModularStatus(effect,i,selection,rng());
+  return planModularPersistent(effect,i,selection,rng());
+ }
+ const fingerprint=modularCastFingerprint(f,plan(false),effect,selection);
+ if(!fingerprint)return null;
+ return {
+  check:paid=>RQModularCast.sameFingerprint(fingerprint,modularCastFingerprint(f,plan(paid),effect,selection)),
+  apply:async()=>{
+   let result;
+   if(f==='board')result=await applyModularBoard(effect,'player',centers,rng());
+   else if(f==='impact')result=await applyModularImpact(effect,i,selection);
+   else if(f==='resource')result=await applyModularResource(effect,i,selection);
+   else if(f==='status')result=await applyModularStatus(effect,i,selection,rng());
+   else result=applyModularPersistent(effect,i,selection,rng());
+   return !!(result.changed||result.applied||result.spent||result.removed||result.gained||result.impact?.applied);
+  }
+ };
+}
+async function runModularThreeStarPower(i,j){
+ const actor=party[i],power=actor?.powers[j],mastery=level(i,j),price=cost(i,j);
+ const active=()=>combatSandbox&&threeStarSandbox&&!ended&&!puzzleMode&&!storeMode&&side==='player'&&
+  party[i]===actor&&actor.starTier===3&&actor.powers[j]===power&&targetable(actor)&&!heroStunned(actor)&&isEquipped(i,j)&&level(i,j)===mastery;
+ if(!power||power[4]!=='modular-three-star'||busy||boardPowerTargetActive()||modularCastCoordinator.active||!active())return;
+ busy=true;
+ try{
+  const result=await modularCastCoordinator.cast(power[5].modularLevels[mastery-1],{
+   available:()=>active()&&energy[power[1]]>=price,
+   prepare:(effect,index)=>prepareModularCastEffect(effect,i,power,price,index+1),
+   commit:()=>commitHeroEnergy(power,price),
+   canResolve:active
+  });
+  if(!result.paid)say(power[0]+': '+(result.error||'cancelled, unavailable or stale selection')+'. No energy spent.');
+  else if(result.status!=='countered')say(power[0]+': '+result.applied+' effect(s) resolved; '+result.skipped+' blocked or invalidated after payment.'+(result.error?' '+result.error:''));
+ }finally{
+  clearThreeStarPick();$('targetPanel').classList.add('hidden');busy=ended;render();
+ }
+}
 async function runThreeStarPower(i,j,enemyIndex){
  const actor=party[i],power=actor.powers[j],price=cost(i,j);
  const available=()=>!busy&&!ended&&side==='player'&&targetable(actor)&&!heroStunned(actor)&&isEquipped(i,j)&&energy[power[1]]>=price;
@@ -6136,6 +6248,7 @@ async function runThreeStarPower(i,j,enemyIndex){
 }
 
 async function usePower(i,j,enemyIndex=null){if(heroStunned(party[i]))return;let p=party[i].powers[j];
+ if(p[4]==='modular-three-star')return runModularThreeStarPower(i,j);
  if(p[4]==='three-star')return runThreeStarPower(i,j,enemyIndex);
  const type=p[4],lv=level(i,j);
  if(type==='immovable-object'){syncTorGrapples();if(busy||ended||side!=='player'||!targetable(party[i])||!isEquipped(i,j)||energy[p[1]]<cost(i,j)||!torGrappleReady(i))return;backgroundTarget={i,j,gripPicks:[]};$('targetPanel').classList.remove('hidden');$('targetText').textContent='Choose '+(lv>=3?'one or two':'one')+' unlocked grip tiles. Cancel is free.';if(lv>=3){const done=document.createElement('button');done.className='btn';done.textContent='Confirm grip';done.onclick=()=>{if(backgroundTarget?.gripPicks?.length)finishTorGrapple(backgroundTarget);};$('targetText').appendChild(done);}return;}
