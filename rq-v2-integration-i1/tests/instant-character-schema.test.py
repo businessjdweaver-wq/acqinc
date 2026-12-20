@@ -39,9 +39,10 @@ class DraftContract(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
         ids = {x["properties"]["component"]["const"] for x in SCHEMA["$defs"]["effect"]["oneOf"]}
         self.assertEqual(ids, set(REGISTRY["components"]))
-        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D", "2E1", "2E2"}})
-        self.assertTrue(all(x["runtimeStatus"] in {"planned", "adapter-tested-import-pending"} for x in REGISTRY["components"].values()))
+        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "sandbox-import-implemented-browser-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D", "2E1", "2E2"}})
+        self.assertTrue(all(x["runtimeStatus"] in {"planned", "sandbox-import-implemented-browser-pending"} for x in REGISTRY["components"].values()))
         validate_draft(SAMPLE)
+        validate_draft(read("examples/instant-characters/modular-smoke.draft.json"))
 
     def test_direct_impact_contract(self):
         valid = [
