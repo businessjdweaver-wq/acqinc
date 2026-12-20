@@ -628,7 +628,7 @@ body.embedded-compact-combat:has(#game:not(.hidden)) #combatHeader,body.embedded
  </form>
 </dialog>
 <div id="modal" class="modal hidden"><div class="dialog"><h3 id="modalTitle"></h3><p id="modalDesc"></p><p class="muted" id="modalCost"></p><div class="row"><button class="btn" id="modalCancel">Cancel</button><button class="btn primary" id="modalActivate">Activate</button></div></div></div><dialog class="sandbox-dialog" id="enemyEnergyDialog" aria-labelledby="enemyEnergyTitle"><h3 id="enemyEnergyTitle">Enemy Details</h3><div id="enemyProfile"></div><h4>Shared team resources</h4><p class="small" id="enemyEnergySource">Shared energy available to the opposing team.</p><div id="enemyEnergyBuckets"></div><h4>Powers</h4><div id="enemyPowers"></div><form method="dialog"><button class="btn">Close</button></form></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>RQRelease.loadScripts("character-catalog.js");</script><script>RQRelease.loadScripts("power-collection.js");</script><script>RQRelease.loadScripts("card-mechanics.js","modular-cast.js");</script><script>RQRelease.loadScripts("ordinary-tile.js","grimm-hester.js","enemy-powers.js","ashen-captain.js","monster-cleric-illusionist.js","monster-hunt.js","monster-tor-vex.js","canonical-rank-one-enemy-powers.js","grimm-corvin-enemies.js","monster-merrix.js");</script><script>RQRelease.loadScripts("patron-debt.js");</script>
-<script>RQRelease.loadScripts("content/registry.js");</script><script>RQRelease.loadScripts("content/sandbox-characters.js");</script><script>RQRelease.loadScripts("minion-waves.js");</script>
+<script>RQRelease.loadScripts("content/registry.js");</script><script>RQRelease.loadScripts("content/modular-drafts.js","content/sandbox-characters.js");</script><script>RQRelease.loadScripts("minion-waves.js");</script>
 <script>
 window.addEventListener('error',e=>{const box=document.getElementById('combatRuntimeError');if(box){box.hidden=false;box.textContent='Combat startup error: '+(e.message||'Unknown error')+' · line '+(e.lineno||'?')+':'+(e.colno||'?')}});
 window.addEventListener('unhandledrejection',e=>{const box=document.getElementById('combatRuntimeError');if(box){box.hidden=false;box.textContent='Combat promise error: '+String(e.reason?.message||e.reason)}});
@@ -683,7 +683,9 @@ if(combatSandbox){
  const itemId=sandboxParams.get('sandboxItem');
  const needsRegistry=usesContent||enemyPartyId!==null||encounterId!==null||itemId!==null;
  if(needsRegistry)$('start').disabled=true;
- const content=needsRegistry?await RQSandboxCharacters.load():null;
+ const allowDrafts=threeStarSandbox&&sandboxParams.get('sandbox')==='1'&&!adventurePreview&&
+  !['adventureAdmission','ticketEncounter','encounter'].some(key=>sandboxParams.has(key));
+ const content=needsRegistry?await RQSandboxCharacters.load({includeModular:allowDrafts}):null;
  sandboxHeroes=content?.heroes||new Map();
  if(itemId!==null){
   const item=content?.magicItems.get(itemId);
@@ -718,7 +720,7 @@ if(combatSandbox){
    (sandboxHeroes.get(id)||catalog[id])?.starTier===(threeStarSandbox?3:2))){
   selectedCharacterIds=selection;
  }else if(usesContent){
-  throw Error('Sandbox character selection is unavailable. Return to the sandbox and choose the party again.');
+  throw Error('Sandbox character selection is unavailable. Return to the sandbox and choose the party again.'+(content?.draftError?' '+content.draftError:''));
  }else if(catalog[12]&&catalog[13]&&catalog[14]){
   selectedCharacterIds=[12,13,14];
  }
@@ -938,7 +940,7 @@ function powerPatternPreview(i,j){
  return '<span style="display:flex;flex-direction:column;gap:3px"><small>'+label+'</small><span style="display:grid;grid-template-columns:repeat('+(right-left+1)+',17px);gap:2px">'+html+'</span></span>';}).join('')+'</span>';
 }
 function powerDetail(i,j){const p=party[i].powers[j],n=level(i,j),type=p[4];
- if(p[4]==='modular-three-star')return p[5].modularLevels[n-1].effects.map(e=>e.component+': '+JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k])=>k!=='component')))).join(' · ');
+ if(p[4]==='modular-three-star')return RQSandboxCharacters.describeModular(p,n);
  if(p[4]==='three-star')return RQSandboxCharacters.describeThreeStar(p,party[i].level,n);
  if(p[5]?.sandboxLevels)return RQSandboxCharacters.describe(p,n);
  const newHeroDetail=RQCharacterCatalog.grimmHesterPowerDetail(p,n);if(newHeroDetail)return newHeroDetail;
@@ -6035,7 +6037,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal){
 }
 async function runModularThreeStarPower(i,j){
  const actor=party[i],power=actor?.powers[j],mastery=level(i,j),price=cost(i,j);
- const active=()=>combatSandbox&&threeStarSandbox&&!ended&&!puzzleMode&&!storeMode&&side==='player'&&
+ const active=()=>combatSandbox&&threeStarSandbox&&sandboxParams.get('sandbox')==='1'&&!adventurePreview&&!['adventureAdmission','ticketEncounter','encounter'].some(key=>sandboxParams.has(key))&&!ended&&!puzzleMode&&!storeMode&&side==='player'&&
   party[i]===actor&&actor.starTier===3&&actor.powers[j]===power&&targetable(actor)&&!heroStunned(actor)&&isEquipped(i,j)&&level(i,j)===mastery;
  if(!power||power[4]!=='modular-three-star'||busy||boardPowerTargetActive()||modularCastCoordinator.active||!active())return;
  busy=true;
