@@ -1,0 +1,27 @@
+# Modular combat power contract — draft 1 (issue #95)
+ 
+Phase 2A establishes an explicit design boundary, not a new runtime or production importer. All 14 schema-defined components are **planned**; 27 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
+
+- [Machine-readable registry](power-components.json): component names, bounded parameters, precedent, migration phase, constraints, implementation status.
+- [JSON schema](../schemas/instant-character.schema.json): strict draft 2020-12 design contract; reject unknown keys and operations.
+- [Example](../examples/instant-characters/rune-test.draft.json): three test-only geometric powers, four explicit mastery levels. The existing staged loader does **not** accept this schema.
+- [Legacy audit](legacy-power-audit.md): 78 legacy entries and 20 Wild Magic outcomes.
+- [Baseline test](../tests/legacy-power-baseline.test.cjs): catalog, effective costs, passive flags, pattern progression and Wild Magic tables.
+
+## Design rules
+
+One definition has three powers and each power contains exactly four mastery records. Each mastery explicitly declares cost and ordered effects; values are not implicitly multiplied by mastery. Character-level damage/HP scaling policy is a separate runtime concern; retain existing legacy balance. The first schema is intentionally restricted to active powers. Passive triggers, persistent lifecycles, compound choices and event result references are reserved until their migration phases; do not generate unsupported objects.
+
+Pattern coordinates are relative offsets around chosen or random origins. Runtime must clip board edges, deduplicate overlapping affected cells, enforce objective protection and validate targets before spending energy. Selection, filters and resolution are explicit. Scope effects to a source character, power slot, cast and unique runtime instance. Never use display names for logic. No new combat-engine behavior is implied by schema validation. Do not design any effect with side-effectful arbitrary code.
+
+Distinct power IDs and colors, valid references, selected-center count, legal filters, energy conversion colors, condition compatibility, and same-turn trigger bounds require semantic validation beyond the structural schema. No incomplete or unsupported power may be accepted by the eventual runtime. Preview, validate and commit as a single paid operation with explicit cancellation semantics; resolve effects in order and report meaningful no-op/counter states. Do not silently skip unknown components.
+
+## Next gates
+1. 2B: implement and test board primitives, typed target validation, pattern filters and explicit resource/cascade policy using existing functions. Preserve all legacy behavior and the existing seven-effect loader.
+2. 2C–2E: add persistent and reactive components from the reserved registry with deterministic tests of effect lifetime and ownership. Add passive/trigger schema only once these exist.
+3. 2F: expose validated components through the instant generator and import flow. Support a versioned schema, semantic validation, actionable errors and independent effect instances. Until then, this is design-only.
+
+## Verification
+Run `node --test rq-v2-integration-i1/tests/legacy-power-baseline.test.cjs`.
+Run `python rq-v2-integration-i1/tests/instant-character-schema.test.py` (requires Python jsonschema).
+Neither test exercises the browser or proves complete combat equivalence.
