@@ -36,7 +36,11 @@ function capture() {
     // Strip only the newly explicit mastery metadata from the legacy definition
     // snapshot; the effective output above must still match all baseline levels.
     const legacyPower = JSON.parse(JSON.stringify(power));
-    if (legacyPower[5]) delete legacyPower[5].patternLevels;
+    if (legacyPower[5]) {
+      delete legacyPower[5].patternLevels;
+      delete legacyPower[5].healingProfile;
+      if (!Object.keys(legacyPower[5]).length && power[5].healingProfile) legacyPower.pop();
+    }
     return {archetype: i, character: c.name, slot: j, power: legacyPower, levels};
   }));
   return JSON.parse(JSON.stringify({powers, wildMagic: context.wildMagic}));
