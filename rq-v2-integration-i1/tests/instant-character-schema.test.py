@@ -37,7 +37,8 @@ class DraftContract(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
         ids = {x["properties"]["component"]["const"] for x in SCHEMA["$defs"]["effect"]["oneOf"]}
         self.assertEqual(ids, set(REGISTRY["components"]))
-        self.assertTrue(all(x["runtimeStatus"] == "planned" for x in REGISTRY["components"].values()))
+        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] == "2B"})
+        self.assertTrue(all(x["runtimeStatus"] in {"planned", "adapter-tested-import-pending"} for x in REGISTRY["components"].values()))
         validate_draft(SAMPLE)
 
     def test_reject_invalid(self):
