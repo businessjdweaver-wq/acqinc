@@ -58,7 +58,7 @@ function setup(effects,initial=[12,4,0,0,0,0,0]){
  const party=[{hp:90,max:100,name:'Caster',starTier:3,powers:[power]}],enemies=[{hp:100,name:'Target'}];
  const energy=initial.slice(),enemyEnergy=[3,2,0,0,0,0,0],logs=[];
  const ctx=vm.createContext({CARD_MECHANICS:card,RQModularCast:M,modularCastCoordinator:M.coordinator(),party,enemies,energy,enemyEnergy,
-  level:()=>1,cost:()=>5,combatSandbox:true,threeStarSandbox:true,ended:false,puzzleMode:false,storeMode:false,side:'player',busy:false,
+  level:()=>1,cost:()=>5,combatSandbox:true,threeStarSandbox:true,sandboxParams:new URLSearchParams("sandbox=1"),adventurePreview:false,ended:false,puzzleMode:false,storeMode:false,side:'player',busy:false,
   targetable:a=>!!a&&a.hp>0&&!a.away,heroStunned:()=>false,isEquipped:()=>true,boardPowerTargetActive:()=>false,
   livingEnemyLineup:()=>[0],frontEnemy:()=>0,damageEnemy:async amount=>{enemies[0].hp-=amount;},healHero:()=>0,
   generatedEnergyAmount:n=>n,charge:(color,n)=>energy[color]+=n,render(){},say:m=>logs.push(m),
