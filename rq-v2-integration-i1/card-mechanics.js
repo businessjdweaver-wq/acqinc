@@ -344,6 +344,33 @@ function countdownAddition(remaining,ticks,maxRemaining){
  if(!Number.isInteger(remaining)||remaining<=0)return 0;
  return Math.max(0,Math.min(ticks,maxRemaining-remaining));
 }
+/* Phase 2E2: portable, tile-anchored persistent definitions. */
+function validatePersistentComponent(e){
+ const require=(ok,msg)=>{if(!ok)throw Error(msg);};
+ const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(obj,k));
+ const integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const common=['component','placement','duration'];
+ const target=v=>['self','selectedAlly'].includes(v);
+ const color=v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ENERGY_COLOR_IDS,v);
+ const reward=r=>exact(r,['kind','target','amount'])&&integer(r.amount,1,100)&&
+  (r.kind==='damage'&&['frontEnemy','allEnemies'].includes(r.target)||r.kind==='heal'&&['self','mostWoundedAlly','allLivingAllies'].includes(r.target));
+ require(e&&['selected','random'].includes(e.placement)&&integer(e.duration,1,5),'Invalid persistent placement/duration');
+ switch(e.component){
+  case 'mitigate':require(exact(e,[...common,'target','amount','hits','singleOnly'])&&target(e.target)&&integer(e.amount,1,100)&&integer(e.hits,1,3)&&typeof e.singleOnly==='boolean','Invalid ward');break;
+  case 'intercept':require(exact(e,[...common,'amount'])&&integer(e.amount,0,100),'Invalid interception');break;
+  case 'evasion':require(exact(e,[...common,'target'])&&target(e.target),'Invalid evasion');break;
+  case 'summon':require(exact(e,[...common,'hp','retaliate'])&&integer(e.hp,1,300)&&integer(e.retaliate,0,100),'Invalid phantom summon');break;
+  case 'shareDamage':require(exact(e,[...common,'reduction'])&&integer(e.reduction,0,50),'Invalid damage sharing');break;
+  case 'countdown':require(exact(e,[...common,'timing','reward'])&&['expiry','eachTurn'].includes(e.timing)&&reward(e.reward),'Invalid timed effect');break;
+  case 'tileNetwork':require(exact(e,[...common,'count','reward'])&&integer(e.count,2,5)&&reward(e.reward),'Invalid network');break;
+  case 'refillBias':require(exact(e,[...common,'color','chance'])&&color(e.color)&&integer(e.chance,1,50),'Invalid refill bias');break;
+  default:throw Error('Unsupported persistent component');
+ }
+ return e;
+}
+function persistentRewardAmount(base,live,total){
+ return live>0&&total>0?Math.floor(base*live/total):0;
+}
 /* Hidden traps are overlays, not replacement match colors. */
 function makeTrap({id,owner,triggerTeam,trigger='matched',effect,charges=1,emoji='⚠️'}){
  if(!id||!owner||!triggerTeam||typeof effect!=='object'||effect===null)throw Error('Invalid trap');
@@ -367,6 +394,6 @@ function triggerTraps(matchedTiles,actingTeam){
  return fired;
 }
 
-return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,rankResourcePools,unlockTheftAmount,validateResourceComponent,planResourceComponent,resourceReward,validateStatusComponent,formationTarget,countdownAddition,makeTrap,visibleTile,triggerTraps});
+return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,rankResourcePools,unlockTheftAmount,validateResourceComponent,planResourceComponent,resourceReward,validateStatusComponent,formationTarget,countdownAddition,validatePersistentComponent,persistentRewardAmount,makeTrap,visibleTile,triggerTraps});
 });
 
