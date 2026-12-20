@@ -39,7 +39,7 @@ class DraftContract(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
         ids = {x["properties"]["component"]["const"] for x in SCHEMA["$defs"]["effect"]["oneOf"]}
         self.assertEqual(ids, set(REGISTRY["components"]))
-        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D", "2E1"}})
+        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D", "2E1", "2E2"}})
         self.assertTrue(all(x["runtimeStatus"] in {"planned", "adapter-tested-import-pending"} for x in REGISTRY["components"].values()))
         validate_draft(SAMPLE)
 
@@ -111,6 +111,37 @@ class DraftContract(unittest.TestCase):
             {**valid[2],"maxRemaining":9}, {**valid[3],"color":"gray"},
             {**valid[4],"maxActive":4}, {**valid[4],"effect":{"kind":"damage","amount":101}},
             {**valid[4],"effect":{"kind":"drain","color":"gray","amount":5}},
+        ]
+        for effect in invalid:
+            instance = copy.deepcopy(SAMPLE)
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            with self.subTest(effect=effect), self.assertRaises(Exception):
+                validate_draft(instance)
+
+    def test_persistent_contract(self):
+        common = {"placement":"selected","duration":3}
+        reward = {"kind":"damage","target":"allEnemies","amount":30}
+        valid = [
+            {"component":"mitigate",**common,"target":"self","amount":12,"hits":2,"singleOnly":False},
+            {"component":"intercept",**common,"amount":0},
+            {"component":"evasion",**common,"target":"selectedAlly"},
+            {"component":"summon",**common,"hp":100,"retaliate":5},
+            {"component":"shareDamage",**common,"reduction":25},
+            {"component":"countdown",**common,"timing":"expiry","reward":reward},
+            {"component":"tileNetwork",**common,"count":3,"reward":reward},
+            {"component":"refillBias",**common,"color":"ivory","chance":25},
+        ]
+        for effect in valid:
+            instance = copy.deepcopy(SAMPLE)
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            validate_draft(instance)
+        invalid = [
+            {**valid[0],"hits":4}, {**valid[0],"singleOnly":1},
+            {**valid[1],"amount":-1}, {**valid[2],"target":"frontEnemy"},
+            {**valid[3],"hp":301}, {**valid[4],"reduction":51},
+            {**valid[5],"reward":{**reward,"target":"self"}},
+            {**valid[6],"count":1}, {**valid[7],"color":"gray"},
+            {**valid[7],"chance":51}, {**valid[0],"duration":0},
         ]
         for effect in invalid:
             instance = copy.deepcopy(SAMPLE)
