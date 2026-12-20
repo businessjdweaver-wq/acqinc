@@ -170,6 +170,60 @@ function boardComponentFilter(effect,tile,team='player'){
  if(f.owner!=='any'&&tile.specialOwner!==(f.owner==='ally'?team:other))return false;
  return f.special==='any'||tile.special===f.special;
 }
+/* Phase 2C: direct impact definitions. Values are explicit per mastery,
+   not automatically scaled by this low-level component layer. */
+function validateImpactComponent(e){
+ const require=(ok,message)=>{if(!ok)throw Error(message);};
+ const exact=(keys)=>e&&typeof e==='object'&&!Array.isArray(e)&&Object.keys(e).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(e,k));
+ const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const amount=v=>int(v,1,1000);
+ switch(e?.component){
+  case 'damage':
+   require(exact(['component','target','amount','bypassDefense',...(e.target==='rankEnemy'?['rank']:[])])&&['frontEnemy','selectedEnemy','rankEnemy','allEnemies'].includes(e.target)&&amount(e.amount)&&typeof e.bypassDefense==='boolean','Invalid damage component');
+   if(e.target==='rankEnemy')require(int(e.rank,1,3),'Invalid enemy rank');break;
+  case 'rankedDamage':
+   require(exact(['component','amounts','bypassDefense'])&&Array.isArray(e.amounts)&&int(e.amounts.length,1,3)&&Array.from(e.amounts).every(amount)&&typeof e.bypassDefense==='boolean','Invalid ranked damage component');break;
+  case 'heal':
+   require(exact(['component','target','amount',...(e.target==='mostWoundedAllies'?['count']:[])])&&['self','selectedAlly','mostWoundedAlly','mostWoundedAllies','allLivingAllies'].includes(e.target)&&amount(e.amount),'Invalid heal component');
+   if(e.target==='mostWoundedAllies')require(int(e.count,1,3),'Invalid wounded ally count');break;
+  case 'revive':
+   require(exact(['component','target','amount'])&&['selectedAlly','firstFallenAlly'].includes(e.target)&&amount(e.amount),'Invalid revive component');break;
+  default:throw Error('Unsupported impact component');
+ }
+ return e;
+}
+function impactTargets(e,{allies=[],enemies=[],enemyLineup=[],actorIndex,selectedAlly,selectedEnemy}={}){
+ validateImpactComponent(e);
+ const living=a=>!!a&&a.hp>0, present=a=>living(a)&&!a.away;
+ if(!present(allies[actorIndex]))return [];
+ const lineup=[...new Set(enemyLineup)].filter(id=>Number.isInteger(id)&&present(enemies[id]));
+ const validAlly=id=>Number.isInteger(id)&&living(allies[id])&&allies[id].hp<allies[id].max;
+ const wounded=()=>allies.map((_,id)=>id).filter(validAlly).sort((a,b)=>allies[a].hp/allies[a].max-allies[b].hp/allies[b].max||a-b);
+ const fallen=id=>Number.isInteger(id)&&!!allies[id]&&allies[id].hp<=0;
+ let ids=[];
+ if(e.component==='rankedDamage')return lineup.slice(0,e.amounts.length).map((id,i)=>({id,amount:e.amounts[i]}));
+ if(e.component==='damage'){
+  if(e.target==='frontEnemy')ids=lineup.slice(0,1);
+  else if(e.target==='rankEnemy')ids=lineup.slice(e.rank-1,e.rank);
+  else if(e.target==='allEnemies')ids=lineup;
+  else if(lineup.includes(selectedEnemy))ids=[selectedEnemy];
+ }else if(e.component==='heal'){
+  if(e.target==='self')ids=validAlly(actorIndex)?[actorIndex]:[];
+  else if(e.target==='selectedAlly')ids=validAlly(selectedAlly)?[selectedAlly]:[];
+  else if(e.target==='mostWoundedAlly')ids=wounded().slice(0,1);
+  else if(e.target==='mostWoundedAllies')ids=wounded().slice(0,e.count);
+  else ids=allies.map((_,id)=>id).filter(validAlly);
+ }else if(e.target==='selectedAlly')ids=fallen(selectedAlly)?[selectedAlly]:[];
+ else ids=allies.map((_,id)=>id).filter(fallen).slice(0,1);
+ return ids.map(id=>({id,amount:e.amount}));
+}
+/* Legacy healing curve: preserve existing fixed amount and capped fortification
+   bonus, while permitting independent mastery values in the power data. */
+function masteryHealing(profile,level,fortifications=0){
+ if(!Number.isInteger(level)||level<1||level>4)throw Error('Invalid mastery level');
+ const base=profile.amounts[level-1],bonus=profile.fortificationBonus;
+ return base+(bonus?Math.min(bonus.cap,Math.max(0,fortifications))*bonus.perTile[level-1]:0);
+}
 /* Resource colors are numeric keys; ties break by ascending color ID. */
 function rankResourceColor(resources,mode='best',eligible=null){
  const ids=(eligible||Object.keys(resources).map(Number)).map(Number).filter(Number.isInteger).sort((a,b)=>a-b);
@@ -210,6 +264,6 @@ function triggerTraps(matchedTiles,actingTeam){
  return fired;
 }
 
-return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,rankResourceColor,changeResource,chooseTeamColor,makeTrap,visibleTile,triggerTraps});
+return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,makeTrap,visibleTile,triggerTraps});
 });
 
