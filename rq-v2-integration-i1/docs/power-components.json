@@ -1,6 +1,6 @@
 {
   "version": "rq-power-components-draft-v1",
-  "note": "Phase 2C: nine board and four direct-impact components have a tested combat adapter; none is certified for character import. Other schema-defined components remain planned.",
+  "note": "Phase 2D: nine board, four direct-impact and five resource components have tested combat adapters; none is certified for character import. Other schema-defined components remain planned.",
   "components": {
     "destroyTiles": {
       "description": "Remove eligible tiles in a pattern.",
@@ -316,19 +316,20 @@
       }
     },
     "transferEnergy": {
-      "description": "Transfer enemy energy to allied pools.",
-      "phase": "2D/2E",
-      "runtimeStatus": "planned",
+      "description": "Transfer energy from enemy pools to matching allied pools.",
+      "phase": "2D",
+      "runtimeStatus": "adapter-tested-import-pending",
       "precedents": [
         "Energy Thief",
         "Hardened Tumblers"
       ],
-      "constraints": "Actual transfer cannot exceed available source; preserve colors.",
+      "constraints": "Transfers actual available energy, skipping empty pools and preserving the color. Theft bypasses generation suppression as existing legacy theft does. Gray support energy is excluded from new effects. For ranked pool selection, ties break by ascending color ID; poolCount cannot exceed the number of allowed colors.",
       "parameters": {
         "selection": {
           "enum": [
             "fullest",
-            "specified"
+            "specified",
+            "emptiest"
           ]
         },
         "colors": {
@@ -360,13 +361,13 @@
       }
     },
     "convertEnergy": {
-      "description": "Exchange allied resource colors.",
-      "phase": "2D/2E",
-      "runtimeStatus": "planned",
+      "description": "Exchange one allied resource color for another.",
+      "phase": "2D",
+      "runtimeStatus": "adapter-tested-import-pending",
       "precedents": [
         "Faustian Bargain"
       ],
-      "constraints": "Additional debit only when explicitly configured; prohibit self-color conversion in semantic validation.",
+      "constraints": "Require the full additional spend, different colors and a positive post-suppression gain. Gain honors suppression. Gray support energy is excluded from new effects. For ranked pool selection, ties break by ascending color ID; poolCount cannot exceed the number of allowed colors.",
       "parameters": {
         "fromColor": {
           "enum": [
@@ -446,6 +447,299 @@
           "maximum": 1000
         }
       }
+    },
+    "generateEnergy": {
+      "description": "Generate energy in selected allied pools.",
+      "phase": "2D",
+      "runtimeStatus": "adapter-tested-import-pending",
+      "precedents": [
+        "Faustian Bargain",
+        "Inspire"
+      ],
+      "constraints": "Emptiest may select zero pools. Generated amount passes through ordinary suppression. Gray support energy is excluded from new effects. For ranked pool selection, ties break by ascending color ID; poolCount cannot exceed the number of allowed colors.",
+      "parameters": {
+        "selection": {
+          "enum": [
+            "fullest",
+            "specified",
+            "emptiest"
+          ]
+        },
+        "colors": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "red",
+              "yellow",
+              "blue",
+              "purple",
+              "green",
+              "ivory"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 6
+        },
+        "poolCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "perPool": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        }
+      }
+    },
+    "resourceDrain": {
+      "description": "Remove a bounded amount or percentage of enemy energy and optionally reward actual removal.",
+      "phase": "2D",
+      "runtimeStatus": "adapter-tested-import-pending",
+      "precedents": [
+        "Withering Blight",
+        "Borrowed Voice"
+      ],
+      "constraints": "Percentage rounds down per pool; total cap, deterministic order. Optional reward uses actual removed quantity, capped, with an eligible HP target before debit. Damage follows normal mitigation. Gray support energy is excluded from new effects. For ranked pool selection, ties break by ascending color ID; poolCount cannot exceed the number of allowed colors.",
+      "parameters": {
+        "selection": {
+          "enum": [
+            "fullest",
+            "specified",
+            "emptiest"
+          ]
+        },
+        "colors": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "red",
+              "yellow",
+              "blue",
+              "purple",
+              "green",
+              "ivory"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 6
+        },
+        "poolCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "mode": {
+          "enum": [
+            "fixed",
+            "percent"
+          ]
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 180
+        },
+        "reward": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "damage"
+                },
+                "target": {
+                  "enum": [
+                    "frontEnemy",
+                    "selectedEnemy",
+                    "allEnemies"
+                  ]
+                },
+                "perPoint": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                },
+                "cap": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "bypassDefense": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "target",
+                "perPoint",
+                "cap",
+                "bypassDefense"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "heal"
+                },
+                "target": {
+                  "enum": [
+                    "self",
+                    "selectedAlly",
+                    "mostWoundedAlly",
+                    "allLivingAllies"
+                  ]
+                },
+                "perPoint": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                },
+                "cap": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                }
+              },
+              "required": [
+                "kind",
+                "target",
+                "perPoint",
+                "cap"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "resourceImpact": {
+      "description": "Damage or heal from an allied or hostile resource snapshot, without spending those resources.",
+      "phase": "2D",
+      "runtimeStatus": "adapter-tested-import-pending",
+      "precedents": [
+        "Withering Blight",
+        "Siphon Life"
+      ],
+      "constraints": "Uses selected pool total before effect, bounded multiplier and cap, normal impact adapter. No recursive triggers or arbitrary formulas. Gray support energy is excluded from new effects. For ranked pool selection, ties break by ascending color ID; poolCount cannot exceed the number of allowed colors.",
+      "parameters": {
+        "selection": {
+          "enum": [
+            "fullest",
+            "specified",
+            "emptiest"
+          ]
+        },
+        "colors": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "red",
+              "yellow",
+              "blue",
+              "purple",
+              "green",
+              "ivory"
+            ]
+          },
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 6
+        },
+        "poolCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "poolOwner": {
+          "enum": [
+            "ally",
+            "enemy"
+          ]
+        },
+        "reward": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "damage"
+                },
+                "target": {
+                  "enum": [
+                    "frontEnemy",
+                    "selectedEnemy",
+                    "allEnemies"
+                  ]
+                },
+                "perPoint": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                },
+                "cap": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "bypassDefense": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "target",
+                "perPoint",
+                "cap",
+                "bypassDefense"
+              ]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "heal"
+                },
+                "target": {
+                  "enum": [
+                    "self",
+                    "selectedAlly",
+                    "mostWoundedAlly",
+                    "allLivingAllies"
+                  ]
+                },
+                "perPoint": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                },
+                "cap": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                }
+              },
+              "required": [
+                "kind",
+                "target",
+                "perPoint",
+                "cap"
+              ]
+            }
+          ]
+        }
+      }
     }
   },
   "reserved": {
@@ -512,11 +806,6 @@
     "resourceThreshold": {
       "phase": "2D",
       "precedents": "Fleet Foot",
-      "runtimeStatus": "reserved"
-    },
-    "resourceDrain": {
-      "phase": "2D",
-      "precedents": "Withering Blight",
       "runtimeStatus": "reserved"
     },
     "debt": {
