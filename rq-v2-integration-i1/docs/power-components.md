@@ -22,7 +22,8 @@ Distinct power IDs and colors, valid references, selected-center count, legal fi
 3. 2D: five resource adapters and the Hardened Tumblers mastery profile are implemented; see [resource adapter](resource-components-phase-2d.md).
 4. 2E1: five status and formation adapters implemented, see [status adapter](status-components-phase-2e1.md).
 5. 2E2: eight tile-anchored persistent adapters implemented; see [persistent adapter](persistent-components-phase-2e2.md). Additional passive triggers, sacrifices, debts, movement and conditional logic remain reserved.
-6. 2F: expose validated components through the instant generator and import flow. Support a versioned schema, semantic validation, actionable errors and independent effect instances. Until then, this is design-only.
+6. 2F1: runtime semantic validation and paid combat activation bridge implemented; see [activation coordinator](activation-phase-2f1.md). Imported templates are not yet exposed.
+7. 2F2: wire validated JSON into the three-star sandbox import and party picker; verify approved sprites, collision protection, generator guidance and full browser play.
 
 ## Verification
 Run `node --test rq-v2-integration-i1/tests/legacy-power-baseline.test.cjs`.
