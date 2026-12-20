@@ -37,9 +37,33 @@ class DraftContract(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
         ids = {x["properties"]["component"]["const"] for x in SCHEMA["$defs"]["effect"]["oneOf"]}
         self.assertEqual(ids, set(REGISTRY["components"]))
-        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] == "2B"})
+        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "adapter-tested-import-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C"}})
         self.assertTrue(all(x["runtimeStatus"] in {"planned", "adapter-tested-import-pending"} for x in REGISTRY["components"].values()))
         validate_draft(SAMPLE)
+
+    def test_direct_impact_contract(self):
+        valid = [
+            {"component":"damage","target":"rankEnemy","rank":2,"amount":24,"bypassDefense":False},
+            {"component":"rankedDamage","amounts":[30,15,5],"bypassDefense":True},
+            {"component":"heal","target":"mostWoundedAllies","count":2,"amount":18},
+            {"component":"revive","target":"firstFallenAlly","amount":20},
+        ]
+        for effect in valid:
+            instance = copy.deepcopy(SAMPLE)
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            validate_draft(instance)
+        invalid = [
+            {**valid[0],"rank":4}, {**valid[0],"target":"frontEnemy"},
+            {k:v for k,v in valid[0].items() if k != "rank"},
+            {**valid[1],"amounts":[1,2,3,4]}, {**valid[1],"amounts":[0]},
+            {**valid[2],"count":0}, {**valid[2],"target":"self"},
+            {**valid[3],"target":"self"}, {**valid[3],"amount":0},
+        ]
+        for effect in invalid:
+            instance = copy.deepcopy(SAMPLE)
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            with self.subTest(effect=effect), self.assertRaises(Exception):
+                validate_draft(instance)
 
     def test_reject_invalid(self):
         cases = [
