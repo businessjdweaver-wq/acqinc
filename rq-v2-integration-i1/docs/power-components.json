@@ -1,6 +1,6 @@
 {
   "version": "rq-power-components-draft-v1",
-  "note": "Phase 2B: nine board components have a tested combat adapter; none is certified for character import. Other schema-defined components remain planned.",
+  "note": "Phase 2C: nine board and four direct-impact components have a tested combat adapter; none is certified for character import. Other schema-defined components remain planned.",
   "components": {
     "destroyTiles": {
       "description": "Remove eligible tiles in a pattern.",
@@ -223,20 +223,21 @@
       }
     },
     "damage": {
-      "description": "Deal damage using existing combat targeting.",
-      "phase": "2D/2E",
-      "runtimeStatus": "planned",
+      "description": "Direct hit to front, chosen, exact rank, or every eligible enemy.",
+      "phase": "2C",
+      "runtimeStatus": "adapter-tested-import-pending",
       "precedents": [
         "Divine Smite",
-        "Hellfire Covenant"
+        "Over the Line"
       ],
-      "constraints": "Single-target vs area semantics, mitigation and defeat must be preserved.",
+      "constraints": "Amount is pre-mitigation and explicit per mastery. Defense bypass skips enemy Defense tile strength only, not evasion, strike modifiers, smoke or other conditions. Front uses interception path; selected/rank are single-target; all is area. rank is required only with rankEnemy, 1 = front. All damage targets must be present.",
       "parameters": {
         "target": {
           "enum": [
             "frontEnemy",
             "selectedEnemy",
-            "allEnemies"
+            "allEnemies",
+            "rankEnemy"
           ]
         },
         "amount": {
@@ -246,31 +247,43 @@
         },
         "bypassDefense": {
           "type": "boolean"
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
         }
       }
     },
     "heal": {
-      "description": "Restore HP to living allies.",
-      "phase": "2D/2E",
-      "runtimeStatus": "planned",
+      "description": "Restore HP to living allies, including a bounded group of most-wounded allies.",
+      "phase": "2C",
+      "runtimeStatus": "adapter-tested-import-pending",
       "precedents": [
         "Mentor\u2019s Promise",
+        "Rallying Cry",
         "Moonlit Benediction"
       ],
-      "constraints": "Clamp to max HP; revival is a different component.",
+      "constraints": "Only living wounded allies; heal clamps at max HP, no revival. Most wounded sorts by HP fraction, ties by party slot. count required only for mostWoundedAllies. Living allies include away allies; a casting ally must be present.",
       "parameters": {
         "target": {
           "enum": [
             "self",
             "selectedAlly",
             "mostWoundedAlly",
-            "allLivingAllies"
+            "allLivingAllies",
+            "mostWoundedAllies"
           ]
         },
         "amount": {
           "type": "integer",
           "minimum": 1,
           "maximum": 1000
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
         }
       }
     },
@@ -386,6 +399,53 @@
           "maximum": 30
         }
       }
+    },
+    "rankedDamage": {
+      "description": "Different explicit damage values for successive living enemy ranks, snapshotted at resolution.",
+      "phase": "2C",
+      "runtimeStatus": "adapter-tested-import-pending",
+      "precedents": [
+        "Jade Breath",
+        "Split damage powers"
+      ],
+      "constraints": "One to three rank amounts, no repeated targeting or replacement-wave targets. Existing area defense semantics.",
+      "parameters": {
+        "amounts": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "minItems": 1,
+          "maxItems": 3
+        },
+        "bypassDefense": {
+          "type": "boolean"
+        }
+      }
+    },
+    "revive": {
+      "description": "Restore a fallen ally to a positive HP amount capped by max HP.",
+      "phase": "2C",
+      "runtimeStatus": "adapter-tested-import-pending",
+      "precedents": [
+        "Moonlit Benediction"
+      ],
+      "constraints": "Only fallen allies; does not reset away state, conditions, energy or turn order. Caster must be living and present.",
+      "parameters": {
+        "target": {
+          "enum": [
+            "selectedAlly",
+            "firstFallenAlly"
+          ]
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
     }
   },
   "reserved": {
@@ -497,11 +557,6 @@
     "formationMove": {
       "phase": "2E",
       "precedents": "Break Formation",
-      "runtimeStatus": "reserved"
-    },
-    "revive": {
-      "phase": "2E",
-      "precedents": "Moonlit Benediction",
       "runtimeStatus": "reserved"
     },
     "conditionalDamage": {
