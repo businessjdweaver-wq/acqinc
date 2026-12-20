@@ -1,6 +1,6 @@
 # Modular combat power contract — draft 1 (issue #95)
  
-Phase 2A establishes an explicit design boundary, not a new runtime or production importer. Nine board, four direct-impact and five resource components (18 of 19 schema-defined components) have tested adapters; stun is planned. 25 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
+Phase 2A establishes an explicit design boundary, not a new runtime or production importer. Nine board, four direct-impact, five resource and five status components (23 schema-defined components) have tested adapters. 21 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
 
 - [Machine-readable registry](power-components.json): component names, bounded parameters, precedent, migration phase, constraints, implementation status.
 - [JSON schema](../schemas/instant-character.schema.json): strict draft 2020-12 design contract; reject unknown keys and operations.
@@ -20,8 +20,9 @@ Distinct power IDs and colors, valid references, selected-center count, legal fi
 1. 2B: nine geometric board components and seven data-driven legacy mastery profiles are implemented and characterized. See [board adapter](board-components-phase-2b.md). Paid casting, shared selection and importer wiring remain pending.
 2. 2C: four direct-impact adapters and three legacy healing data profiles are implemented; see [direct impact adapter](impact-components-phase-2c.md).
 3. 2D: five resource adapters and the Hardened Tumblers mastery profile are implemented; see [resource adapter](resource-components-phase-2d.md).
-4. 2E: add persistent and reactive components from the reserved registry with deterministic tests of effect lifetime and ownership. Add passive/trigger schema only once these exist.
-5. 2F: expose validated components through the instant generator and import flow. Support a versioned schema, semantic validation, actionable errors and independent effect instances. Until then, this is design-only.
+4. 2E1: five status and formation adapters implemented, see [status adapter](status-components-phase-2e1.md).
+5. 2E2: add remaining persistent and reactive components from the reserved registry with deterministic tests of effect lifetime and ownership. Add passive/trigger schema only once these exist.
+6. 2F: expose validated components through the instant generator and import flow. Support a versioned schema, semantic validation, actionable errors and independent effect instances. Until then, this is design-only.
 
 ## Verification
 Run `node --test rq-v2-integration-i1/tests/legacy-power-baseline.test.cjs`.
