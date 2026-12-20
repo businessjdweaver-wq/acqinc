@@ -14,6 +14,7 @@
   }
 
   function describeThreeStar(power,level,mastery) {
+    if(power[4]==='modular-three-star')return describeModular(power,mastery);
     const numeric = power[5].effects.find(([kind,base]) =>
       typeof base === 'number' && ['hit','splash','split','heal','phantom','ward','intercept','mark','dazzle','ash','defense','repair'].includes(kind));
     if (power[5].effects[0][0] === 'phantom') {
@@ -44,7 +45,7 @@
     return response.json();
   }
 
-  async function load() {
+  async function load({includeModular=false}={}) {
     const [manifest, legacyIds, roster] = await Promise.all([
       readJson('content/registry.json'),
       readJson('content/legacy-character-ids.json'),
@@ -91,7 +92,30 @@
         });
       }
     }
-    return { heroes, enemyParties, encounters, magicItems };
+    let draftContext=null,draftError='',drafts=new Map();
+    if(includeModular){
+      draftContext=root.RQModularDrafts.context(heroes,legacyIds,records);
+      try{
+        const rows=root.RQModularDrafts.read(root.localStorage,draftContext);
+        await root.RQModularDrafts.verifySprites(rows,draftContext,checkDraftSprite);
+        drafts=root.RQModularDrafts.templates(rows,draftContext,catalog.tileColorNames);
+        for(const [id,hero] of drafts)heroes.set(id,hero);
+      }catch(error){draftError=error.message;}
+    }
+    return { heroes, enemyParties, encounters, magicItems, draftContext, draftError, drafts };
+
+  }
+
+  async function checkDraftSprite(path){
+    try{
+      const response=await fetch(root.RQRelease.url(path),{method:'HEAD',redirect:'error'});
+      return response.ok&&/^image\/png(?:;|$)/i.test(response.headers.get('Content-Type')||'');
+    }catch{return false;}
+  }
+  function describeModular(power,mastery){
+    return power[5].modularLevels[mastery-1].effects.map(effect=>
+      effect.component.replace(/([A-Z])/g,' $1')+' · '+Object.entries(effect).filter(([key])=>key!=='component')
+        .map(([key,value])=>key+': '+(typeof value==='object'?JSON.stringify(value):String(value))).join(', ')).join(' | ');
   }
 
   function combatTemplate(record, spritePath) {
@@ -155,5 +179,6 @@
     }) };
   }
 
-  root.RQSandboxCharacters = Object.freeze({ load, pattern, describe, seededRandom, resolveMonsterPower, resolveMonsterParty, threeStarHeroes, describeThreeStar, threeStarPresets });
+  root.RQSandboxCharacters = Object.freeze({ load, pattern, describe, seededRandom, resolveMonsterPower, resolveMonsterParty, threeStarHeroes, describeThreeStar, describeModular, checkDraftSprite, threeStarPresets });
 })(window);
+
