@@ -313,6 +313,37 @@ function resourceReward(reward,points){
  if(amount<=0)return null;
  return {component:reward.kind,target:reward.target,amount,...(reward.kind==='damage'?{bypassDefense:reward.bypassDefense}:{})};
 }
+/* Phase 2E1: bounded status and formation definitions. */
+function validateStatusComponent(e){
+ const require=(ok,message)=>{if(!ok)throw Error(message);};
+ const exact=(obj,keys)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(obj,k));
+ const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
+ const color=v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ENERGY_COLOR_IDS,v);
+ const placement=v=>['selected','random'].includes(v);
+ switch(e?.component){
+  case 'stun':require(exact(e,['component','target','rounds','maxRank'])&&['frontEnemy','selectedEnemy'].includes(e.target)&&int(e.rounds,1,5)&&int(e.maxRank,1,3),'Invalid stun component');break;
+  case 'formationMove':require(exact(e,['component','target','rank'])&&['self','selectedAlly','frontEnemy','selectedEnemy'].includes(e.target)&&int(e.rank,1,3),'Invalid formation move');break;
+  case 'extendCountdown':require(exact(e,['component','ticks','maxRemaining'])&&int(e.ticks,1,4)&&int(e.maxRemaining,1,8),'Invalid countdown extension');break;
+  case 'counterspell':require(exact(e,['component','placement','color','fortified'])&&placement(e.placement)&&color(e.color)&&typeof e.fortified==='boolean','Invalid counterspell component');break;
+  case 'trap':{
+   require(exact(e,['component','placement','duration','maxActive','effect'])&&placement(e.placement)&&int(e.duration,1,5)&&int(e.maxActive,1,3),'Invalid trap component');
+   const t=e.effect;
+   require(exact(t,['kind','amount',...(t?.kind==='drain'?['color']:[])])&&['damage','drain'].includes(t.kind)&&int(t.amount,1,t.kind==='damage'?100:30),'Invalid trap effect');
+   if(t.kind==='drain')require(color(t.color),'Invalid trap color');break;
+  }
+  default:throw Error('Unsupported status component');
+ }
+ return e;
+}
+function formationTarget(lineup,target,selection,actorIndex){
+ if(target==='frontEnemy')return lineup[0];
+ const id=target==='self'?actorIndex:selection;
+ return Number.isInteger(id)&&lineup.includes(id)?id:undefined;
+}
+function countdownAddition(remaining,ticks,maxRemaining){
+ if(!Number.isInteger(remaining)||remaining<=0)return 0;
+ return Math.max(0,Math.min(ticks,maxRemaining-remaining));
+}
 /* Hidden traps are overlays, not replacement match colors. */
 function makeTrap({id,owner,triggerTeam,trigger='matched',effect,charges=1,emoji='⚠️'}){
  if(!id||!owner||!triggerTeam||typeof effect!=='object'||effect===null)throw Error('Invalid trap');
@@ -336,6 +367,6 @@ function triggerTraps(matchedTiles,actingTeam){
  return fired;
 }
 
-return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,rankResourcePools,unlockTheftAmount,validateResourceComponent,planResourceComponent,resourceReward,makeTrap,visibleTile,triggerTraps});
+return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,rankResourcePools,unlockTheftAmount,validateResourceComponent,planResourceComponent,resourceReward,validateStatusComponent,formationTarget,countdownAddition,makeTrap,visibleTile,triggerTraps});
 });
 
