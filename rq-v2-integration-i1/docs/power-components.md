@@ -43,3 +43,10 @@ Neither test exercises the browser or proves complete combat equivalence.
 - `summon` optionally accepts `appearance: "construct"` (otherwise phantom) and `fortified: true`. One destruction hit removes fortification; the bond ends normally on expiry, depleted HP or caster knockout, clearing the added armor.
 
 Hale and Vesper use these extensions in the shared three-star sandbox only. Modular board changes, tile-anchored status and persistent placement receive operation-specific pre-effect animation; a sandbox-only paint fallback covers direct legacy tile visual-state mutations. Existing match, line, pattern and volley effects remain in place. Legacy visual coverage is not exhaustively browser-certified.
+
+## Reduced formation extensions (sandbox I1.16.483)
+
+- `rearDamage`: exactly three explicit `amounts` (rank 1, 2, 3) and `bypassDefense`. Targets only the rearmost living enemy; fewer living enemies use their current compacted rank, not the original slot.
+- `formationMove.fallbackStunRounds`: optional integer 1–5, enemy targets only. If no legal swap is available for the target mode, stun the intended enemy instead. A valid swap takes precedence; no fallback on cancellation, stale targets, or when the target already has sufficient stun. Existing formation locks remain intact.
+
+Undertow and Mind Lance use these sandbox extensions. Production roster unchanged; browser verification pending.
