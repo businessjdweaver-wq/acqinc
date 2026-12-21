@@ -172,7 +172,7 @@
       case 'damage':return 'Deal '+e.amount+' damage to '+target(e.target)+defense(e.bypassDefense)+'.';
       case 'rearDamage':return 'Strike the rearmost living enemy for '+e.amounts.map((amount,i)=>amount+' at rank '+(i+1)).join(', ')+' damage'+defense(e.bypassDefense)+'.';
       case 'rankedDamage':return 'Deal '+e.amounts.map((amount,i)=>amount+' to enemy rank '+(i+1)).join(', ')+' in damage'+defense(e.bypassDefense)+'.';
-      case 'heal':return 'Restore up to '+e.amount+' HP to '+target(e.target)+'.';
+      case 'heal':return 'Restore up to '+e.amount+' HP to '+target(e.target)+'.'+(e.retribution?' Deal '+e.retribution.percent+'% of actual HP restored (rounded down) as damage to a chosen enemy'+defense(e.retribution.bypassDefense)+'.':'');
       case 'revive':return 'Revive '+(e.target==='selectedAlly'?'a chosen fallen ally':target(e.target))+' with up to '+e.amount+' HP.';
       case 'stun':return 'Stun '+target(e.target)+(e.target==='selectedEnemy'?' (rank 1–'+e.maxRank+')':'')+' for '+plural(e.rounds,'enemy turn')+'.';
       case 'generateEnergy':return 'Gain '+e.perPool+' energy in '+pools()+(e.poolCount>1?' (each)':'')+'.';
@@ -183,7 +183,7 @@
       case 'formationMove':return 'Swap '+target(e.target)+' with the living character in rank '+e.rank+'.'+(e.fallbackStunRounds?' If no legal swap exists, stun the intended enemy for '+e.fallbackStunRounds+' enemy turn(s) instead.':'');
       case 'extendCountdown':return 'Extend a hostile countdown by up to '+plural(e.ticks,'tick')+' (maximum '+e.maxRemaining+' remaining).';
       case 'counterspell':return 'Place a '+e.color+' '+(e.fortified?'fortified ':'')+'Watcher on '+place+'. Cancels the first enemy power each enemy turn while it survives.';
-      case 'trap':return 'Set a concealed trap on '+place+duration+'. When matched by an enemy, '+(e.effect.kind==='damage'?'deal '+e.effect.amount+' damage':'drain up to '+e.effect.amount+' '+e.effect.color+' enemy energy')+'. Maximum '+plural(e.maxActive,'active trap')+'.';
+      case 'trap':return 'Set up to '+plural(e.count||1,'concealed trap')+' on '+(e.placement==='selected'?'chosen eligible tiles':'random eligible tiles')+duration+'. When each is matched by an enemy, '+(e.effect.kind==='damageAndDrain'?'deal '+e.effect.damage+' damage and drain up to '+e.effect.drain+' energy from its fullest color pool':e.effect.kind==='damage'?'deal '+e.effect.amount+' damage':'drain up to '+e.effect.amount+' '+e.effect.color+' enemy energy')+'. Maximum '+plural(e.maxActive,'active trap')+'.';
       case 'mitigate':return 'Place a ward on '+place+duration+'. Absorb up to '+e.amount+' damage per '+(e.singleOnly?'single-target ':'')+'hit on '+target(e.target)+' for '+plural(e.hits,'hit')+'.';
       case 'intercept':return 'Place an interception anchor on '+place+duration+'. Redirect the next single-target hit on a chosen other ally to yourself, blocking up to '+e.amount+' damage.';
       case 'evasion':return 'Place an evasion anchor on '+place+duration+'. Redirect one single-target hit on '+target(e.target)+' to another eligible ally.';

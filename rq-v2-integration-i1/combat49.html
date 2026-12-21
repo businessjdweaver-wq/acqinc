@@ -1500,6 +1500,7 @@ function modularCountdown(t){
  if(!storeMode&&t.trap>0&&t.trapOwner!=='player'&&(t.independent||!Number.isInteger(t.linkedEnemy)||enemies[t.linkedEnemy]?.hp>0))return {kind:'legacy',timer:t,remaining:t.trap};
  return null;
 }
+function modularTrapPlacementCount(effect,actorIndex){return Math.max(0,Math.min(effect.count||1,effect.maxActive-tiles.filter(t=>t?.hiddenTrap?.modularOwner===actorIndex).length,tiles.filter(ordinaryNewHeroTile).length));}
 function planModularStatus(effect,actorIndex,selection={},random=Math.random){
  CARD_MECHANICS.validateStatusComponent(effect);
  if(ended||puzzleMode||side!=='player'||!party[actorIndex]||!targetable(party[actorIndex]))return null;
@@ -1533,8 +1534,13 @@ function planModularStatus(effect,actorIndex,selection={},random=Math.random){
   return added?{tile,info,added}:null;
  }
  if(effect.component==='counterspell'&&tiles.some(t=>t?.special==='watcher'&&t.specialOwner==='player'))return null;
- if(effect.component==='trap'&&tiles.filter(t=>t?.hiddenTrap?.modularOwner===actorIndex).length>=effect.maxActive)return null;
  const candidates=tiles.filter(ordinaryNewHeroTile);
+ if(effect.component==='trap'){
+  const count=modularTrapPlacementCount(effect,actorIndex);if(!count)return null;
+  const pool=candidates.slice(),chosen=effect.placement==='selected'?(selection.tiles||[selection.tile]):Array.from({length:count},()=>pool.splice(Math.floor(Math.max(0,Math.min(.999999,random()))*pool.length),1)[0]);
+  if(chosen.length!==count||new Set(chosen).size!==count||!chosen.every(t=>candidates.includes(t)))return null;
+  return {tile:chosen[0],chosen};
+ }
  const tile=effect.placement==='selected'?selection.tile:candidates[Math.floor(Math.max(0,Math.min(0.999999,random()))*candidates.length)];
  if(!candidates.includes(tile))return null;
  return {tile};
@@ -1569,10 +1575,11 @@ async function applyModularStatus(effect,actorIndex,selection={},random=Math.ran
   if(effect.fortified)t.effectFortified=true;
   paint(t);changed=1;
  }else if(effect.component==='trap'){
-  const e=effect.effect,t=plan.tile;
-  const trap=placeCardTrap(t,{id:'modular-'+crypto.randomUUID(),owner:'player',triggerTeam:'enemy',
-   effect:e.kind==='damage'?{type:'modular-damage',amount:e.amount}:{type:'modular-drain',color:labels.indexOf(e.color),amount:e.amount},charges:1});
-  trap.duration=effect.duration;trap.modularOwner=actorIndex;paint(t);changed=1;
+  const e=effect.effect;
+  for(const t of plan.chosen){const trap=placeCardTrap(t,{id:'modular-'+crypto.randomUUID(),owner:'player',triggerTeam:'enemy',
+   effect:e.kind==='damageAndDrain'?{type:'modular-damage-drain',damage:e.damage,drain:e.drain}:e.kind==='damage'?{type:'modular-damage',amount:e.amount}:{type:'modular-drain',color:labels.indexOf(e.color),amount:e.amount},charges:1});
+   trap.duration=effect.duration;trap.modularOwner=actorIndex;paint(t);changed++;}
+  say(changed+' concealed trap(s) placed for '+effect.duration+' enemy turns.');
  }
  render();
  if(effect.component==='formationMove'&&changed&&!plan.fallbackStunRounds){
@@ -1606,7 +1613,12 @@ function resolveHiddenTrapMatches(matched,who,dreadBudget){
  for(const t of matched)if(t?.el)paint(t);
  for(const event of events){
   const effect=event.effect||{};
-  if(effect.type==='modular-damage'||effect.type==='modular-drain'){
+  if(effect.type==='modular-damage-drain'){
+   if(ended||event.owner!=='player'||event.targetTeam!=='enemy')continue;
+   const color=cardResourceColor('enemy','best',[0,1,2,3,4,6]);
+   const removed=color===null?0:-CARD_MECHANICS.changeResource(enemyEnergy,color,-effect.drain).delta;
+   say('Snare: '+effect.damage+' damage and '+removed+(removed?' '+labels[color]:'')+' enemy energy drained.');damageEnemy(effect.damage);render();
+  }else if(effect.type==='modular-damage'||effect.type==='modular-drain'){
    if(ended||event.owner!=='player'||event.targetTeam!=='enemy')continue;
    const amount=Math.max(0,Number(effect.amount)||0);
    if(effect.type==='modular-damage')damageEnemy(amount);
@@ -1968,6 +1980,7 @@ function heal(n,all=false){
 function planModularImpact(effect,actorIndex,selection={}){
  CARD_MECHANICS.validateImpactComponent(effect);
  if(ended||puzzleMode||side!=='player')return [];
+ if(effect.retribution&&(!enemies[selection.selectedEnemy]||!targetable(enemies[selection.selectedEnemy])))return [];
  const hostile=['damage','rankedDamage','rearDamage'].includes(effect.component);
  const roster=hostile?enemies:party;
  return CARD_MECHANICS.impactTargets(effect,{allies:party,enemies,enemyLineup:livingEnemyLineup(),actorIndex,
@@ -1977,7 +1990,7 @@ async function applyModularImpact(effect,actorIndex,selection={}){
  const plan=planModularImpact(effect,actorIndex,selection);
  const hostile=['damage','rankedDamage','rearDamage'].includes(effect.component);
  const roster=hostile?enemies:party;
- const caster=party[actorIndex];
+ const caster=party[actorIndex],retributionTarget=effect.retribution?enemies[selection.selectedEnemy]:null;
  const result={applied:0,healed:0,revived:0};
  for(const item of plan){
   // Never damage a replacement enemy that reuses the same slot after a wave.
@@ -2002,6 +2015,10 @@ async function applyModularImpact(effect,actorIndex,selection={}){
    say(actor.name+' revived with '+actor.hp+' HP.');
    result.revived++;result.applied++;
   }
+ }
+ if(effect.retribution&&result.healed>0&&!ended&&side==='player'&&party[actorIndex]===caster&&targetable(caster)&&retributionTarget===enemies[selection.selectedEnemy]&&retributionTarget&&targetable(retributionTarget)){
+  const amount=Math.floor(result.healed*effect.retribution.percent/100);
+  if(amount>0){say('Restored '+result.healed+' HP; retribution deals '+amount+' damage before mitigation.');await damageEnemy(amount,selection.selectedEnemy,{singleTarget:true,bypassDefense:effect.retribution.bypassDefense});result.applied++;}
  }
  // applied counts attempted legal damage hits; damageEnemy may mitigate or
  // redirect them. Do not infer actual HP damage from this count.
@@ -4594,6 +4611,7 @@ function openSpecialTileModal(t){
  else if(t.smoke){const count=tiles.filter(x=>x?.smoke).length;title.textContent='☁ Smoke defense';body.textContent='Selected cloud: 1 defense. Board-wide smoke defense: '+count+' ('+count+' clouds × 1). Smoke disappears when its tile is matched.';}
  else if(t.special){const energyTile=tileMatchEnergy(t)>1,owner=t.specialOwner==='enemy'?'enemy':'player',group=tiles.filter(x=>(energyTile?tileMatchEnergy(x)>1:x?.special===t.special)&&(x.specialOwner==='enemy'?'enemy':'player')===owner),value=tileDisplayStrength(t),total=group.reduce((n,x)=>n+tileDisplayStrength(x),0);title.textContent=(owner==='enemy'?'Enemy ':'Ally ')+(energyTile?'energy':t.special)+' tile';body.textContent=energyTile?'Selected tile: '+value+' '+labels[t.v]+' energy when matched. Board-wide '+(owner==='enemy'?'enemy':'ally')+' energy tile value: '+total+' across '+group.length+' tile(s).':'Selected strength: '+value+'. Board-wide '+t.special+' strength: '+total+' across '+group.length+' tile(s).';}
  else if(t.trap>0){const friendly=t.trapOwner==='player';title.textContent=storeMode?'🪙 Countdown Fee':friendly?'Friendly · Spike Trap':'Enemy · Countdown Complication';body.textContent=storeMode?'Expires in '+t.trap+' turn(s). When it reaches zero, the shopkeeper steals 2 or 3 energy from up to three resource colors. Match the tile to remove it before activation.':friendly?'Friendly spike trap: '+t.trap+' turn(s) remaining. It triggers when an enemy matches the tile; if its countdown expires first, it disappears without triggering.':(t.locked?'Countdown paused while locked. ':'')+t.trap+' enemy turn(s) remaining. At zero, it deals '+trapDamage(t)+' incoming damage (before mitigation) to your front hero'+(t.thornclawFire&&!adventurePreview?' and sets a village building ablaze':'')+'. Match the tile before expiration to prevent activation.';if(Number.isInteger(t.linkedEnemy))body.textContent+=' Linked to '+(enemies[t.linkedEnemy]?.name||'an enemy')+'; removed when that enemy is defeated.';else if(!friendly)body.textContent+=' This hazard is independent of enemy defeat.';}
+ else if(t.hiddenTrap?.owner==='player'&&t.hiddenTrap.effect?.type==='modular-damage-drain'){const trap=t.hiddenTrap;title.textContent='Concealed snare';body.textContent=trap.duration+' enemy turns remaining. Enemy match: '+trap.effect.damage+' damage and drain up to '+trap.effect.drain+' energy from the enemy’s fullest non-gray pool. Allied match or expiry removes the trap without triggering.';}
  else if(t.effectFortified||t.fortified){title.textContent='Fortified tile';body.textContent='Fortification absorbs the first destruction hit. This is not a defense tile and does not provide party-wide damage reduction.';}
  else {const effects=[['corvinEcho','Echo of Terror'],['sporeSlumber','Spore of Slumber'],['sporeBloom','Spore Bloom'],['lumberFire','Fire'],['sluiceGear','Gear'],['sluiceWaterlock','Water lock'],['groveRoot','Root'],['groveVillager','Villager'],['towerBrazier','Brazier'],['trap','Countdown Hazard'],['rat','Rat'],['lore','Lore'],['hay','Hay'],['hiddenTrap','Hidden trap']];const effect=effects.find(([key])=>t[key]);title.textContent=effect?effect[1]:t.locked?'🔒 Locked tile':'Special tile';body.textContent=(effect?'Special tile at row '+(t.r+1)+', column '+(t.c+1)+'.':t.locked?'This tile is fixed in place. '+(t.monsterTemporaryLock?'The enemy lock expires automatically.':'An eligible unlock power can remove the lock.'):'Special tile at row '+(t.r+1)+', column '+(t.c+1)+'.');if(effect&&t.locked)body.textContent+=' This tile is locked.';}
  const modal=$('specialTileModal');modal.classList.remove('hidden');modal.style.display='flex';
@@ -6106,7 +6124,7 @@ function modularCastFingerprint(family,plan,effect,selection){
  if(!plan||(Array.isArray(plan)&&!plan.length&&effect.component!=='lockSelectedTiles'))return null;
  const refs=[],key=[];
  if(family==='board'){refs.push(...plan);key.push(...plan.map(t=>t.r*8+t.c));}
- else if(family==='impact'){refs.push(...plan.map(p=>p.actor));key.push(...plan.map(p=>[p.id,p.amount]));}
+ else if(family==='impact'){refs.push(...plan.map(p=>p.actor));key.push(...plan.map(p=>[p.id,p.amount]));if(effect.retribution){refs.push(enemies[selection.selectedEnemy]);key.push(selection.selectedEnemy);}}
  else if(family==='resource'){
   key.push(plan);
   if(effect.reward){
@@ -6117,6 +6135,7 @@ function modularCastFingerprint(family,plan,effect,selection){
   }
  }else if(family==='status'){
   if(plan.tile)refs.push(plan.tile);
+  if(plan.chosen){refs.push(...plan.chosen);key.push(...plan.chosen.map(t=>t.r*8+t.c));}
   if(plan.actor)refs.push(plan.actor);
   if(plan.destination)refs.push(plan.destination);
   if(plan.info){refs.push(plan.info.timer);key.push(plan.info.kind,plan.info.remaining);}
@@ -6204,7 +6223,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
   if(answer===null)return null;
   if(selected)selection[hostile?'selectedEnemy':'selectedAlly']=Number(answer);
  }
- if(target==='selectedEnemy'&&effect.component!=='formationMove'){
+ if((target==='selectedEnemy'||effect.retribution?.target==='selectedEnemy')&&effect.component!=='formationMove'){
   selection.selectedEnemy=await choose(enemies,(a,id)=>targetable(a)&&(effect.component!=='stun'||livingEnemyLineup().indexOf(id)<effect.maxRank),effect.component==='stun'?'Choose an enemy to stun for '+effect.rounds+' enemy turn(s).':'Choose an enemy for '+power[0]+'.');
   if(selection.selectedEnemy===null)return null;
  }
@@ -6224,7 +6243,8 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
   centers.push({x:t.c,y:t.r});selection.centerTile=t;
  }
  if(effect.component==='extendCountdown'||effect.placement==='selected'){
-  const count=effect.component==='tileNetwork'?effect.count:1,selected=[];
+  const count=effect.component==='tileNetwork'?effect.count:effect.component==='trap'?modularTrapPlacementCount(effect,i):1,selected=[];
+  if(!count){say('No room for another trap. No energy spent.');return null;}
   for(let n=0;n<count;n++){
    const t=await chooseThreeStarTile(effect.component==='extendCountdown'?'Choose enemy countdown to extend by up to '+effect.ticks+' turn(s), maximum '+effect.maxRemaining+'.':'Choose tile '+(n+1)+' of '+count+' for '+power[0],t=>!!t&&!selected.includes(t)&&
     (effect.component==='extendCountdown'?!!planModularStatus(effect,i,{tile:t},rng()):ordinaryNewHeroTile(t)),selected,
@@ -6259,7 +6279,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
    else if(f==='impact')result=await applyModularImpact(effect,i,selection);
    else if(f==='resource')result=await applyModularResource(effect,i,selection,power[0],allowEmptyDrain);
    else if(f==='status'){
-    if(['counterspell','trap'].includes(effect.component)){const plan=planModularStatus(effect,i,selection,rng());if(plan?.tile){await animateModularBoardTiles([plan.tile],{component:'createSpecials'});if(!RQModularCast.sameFingerprint(fingerprint,modularCastFingerprint(f,planModularStatus(effect,i,selection,rng()),effect,selection)))return false;}}
+    if(['counterspell','trap'].includes(effect.component)){const plan=planModularStatus(effect,i,selection,rng());if(plan?.tile){await animateModularBoardTiles(plan.chosen||[plan.tile],{component:'createSpecials'});if(!RQModularCast.sameFingerprint(fingerprint,modularCastFingerprint(f,planModularStatus(effect,i,selection,rng()),effect,selection)))return false;}}
     result=await applyModularStatus(effect,i,selection,rng());
    }else{const plan=planModularPersistent(effect,i,selection,rng());if(plan){await animateModularBoardTiles(plan.chosen,{component:'summon',appearance:effect.appearance});if(!RQModularCast.sameFingerprint(fingerprint,modularCastFingerprint(f,planModularPersistent(effect,i,selection,rng()),effect,selection)))return false;}result=applyModularPersistent(effect,i,selection,rng());}
    return !!(result.changed||result.applied||result.spent||result.removed||result.gained||result.impact?.applied||result.optionalNoop);

@@ -225,8 +225,9 @@ function validateImpactComponent(e){
   case 'rankedDamage':
    require(exact(['component','amounts','bypassDefense'])&&Array.isArray(e.amounts)&&int(e.amounts.length,1,3)&&Array.from(e.amounts).every(amount)&&typeof e.bypassDefense==='boolean','Invalid ranked damage component');break;
   case 'heal':
-   require(exact(['component','target','amount',...(e.target==='mostWoundedAllies'?['count']:[])])&&['self','selectedAlly','mostWoundedAlly','mostWoundedAllies','allLivingAllies'].includes(e.target)&&amount(e.amount),'Invalid heal component');
-   if(e.target==='mostWoundedAllies')require(int(e.count,1,3),'Invalid wounded ally count');break;
+   require(exact(['component','target','amount',...(e.target==='mostWoundedAllies'?['count']:[]),...(Object.prototype.hasOwnProperty.call(e,'retribution')?['retribution']:[])])&&['self','selectedAlly','mostWoundedAlly','mostWoundedAllies','allLivingAllies'].includes(e.target)&&amount(e.amount),'Invalid heal component');
+   if(e.target==='mostWoundedAllies')require(int(e.count,1,3),'Invalid wounded ally count');
+   if(Object.prototype.hasOwnProperty.call(e,'retribution')){const r=e.retribution;require(r&&typeof r==='object'&&!Array.isArray(r)&&Object.keys(r).length===3&&r.target==='selectedEnemy'&&int(r.percent,1,100)&&typeof r.bypassDefense==='boolean','Invalid healing retribution');}break;
   case 'revive':
    require(exact(['component','target','amount'])&&['selectedAlly','firstFallenAlly'].includes(e.target)&&amount(e.amount),'Invalid revive component');break;
   default:throw Error('Unsupported impact component');
@@ -371,10 +372,12 @@ function validateStatusComponent(e){
   case 'extendCountdown':require(exact(e,['component','ticks','maxRemaining'])&&int(e.ticks,1,4)&&int(e.maxRemaining,1,8),'Invalid countdown extension');break;
   case 'counterspell':require(exact(e,['component','placement','color','fortified'])&&placement(e.placement)&&color(e.color)&&typeof e.fortified==='boolean','Invalid counterspell component');break;
   case 'trap':{
-   require(exact(e,['component','placement','duration','maxActive','effect'])&&placement(e.placement)&&int(e.duration,1,5)&&int(e.maxActive,1,3),'Invalid trap component');
+   const hasCount=Object.prototype.hasOwnProperty.call(e,'count');
+   require(exact(e,['component','placement','duration','maxActive','effect',...(hasCount?['count']:[])])&&placement(e.placement)&&int(e.duration,1,5)&&int(e.maxActive,1,3)&&(!hasCount||int(e.count,1,e.maxActive)),'Invalid trap component');
    const t=e.effect;
-   require(exact(t,['kind','amount',...(t?.kind==='drain'?['color']:[])])&&['damage','drain'].includes(t.kind)&&int(t.amount,1,t.kind==='damage'?100:30),'Invalid trap effect');
-   if(t.kind==='drain')require(color(t.color),'Invalid trap color');break;
+   if(t?.kind==='damageAndDrain')require(exact(t,['kind','damage','drain'])&&int(t.damage,1,100)&&int(t.drain,1,30),'Invalid compound trap effect');
+   else {require(exact(t,['kind','amount',...(t?.kind==='drain'?['color']:[])])&&['damage','drain'].includes(t.kind)&&int(t.amount,1,t.kind==='damage'?100:30),'Invalid trap effect');
+   if(t.kind==='drain')require(color(t.color),'Invalid trap color');}break;
   }
   default:throw Error('Unsupported status component');
  }
