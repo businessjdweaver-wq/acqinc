@@ -92,9 +92,19 @@
         });
       }
     }
-    let draftContext=null,draftError='',drafts=new Map();
+    let draftContext=null,draftError='',drafts=new Map(),publishedDrafts=new Map(),publishedDraftError='';
     if(includeModular){
       draftContext=root.RQModularDrafts.context(heroes,legacyIds,records);
+      try{
+        const rows=root.RQModularDrafts.validate(await readJson('content/three-star-redesign-drafts.json'),draftContext);
+        await root.RQModularDrafts.verifySprites(rows,draftContext,checkDraftSprite);
+        publishedDrafts=root.RQModularDrafts.templates(rows,draftContext,catalog.tileColorNames);
+        for(const [id,hero] of publishedDrafts){
+          hero.name=hero.name.replace(/^Draft · /,'Redesign · ');
+          heroes.set(id,hero);
+          draftContext.reserved.add(id);
+        }
+      }catch(error){publishedDraftError=error.message;}
       try{
         const rows=root.RQModularDrafts.read(root.localStorage,draftContext);
         await root.RQModularDrafts.verifySprites(rows,draftContext,checkDraftSprite);
@@ -102,7 +112,7 @@
         for(const [id,hero] of drafts)heroes.set(id,hero);
       }catch(error){draftError=error.message;}
     }
-    return { heroes, enemyParties, encounters, magicItems, draftContext, draftError, drafts };
+    return { heroes, enemyParties, encounters, magicItems, draftContext, draftError, drafts, publishedDrafts, publishedDraftError };
 
   }
 

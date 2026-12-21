@@ -52,21 +52,29 @@ test('sandbox routes load modular modules in order and combat explicitly exclude
 test('real sandbox loader injects validated drafts only on explicit opt-in, with actual mastery preview',async()=>{
  const storage=memory();await D.stage(JSON.stringify(clone()),storage,ctx,good);
  const calls=[];
+ const shared=require('../content/three-star-redesign-drafts.json');let failShared=false;
  const window={RQCharacterCatalog:{tileColorNames:colors},RQThreeStar:roster,RQModularDrafts:D,localStorage:storage,
   RQRelease:{url:p=>p},RQContentRegistry:{planRegistry:()=>[],approvedSpritePaths:()=>new Map(),loadRegistry:()=>new Map(),creatureSizeMetadata:()=>({})}};
  const response=async(path,options)=>{
   calls.push([path,options?.method||'GET']);
-  return {ok:true,headers:{get:()=>path.endsWith('.png')?'image/png':'application/json'},json:async()=>path.includes('legacy-character-ids')?['mira','soma']:{}};
+  if(failShared&&path.includes('three-star-redesign-drafts'))return {ok:false,status:503};
+  return {ok:true,headers:{get:()=>path.endsWith('.png')?'image/png':'application/json'},json:async()=>path.includes('legacy-character-ids')?['mira','soma']:path.includes('three-star-redesign-drafts')?shared:{}};
  };
  vm.runInNewContext(fs.readFileSync(require.resolve('../content/sandbox-characters.js'),'utf8'),{window,fetch:response});
  const ordinary=await window.RQSandboxCharacters.load();
- assert.equal(ordinary.heroes.has(sample.id),false);assert.equal(calls.some(c=>c[1]==='HEAD'),false);
+ assert.equal(ordinary.heroes.has(sample.id),false);assert.equal(ordinary.publishedDrafts.size,0);assert.equal(calls.some(c=>c[0].includes('three-star-redesign-drafts')),false);assert.equal(calls.some(c=>c[1]==='HEAD'),false);
  const imported=await window.RQSandboxCharacters.load({includeModular:true});
  const hero=imported.heroes.get(sample.id);
+ assert.equal(imported.publishedDrafts.size,20);
+ for(const row of shared){C.validateCharacter(row);const redesign=imported.heroes.get(row.id);assert.ok(redesign);assert.match(redesign.name,/^Redesign · /);assert.equal(redesign.spriteKey,row.spriteKey);assert.equal(redesign.max,row.baseHp);assert.equal(redesign.powers.length,3);assert.ok(imported.draftContext.reserved.has(row.id));}
+ assert.throws(()=>D.validate([shared[0]],imported.draftContext),/already exists/);
  assert.equal(imported.drafts.size,1);assert.ok(hero);assert.equal(hero.powers[0][5].costs[3],5);
  assert.match(window.RQSandboxCharacters.describeThreeStar(hero.powers[0],200,4),/damage.*generate Energy/);
  assert.ok(calls.some(c=>c[1]==='HEAD'&&c[0].endsWith('rqv2-soma-idle.png')));
  storage.setItem(D.KEY,'invalid JSON');
  const malformed=await window.RQSandboxCharacters.load({includeModular:true});
- assert.equal(malformed.heroes.size,20);assert.equal(malformed.drafts.size,0);assert.match(malformed.draftError,/Invalid JSON/);
+ assert.equal(malformed.heroes.size,40);assert.equal(malformed.publishedDrafts.size,20);assert.equal(malformed.drafts.size,0);assert.match(malformed.draftError,/Invalid JSON/);
+ D.clear(storage);const cleared=await window.RQSandboxCharacters.load({includeModular:true});assert.equal(cleared.publishedDrafts.size,20);assert.equal(cleared.drafts.size,0);
+ await D.stage(JSON.stringify(clone()),storage,ctx,good);failShared=true;
+ const unavailable=await window.RQSandboxCharacters.load({includeModular:true});assert.equal(unavailable.publishedDrafts.size,0);assert.equal(unavailable.drafts.size,1);assert.match(unavailable.publishedDraftError,/503/);
 });
