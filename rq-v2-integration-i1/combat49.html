@@ -372,6 +372,7 @@
 .support-prep{margin-top:10px}.support-prep-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.support-prep-slot{display:flex;flex-direction:column;gap:5px;min-width:0;padding:9px;border:1px solid #536b87;border-radius:9px;background:#17263b}.support-prep-slot>span{font-weight:700;font-size:12px}.support-prep-slot select{width:100%;min-width:0;background:#293d57;color:#fff;border:1px solid #6982a1;border-radius:6px;padding:7px 3px;font-size:12px}.support-prep-slot small{color:#c5d1e0;font-size:11px;line-height:1.35}@media(max-width:560px){.support-prep-cards{grid-template-columns:1fr}.support-prep-slot{display:grid;grid-template-columns:52px 1fr;align-items:center}.support-prep-slot small{grid-column:2}}
 
 /* v1.16.99: inline targeting replaces the panel below the board */
+.tile.rq-target-eligible{outline:2px solid #8ce9db!important;outline-offset:-3px}.tile.rq-target-chosen{outline:3px solid #ffdf74!important;outline-offset:-3px}.tile.rq-target-ineligible{filter:brightness(.64)}
 #targetPanel{display:none!important}.boardlabel{display:flex;align-items:center;gap:7px;flex-wrap:nowrap}.boardlabel #inlineTargetText{flex:1;min-width:0;font-size:clamp(11px,2.8vw,14px);line-height:1.2}.boardlabel #inlineCancelTarget{flex:none;padding:6px 9px;font-size:12px}.boardlabel #status{min-width:0}.boardlabel #inlineTargetText.hidden,.boardlabel #inlineCancelTarget.hidden,.boardlabel #status.hidden{display:none!important}
 
 /* v1.16.99 optional sprite preview: no effect on combat logic */
@@ -3941,7 +3942,7 @@ function createCombatMonsterHandlers(ledger){
   addCountdown:(a,p,t)=>{
    const display=remaining=>{t.el.dataset.monsterCountdown=String(remaining);};
    const cleanup=reason=>{
-    delete t.el.dataset.monsterCountdown;delete t.threeStarDelayed;
+    delete t.el.dataset.monsterCountdown;delete t.monsterCountdownName;delete t.threeStarDelayed;
     const refund=t.irisExtension||0;delete t.irisExtension;
     if(tiles.includes(t)){t.locked=false;paint(t);}
     if(reason==='expired'&&!ended){
@@ -3954,7 +3955,7 @@ function createCombatMonsterHandlers(ledger){
    };
    if(ledger.add({owner:a,target:t,kind:'countdown',duration:p.duration,amount:p.amount,
     valid:()=>tiles.includes(t),onChange:display,cleanup})){
-    t.locked=true;display(p.duration);paint(t);render();
+    t.monsterCountdownName=p.name;t.locked=true;display(p.duration);paint(t);render();
    }
   },
 
@@ -4521,19 +4522,20 @@ $('closeTileInspector').onclick=()=>{$('tileInspector').classList.add('hidden');
 let swipeGesture=null,suppressSwipeClick=false;
 const SWIPE_THRESHOLD=23;
 let specialHoldTimer=null,specialHoldTriggered=false;
-function isInspectableSpecial(t){return !!(t&&(t.threeStarStatus||t.minionCountdown||t.corvinEcho||t.smoke||t.special||t.effectFortified||t.fortified||t.sporeSlumber||t.sporeBloom||t.lumberFire||isAshenFire(t)||t.sluiceGear||t.sluiceWaterlock||t.groveRoot||t.groveVillager||t.towerBrazier||t.trap||t.rat||t.lore||t.hay||t.hiddenTrap));}
+function isInspectableSpecial(t){return !!(t&&(t.threeStarStatus||t.minionCountdown||t.el?.dataset.monsterCountdown||t.locked||t.corvinEcho||t.smoke||t.special||t.effectFortified||t.fortified||t.sporeSlumber||t.sporeBloom||t.lumberFire||isAshenFire(t)||t.sluiceGear||t.sluiceWaterlock||t.groveRoot||t.groveVillager||t.towerBrazier||t.trap||t.rat||t.lore||t.hay||t.hiddenTrap));}
 function dismissSpecialTileModal(){const modal=$('specialTileModal');modal.classList.add('hidden');modal.style.display='none';}
 function boardPowerTargetActive(){return !!(pendingCardPattern||threeStarPick||target||convertTarget||lineTarget||backgroundTarget||supportTarget||ashenBrigadeTarget||lumberTarget||merrixLightningTarget||enemyTarget);}
 function openSpecialTileModal(t){
- if(boardPowerTargetActive()||!isInspectableSpecial(t))return;
+ if(!tiles.includes(t)||!isInspectableSpecial(t))return;
  const title=$('specialTileModalTitle'),body=$('specialTileModalBody');
  if(t.threeStarStatus){const cd=t.threeStarStatus;title.textContent=(cd.appearance==='construct'?'🤖 ':'⏳ ')+cd.name;body.textContent=''+cd.remaining+' enemy turn(s) remaining. '+(t.locked?'Countdown paused while locked. ':'')+(cd.modularId?modularPersistentDescription(cd):cd.kind==='ash'?'On expiry, restore up to '+cd.amount+' HP to the most wounded ally. ':'The effect can end early when used. ')+'Matching or removing the tile ends the effect.';}
+ else if(t.el?.dataset.monsterCountdown){const cd=monsterStatusLedger?.active('countdown',t)[0];if(!cd)return;title.textContent='⚔ '+(t.monsterCountdownName||'Enemy countdown')+' · '+cd.owner.name;body.textContent=cd.remaining+' enemy turn(s) remaining. On expiry: '+cd.amount+' incoming damage to your party (before mitigation). This tile starts locked; locking does not pause this countdown. Defeat its owner or use a compatible disarm power to cancel it.';}
  else if(t.minionCountdown){const cd=t.minionCountdown;title.textContent='⏳ '+cd.power.name+' · '+(enemies[cd.owner]?.name||'Minion');body.textContent=(t.locked?'Paused while locked. ':'')+'Detonates in '+cd.remaining+' enemy turn(s). '+RQMinionWaves.describe(cd.power,labels)+' Match or remove this tile, defeat its owner, or counterspell the activation to prevent it.';}
  else if(t.smoke){const count=tiles.filter(x=>x?.smoke).length;title.textContent='☁ Smoke defense';body.textContent='Selected cloud: 1 defense. Board-wide smoke defense: '+count+' ('+count+' clouds × 1). Smoke disappears when its tile is matched.';}
  else if(t.special){const energyTile=tileMatchEnergy(t)>1,owner=t.specialOwner==='enemy'?'enemy':'player',group=tiles.filter(x=>(energyTile?tileMatchEnergy(x)>1:x?.special===t.special)&&(x.specialOwner==='enemy'?'enemy':'player')===owner),value=tileDisplayStrength(t),total=group.reduce((n,x)=>n+tileDisplayStrength(x),0);title.textContent=(owner==='enemy'?'Enemy ':'Ally ')+(energyTile?'energy':t.special)+' tile';body.textContent=energyTile?'Selected tile: '+value+' '+labels[t.v]+' energy when matched. Board-wide '+(owner==='enemy'?'enemy':'ally')+' energy tile value: '+total+' across '+group.length+' tile(s).':'Selected strength: '+value+'. Board-wide '+t.special+' strength: '+total+' across '+group.length+' tile(s).';}
  else if(t.trap>0){const friendly=t.trapOwner==='player';title.textContent=storeMode?'🪙 Countdown Fee':friendly?'Hidden Trap':'⚠ Countdown Hazard';body.textContent=storeMode?'Expires in '+t.trap+' turn(s). When it reaches zero, the shopkeeper steals 2 or 3 energy from up to three resource colors. Match the tile to remove it before activation.':friendly?'Friendly spike trap: '+t.trap+' turn(s) remaining. It triggers when an enemy matches the tile; if its countdown expires first, it disappears without triggering.':'Visible enemy countdown: '+t.trap+' turn(s) remaining. At zero, it deals '+trapDamage(t)+' damage to your party'+(t.thornclawFire&&!adventurePreview?' and sets a village building ablaze':'')+'. Match the tile before expiration to prevent activation.';if(Number.isInteger(t.linkedEnemy))body.textContent+=' Linked to '+(enemies[t.linkedEnemy]?.name||'an enemy')+'; removed when that enemy is defeated.';else body.textContent+=' This hazard is independent of enemy defeat.';}
  else if(t.effectFortified||t.fortified){title.textContent='Fortified tile';body.textContent='Fortification absorbs the first destruction hit. This is not a defense tile and does not provide party-wide damage reduction.';}
- else {const effects=[['corvinEcho','Echo of Terror'],['sporeSlumber','Spore of Slumber'],['sporeBloom','Spore Bloom'],['lumberFire','Fire'],['sluiceGear','Gear'],['sluiceWaterlock','Water lock'],['groveRoot','Root'],['groveVillager','Villager'],['towerBrazier','Brazier'],['trap','Countdown Hazard'],['rat','Rat'],['lore','Lore'],['hay','Hay'],['hiddenTrap','Hidden trap']];const effect=effects.find(([key])=>t[key]);title.textContent=effect?effect[1]:'Special tile';body.textContent='Special tile at row '+(t.r+1)+', column '+(t.c+1)+'.';}
+ else {const effects=[['corvinEcho','Echo of Terror'],['sporeSlumber','Spore of Slumber'],['sporeBloom','Spore Bloom'],['lumberFire','Fire'],['sluiceGear','Gear'],['sluiceWaterlock','Water lock'],['groveRoot','Root'],['groveVillager','Villager'],['towerBrazier','Brazier'],['trap','Countdown Hazard'],['rat','Rat'],['lore','Lore'],['hay','Hay'],['hiddenTrap','Hidden trap']];const effect=effects.find(([key])=>t[key]);title.textContent=effect?effect[1]:t.locked?'🔒 Locked tile':'Special tile';body.textContent=(effect?'Special tile at row '+(t.r+1)+', column '+(t.c+1)+'.':t.locked?'This tile is fixed in place. '+(t.monsterTemporaryLock?'The enemy lock expires automatically.':'An eligible unlock power can remove the lock.'):'Special tile at row '+(t.r+1)+', column '+(t.c+1)+'.');if(effect&&t.locked)body.textContent+=' This tile is locked.';}
  const modal=$('specialTileModal');modal.classList.remove('hidden');modal.style.display='flex';
 }
 const encounterInstructions={
@@ -4566,26 +4568,27 @@ for(const type of ['touchmove','gesturestart','gesturechange']){
  board.addEventListener(type,preventBoardViewportGesture,{passive:false});
 }
 board.addEventListener('pointerdown',e=>{
- if(e.button!==undefined&&e.button!==0)return;
+ if(e.isPrimary===false||e.button!==undefined&&e.button!==0)return;
  if(tileAtPointerEvent(e))e.preventDefault();
  const t=tileAtPointerEvent(e);
  cancelSpecialHold();specialHoldTriggered=false;
  if(tileDevMode&&t){e.preventDefault();e.stopPropagation();swipeGesture=null;suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);void handleTileDevPick(t);return;}
- if(threeStarPick&&t){e.preventDefault();e.stopPropagation();swipeGesture=null;suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);resolveThreeStarTile(t);return;}
- if(pendingCardPattern&&t){e.preventDefault();e.stopPropagation();suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);void commitCardPatternCenter(t);return;}
- if(!t||ended||busy||side!=='player'||enemyTarget)return;
- if(boardPowerTargetActive()){swipeGesture=null;suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);void pick(t);return;}
- specialHoldTriggered=false;cancelSpecialHold();
- if(isInspectableSpecial(t))specialHoldTimer=setTimeout(()=>{specialHoldTimer=null;if(boardPowerTargetActive())return;specialHoldTriggered=true;swipeGesture=null;openSpecialTileModal(t);},550);
- swipeGesture={id:e.pointerId,t,x:e.clientX,y:e.clientY,moved:false};
+ if(!t||ended||side!=='player')return;
+ const targeting=boardPowerTargetActive();
+ if((busy||enemyTarget)&&!targeting)return;
+ if(enemyTarget&&!isInspectableSpecial(t))return;
+ if(isInspectableSpecial(t))specialHoldTimer=setTimeout(()=>{
+  specialHoldTimer=null;specialHoldTriggered=true;swipeGesture=null;openSpecialTileModal(t);
+ },550);
+ swipeGesture={id:e.pointerId,t,x:e.clientX,y:e.clientY,moved:false,targeting,threeStar:threeStarPick};
  try{board.setPointerCapture(e.pointerId);}catch(_){}
 });
 board.addEventListener('pointermove',e=>{
- if(pendingCardPattern?.config.effect==='twilight-absolution'&&e.pointerType==='mouse'){previewAbsolution(tileAtPointerEvent(e));return;}
+ if(pendingCardPattern?.config.effect==='twilight-absolution'&&e.pointerType==='mouse'&&!swipeGesture){previewAbsolution(tileAtPointerEvent(e));return;}
  const g=swipeGesture;if(!g||g.id!==e.pointerId)return;
  const dx=e.clientX-g.x,dy=e.clientY-g.y;
- if(Math.hypot(dx,dy)>10)cancelSpecialHold();
- if(Math.hypot(dx,dy)<SWIPE_THRESHOLD)return;
+ if(Math.hypot(dx,dy)>10){cancelSpecialHold();if(g.targeting)g.moved=true;}
+ if(g.targeting||Math.hypot(dx,dy)<SWIPE_THRESHOLD)return;
  g.moved=true;
  // Preview direction without modifying the logical tile position.
  const horizontal=Math.abs(dx)>=Math.abs(dy);
@@ -4598,6 +4601,11 @@ board.addEventListener('pointerup',e=>{
  cancelSpecialHold();if(specialHoldTriggered){specialHoldTriggered=false;suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);return;}
  const g=swipeGesture;if(!g||g.id!==e.pointerId)return;
  swipeGesture=null;
+ if(g.targeting){
+  suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);
+  if(!g.moved&&!enemyTarget&&boardPowerTargetActive()&&(!g.threeStar||g.threeStar===threeStarPick))void pick(g.t);
+  return;
+ }
  if(target||convertTarget||lineTarget||backgroundTarget||pendingCardPattern){g.t.el.classList.remove('swipe-preview');suppressSwipeClick=true;setTimeout(()=>{suppressSwipeClick=false;},400);return;}
  g.t.el.classList.remove('swipe-preview');
  g.t.el.style.removeProperty('--swipe-x');g.t.el.style.removeProperty('--swipe-y');
@@ -5773,24 +5781,40 @@ function resetThreeStarCombat(){
  clearThreeStarPick();
  threeStarEffects={marks:new Map(),formation:false,cascade:false,interceptRound:new Map()};
 }
+function updateThreeStarTargetUI(){
+ const pending=threeStarPick;
+ for(const t of tiles){
+  if(!t?.el)continue;
+  const chosen=!!pending&&pending.chosen.includes(t),eligible=!!pending&&!chosen&&pending.eligible(t);
+  t.el.classList.toggle('rq-target-chosen',chosen);
+  t.el.classList.toggle('rq-target-eligible',eligible);
+  t.el.classList.toggle('rq-target-ineligible',!!pending&&!chosen&&!eligible);
+ }
+ $('targetPanel').classList.toggle('hidden',!pending);
+ syncInlineTargetControls();
+}
 function clearThreeStarPick(){
  if(!threeStarPick)return;
  const pending=threeStarPick;
  threeStarPick=null;
+ updateThreeStarTargetUI();
  pending.resolve(null);
 }
 function resolveThreeStarTile(tile){
  const pending=threeStarPick;
- if(!pending.eligible(tile)){say('That tile is ineligible. Choose another tile, or cancel. No energy spent.');return;}
+ if(!pending)return;
+ if(!tiles.includes(tile)||pending.chosen.includes(tile)||!pending.eligible(tile)){say('That tile is ineligible. Choose another tile, or cancel. No energy spent.');return;}
  threeStarPick=null;
- $('targetPanel').classList.add('hidden');
+ updateThreeStarTargetUI();
  pending.resolve(tile);
 }
-function chooseThreeStarTile(label,eligible){
- if(!tiles.some(eligible)){say('No eligible tile. No energy spent.');return Promise.resolve(null);}
- $('targetText').textContent=label;
- $('targetPanel').classList.remove('hidden');
- return new Promise(resolve=>{threeStarPick={eligible,resolve};});
+function chooseThreeStarTile(label,eligible,chosen=[]){
+ if(!tiles.some(t=>!chosen.includes(t)&&eligible(t))){say('No eligible tile. No energy spent.');return Promise.resolve(null);}
+ return new Promise(resolve=>{
+  threeStarPick={eligible,resolve,chosen:[...chosen]};
+  $('targetText').textContent=label;
+  updateThreeStarTargetUI();
+ });
 }
 // Modular effects use the existing three-star tile overlay and independent
 // cast IDs; distinct kinds never collide with legacy status lookups.
@@ -6057,7 +6081,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
  if(effect.component==='lockSelectedTiles'){
   const count=Math.min(effect.count,tiles.filter(t=>modularBoardEligible(t,effect,'player')).length);
   if(!count&&!compound)return null;
-  for(let n=0;n<count;n++){const t=await chooseThreeStarTile('Choose tile '+(n+1)+' of '+count+' to lock',t=>modularBoardEligible(t,effect,'player')&&!centers.some(c=>c.x===t.c&&c.y===t.r));if(!t)return null;centers.push({x:t.c,y:t.r});}
+  const selected=[];for(let n=0;n<count;n++){const t=await chooseThreeStarTile('Choose tile '+(n+1)+' of '+count+' to lock',t=>modularBoardEligible(t,effect,'player')&&!selected.includes(t),selected);if(!t)return null;selected.push(t);centers.push({x:t.c,y:t.r});}
  }
  if(f==='board'&&effect.pattern?.center==='selected'){
   const t=await chooseThreeStarTile('Choose pattern center for effect '+ordinal,t=>!!t&&planModularBoard(effect,'player',[{x:t.c,y:t.r}],rng()).length>0);
@@ -6068,7 +6092,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
   const count=effect.component==='tileNetwork'?effect.count:1,selected=[];
   for(let n=0;n<count;n++){
    const t=await chooseThreeStarTile('Choose tile '+(n+1)+' of '+count+' for effect '+ordinal,t=>!!t&&!selected.includes(t)&&
-    (effect.component==='extendCountdown'?!!planModularStatus(effect,i,{tile:t},rng()):ordinaryNewHeroTile(t)));
+    (effect.component==='extendCountdown'?!!planModularStatus(effect,i,{tile:t},rng()):ordinaryNewHeroTile(t)),selected);
    if(!t)return null;selected.push(t);
   }
   selection.tile=selected[0];selection.tiles=selected;
@@ -6182,7 +6206,7 @@ async function runThreeStarPower(i,j,enemyIndex){
    if(tiles.some(legal)){
     if(op!=='swap'&&await malvekChoice(power[0],'Select a second adjacent tile?',[
      {label:'Use one tile',value:'one'},{label:'Choose a second tile',value:'two'}])!=='two')continue;
-    second=await chooseThreeStarTile('Choose the second tile. Cancel to keep your energy.',legal);
+    second=await chooseThreeStarTile('Choose the second tile. Cancel to keep your energy.',legal,[first]);
     if(!second)return;
    }else if(op==='swap'){say('No eligible destination. No energy spent.');return;}
   }
