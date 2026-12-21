@@ -6,7 +6,7 @@
 })(globalThis,function(card){
  'use strict';
  const groups=Object.freeze({
-  board:Object.freeze(['destroyTiles','transformTiles','lockTiles','unlockTiles','fortifyTiles','amplifySpecials','dampenSpecials','createSpecials','flipSpecials']),
+  board:Object.freeze(['destroyTiles','transformTiles','seedColor','lockTiles','unlockTiles','fortifyTiles','amplifySpecials','dampenSpecials','createSpecials','flipSpecials']),
   impact:Object.freeze(['damage','rankedDamage','heal','revive']),
   resource:Object.freeze(['generateEnergy','transferEnergy','convertEnergy','resourceDrain','resourceImpact']),
   status:Object.freeze(['stun','formationMove','extendCountdown','counterspell','trap']),
@@ -22,7 +22,7 @@
  function validateEffect(effect){
   const f=family(effect);
   card[validators[f]](effect);
-  if(f==='board'&&effect.pattern.center==='selected'&&effect.pattern.centers!==1)throw Error('Selected pattern requires exactly one center');
+  if(f==='board'&&effect.pattern?.center==='selected'&&effect.pattern.centers!==1)throw Error('Selected pattern requires exactly one center');
   return f;
  }
  const exact=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(value,k));

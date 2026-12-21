@@ -1,6 +1,6 @@
 # Modular combat power contract — draft 1 (issue #95)
  
-Phase 2A establishes an explicit design boundary, not a new runtime or production importer. Nine board, four direct-impact, five resource and five status and eight persistent components (31 schema-defined components) have tested adapters. 13 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
+Phase 2A establishes an explicit design boundary, not a new runtime or production importer. Ten board, four direct-impact, five resource and five status and eight persistent components (32 schema-defined components) have tested adapters. 13 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
 
 - [Machine-readable registry](power-components.json): component names, bounded parameters, precedent, migration phase, constraints, implementation status.
 - [JSON schema](../schemas/instant-character.schema.json): strict draft 2020-12 design contract; reject unknown keys and operations.
@@ -15,6 +15,12 @@ One definition has three powers and each power contains exactly four mastery rec
 Pattern coordinates are relative offsets around chosen or random origins. Runtime must clip board edges, deduplicate overlapping affected cells, enforce objective protection and validate targets before spending energy. Selection, filters and resolution are explicit. Scope effects to a source character, power slot, cast and unique runtime instance. Never use display names for logic. No new combat-engine behavior is implied by schema validation. Do not design any effect with side-effectful arbitrary code.
 
 Distinct power IDs and colors, valid references, selected-center count, legal filters, energy conversion colors, condition compatibility, and same-turn trigger bounds require semantic validation beyond the structural schema. No incomplete or unsupported power may be accepted by the eventual runtime. Preview, validate and commit as a single paid operation with explicit cancellation semantics; resolve effects in order and report meaningful no-op/counter states. Do not silently skip unknown components.
+
+## Match-safe color seeding (sandbox I1.16.477)
+
+`seedColor` accepts a non-gray color and count (1–16). It automatically searches ordinary, unlocked, unfortified and unprotected tiles across the board. Each potential color change is evaluated on a cumulative projected board with the real combat match scanner, including wilds. It prefers near-matches, uses stable board order for ties, and stops when no additional safe position exists; it does not guarantee an optimal set or a legal future swap. No match processing, resource awards, damage or refills occur. A board that already has unresolved matches fails closed, and a cast with no safe positions spends no energy. The paid coordinator rechecks planned tile identities before payment and resolution.
+
+Yarrow's Perfect Harmony uses this component at all four mastery levels. This is a reusable sandbox-only extension, not a change to legacy color transforms.
 
 ## Next gates
 1. 2B: nine geometric board components and seven data-driven legacy mastery profiles are implemented and characterized. See [board adapter](board-components-phase-2b.md). Paid casting, shared selection and importer wiring remain pending.

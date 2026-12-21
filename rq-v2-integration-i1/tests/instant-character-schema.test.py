@@ -44,6 +44,26 @@ class DraftContract(unittest.TestCase):
         validate_draft(SAMPLE)
         validate_draft(read("examples/instant-characters/modular-smoke.draft.json"))
 
+    def test_seed_color_and_shared_roster(self):
+        for row in read("content/three-star-redesign-drafts.json"):
+            validate_draft(row)
+        instance = copy.deepcopy(SAMPLE)
+        for effect in [
+            {"component":"seedColor","color":"yellow","count":7},
+            {"component":"seedColor","color":"green","count":1},
+        ]:
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            validate_draft(instance)
+        for effect in [
+            {"component":"seedColor","color":"gray","count":7},
+            {"component":"seedColor","color":"yellow","count":0},
+            {"component":"seedColor","color":"yellow","count":17},
+            {"component":"seedColor","color":"yellow","count":7,"resolveMatches":True},
+        ]:
+            instance["powers"][0]["levels"][0]["effects"] = [effect]
+            with self.assertRaises(Exception):
+                validate_draft(instance)
+
     def test_direct_impact_contract(self):
         valid = [
             {"component":"damage","target":"rankEnemy","rank":2,"amount":24,"bypassDefense":False},

@@ -159,13 +159,14 @@
     const board=(verb,detail='')=>verb+' '+tile()+footprint()+detail+'.';
     switch(e.component){
       case 'destroyTiles':return board('Destroy',(e.collectResources?', collecting resources':', without collecting resources from the destroyed tiles')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
+      case 'seedColor':return 'Automatically turn up to '+e.count+' eligible ordinary tiles '+e.color+' without forming any matches. Favors future matching opportunities; no immediate energy or damage.';
       case 'transformTiles':return board('Turn',' '+e.color+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
       case 'lockTiles':return board('Lock');
       case 'unlockTiles':return board('Unlock');
       case 'fortifyTiles':return board('Fortify');
       case 'amplifySpecials':return board('Strengthen',' by '+e.amount);
       case 'dampenSpecials':return board('Weaken',' by '+e.amount);
-      case 'createSpecials':return board('Convert',' into '+owner(e.owner)+' '+(e.fortified?'fortified ':'')+e.special+' tiles (strength '+e.strength+')');
+      case 'createSpecials':return board('Convert',' into '+owner(e.owner)+' '+(e.fortified?'fortified ':'')+e.special+' tiles '+(e.special==='energy'?'(3 energy per match)':'(strength '+e.strength+')'));
       case 'flipSpecials':return board('Convert',' to '+owner(e.owner)+' ownership (Attack and Defense only)');
       case 'damage':return 'Deal '+e.amount+' damage to '+target(e.target)+defense(e.bypassDefense)+'.';
       case 'rankedDamage':return 'Deal '+e.amounts.map((amount,i)=>amount+' to enemy rank '+(i+1)).join(', ')+' in damage'+defense(e.bypassDefense)+'.';
