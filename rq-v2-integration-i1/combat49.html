@@ -5393,9 +5393,18 @@ async function useRookPower(i,j,enemyIndex){
   if(generation===battle){busy=ended;render();}
  }
 }
-function malvekChoice(title,description,choices,{pageSize=choices.length,best=null}={}){return new Promise(resolve=>{const panel=document.createElement('div');panel.className='modal';panel.style.zIndex='10001';panel.innerHTML='<div class="dialog" role="dialog" aria-modal="true"><h3></h3><p></p><div class="malvek-choice-buttons" style="display:grid;gap:10px;margin:14px 0"></div><button class="btn" type="button">Cancel</button></div>';panel.querySelector('h3').textContent=title;panel.querySelector('p').textContent=description;const done=value=>{panel.remove();resolve(value);};const buttons=panel.querySelector('.malvek-choice-buttons');let page=best?Math.floor(choices.indexOf(best)/pageSize):0;
+// Ally-target display only; never changes target eligibility or automatic heal ordering.
+function allyTargetChoices(roster,eligible,healing=false){
+ const options=roster.flatMap((a,id)=>a&&eligible(a,id)?[{label:a.name+' · '+a.hp+' / '+a.max+' HP',value:String(id),missing:Math.max(0,a.max-a.hp)}]:[]);
+ let best=null;
+ if(healing)for(const option of options){
+  if(option.missing>0&&(!best||option.missing>best.missing))best=option;
+ }
+ return {options,best};
+}
+function malvekChoice(title,description,choices,{pageSize=choices.length,best=null,bestLabel='Recommended'}={}){return new Promise(resolve=>{const panel=document.createElement('div');panel.className='modal';panel.style.zIndex='10001';panel.innerHTML='<div class="dialog" role="dialog" aria-modal="true"><h3></h3><p></p><div class="malvek-choice-buttons" style="display:grid;gap:10px;margin:14px 0"></div><button class="btn" type="button">Cancel</button></div>';panel.querySelector('h3').textContent=title;panel.querySelector('p').textContent=description;const done=value=>{panel.remove();resolve(value);};const buttons=panel.querySelector('.malvek-choice-buttons');let page=best?Math.floor(choices.indexOf(best)/pageSize):0;
 const count=Math.ceil(choices.length/pageSize);
-function draw(){buttons.replaceChildren();for(const option of choices.slice(page*pageSize,(page+1)*pageSize)){const b=document.createElement('button');b.type='button';b.className='btn primary';b.textContent=option.label;b.style.cssText='min-height:48px;white-space:normal;text-align:left';if(option===best){b.dataset.recommended='true';b.style.background='#f4d470';b.style.color='#181409';b.textContent='Recommended · '+option.label;}b.onclick=()=>done(option.value);buttons.appendChild(b);}
+function draw(){buttons.replaceChildren();for(const option of choices.slice(page*pageSize,(page+1)*pageSize)){const b=document.createElement('button');b.type='button';b.className='btn primary';b.textContent=option.label;b.style.cssText='min-height:48px;white-space:normal;text-align:left';if(option===best){b.dataset.recommended='true';b.style.background='#f4d470';b.style.color='#181409';b.textContent=bestLabel+' · '+option.label;}b.onclick=()=>done(option.value);buttons.appendChild(b);}
  if(count>1){
   const nav=document.createElement('div');nav.className='row';
   for(const [text,step] of [['↑ Newer',-1],['↓ Older',1]]){
@@ -6063,10 +6072,10 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
  const seed=Math.floor(Math.random()*4294967296);
  const rng=()=>RQModularCast.replayRandom(seed);
  const target=effect.target||effect.reward?.target;
- const choose=async(roster,eligible,description)=>{
-  const options=roster.flatMap((a,id)=>a&&eligible(a,id)?[{label:a.name+' · '+a.hp+' HP',value:String(id)}]:[]);
+ const choose=async(roster,eligible,description,healing=false)=>{
+  const {options,best}=roster===party?allyTargetChoices(roster,eligible,healing):{options:roster.flatMap((a,id)=>a&&eligible(a,id)?[{label:a.name+' · '+a.hp+' HP',value:String(id)}]:[]),best:null};
   if(!options.length)return null;
-  const answer=await malvekChoice(power[0],description,options);
+  const answer=await malvekChoice(power[0],description,options,{best,bestLabel:'Most damaged'});
   return answer===null?null:Number(answer);
  };
  if(target==='selectedEnemy'){
@@ -6075,7 +6084,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
  }
  if(target==='selectedAlly'||effect.component==='intercept'){
   selection.selectedAlly=await choose(party,(a,id)=>effect.component==='revive'?a.hp<=0:
-   targetable(a)&&(effect.component!=='intercept'||id!==i),'Choose ally for effect '+ordinal);
+   targetable(a)&&(effect.component!=='intercept'||id!==i),effect.component==='heal'?'Choose an ally to heal.':'Choose ally for effect '+ordinal,effect.component==='heal'||effect.reward?.kind==='heal');
   if(selection.selectedAlly===null)return null;
  }
  if(effect.component==='lockSelectedTiles'){
@@ -6164,12 +6173,12 @@ async function runThreeStarPower(i,j,enemyIndex){
  const needsAlly=effects.some(([op,n,target])=>['hide','save','cleanse','cleanseOrUnlock'].includes(op)||
   ['heal','ward','intercept'].includes(op)&&target==='ally'||op==='advance'&&n==='ally');
  const pickAlly=async()=>{
-  const options=party.flatMap((target,index)=>targetable(target)&&
-    !(target===actor&&effects.some(([op,,mode])=>op==='intercept'&&mode==='ally'))?
-    [{label:target.name+' · '+target.hp+' HP',value:String(index)}]:[]);
+  const healing=effects.some(([op,,target])=>op==='heal'&&target==='ally');
+  const {options,best}=allyTargetChoices(party,target=>targetable(target)&&
+    !(target===actor&&effects.some(([op,,mode])=>op==='intercept'&&mode==='ally')),healing);
   if(effects.some(([op])=>op==='cleanseOrUnlock'))options.push({label:'Unlock tiles instead',value:'tiles'});
   if(!options.length)return null;
-  const answer=await malvekChoice(power[0],'Choose an ally.',options);
+  const answer=await malvekChoice(power[0],healing?'Choose an ally to heal.':'Choose an ally.',options,{best,bestLabel:'Most damaged'});
   return answer==='tiles'?answer:answer===null?null:Number(answer);
  };
  if(needsEnemy&&!Number.isInteger(enemyIndex)){selectEnemyTarget(i,j);return;}
