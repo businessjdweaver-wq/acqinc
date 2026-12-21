@@ -170,6 +170,7 @@
       case 'createSpecials':return board('Convert',' into '+owner(e.owner)+' '+(e.fortified?'fortified ':'')+e.special+' tiles '+(e.special==='energy'?'(3 energy per match)':'(strength '+e.strength+')'));
       case 'flipSpecials':return board('Convert',' to '+owner(e.owner)+' ownership (Attack and Defense only)');
       case 'damage':return 'Deal '+e.amount+' damage to '+target(e.target)+defense(e.bypassDefense)+'.';
+      case 'rearDamage':return 'Strike the rearmost living enemy for '+e.amounts.map((amount,i)=>amount+' at rank '+(i+1)).join(', ')+' damage'+defense(e.bypassDefense)+'.';
       case 'rankedDamage':return 'Deal '+e.amounts.map((amount,i)=>amount+' to enemy rank '+(i+1)).join(', ')+' in damage'+defense(e.bypassDefense)+'.';
       case 'heal':return 'Restore up to '+e.amount+' HP to '+target(e.target)+'.';
       case 'revive':return 'Revive '+(e.target==='selectedAlly'?'a chosen fallen ally':target(e.target))+' with up to '+e.amount+' HP.';
@@ -179,7 +180,7 @@
       case 'convertEnergy':return 'Spend an additional '+e.spend+' '+e.fromColor+' energy to gain '+e.gain+' '+e.toColor+' energy.';
       case 'resourceDrain':return 'Drain '+(e.mode==='percent'?e.amount+'%': 'up to '+e.amount+' energy')+' from each of the enemy’s '+pools().replace(/^the /,'')+' (maximum '+e.cap+' total).'+(e.reward?' Based on actual energy drained, '+reward(e.reward,true)+'.':'');
       case 'resourceImpact':return 'Count energy in '+(e.poolOwner==='ally'?'your ':'the enemy’s ')+pools().replace(/^the /,'')+' without spending it. Then '+reward(e.reward,true)+'.';
-      case 'formationMove':return 'Swap '+target(e.target)+' with the living character in rank '+e.rank+'.';
+      case 'formationMove':return 'Swap '+target(e.target)+' with the living character in rank '+e.rank+'.'+(e.fallbackStunRounds?' If no legal swap exists, stun the intended enemy for '+e.fallbackStunRounds+' enemy turn(s) instead.':'');
       case 'extendCountdown':return 'Extend a hostile countdown by up to '+plural(e.ticks,'tick')+' (maximum '+e.maxRemaining+' remaining).';
       case 'counterspell':return 'Place a '+e.color+' '+(e.fortified?'fortified ':'')+'Watcher on '+place+'. Cancels the first enemy power each enemy turn while it survives.';
       case 'trap':return 'Set a concealed trap on '+place+duration+'. When matched by an enemy, '+(e.effect.kind==='damage'?'deal '+e.effect.amount+' damage':'drain up to '+e.effect.amount+' '+e.effect.color+' enemy energy')+'. Maximum '+plural(e.maxActive,'active trap')+'.';

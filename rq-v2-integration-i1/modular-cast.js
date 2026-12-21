@@ -7,7 +7,7 @@
  'use strict';
  const groups=Object.freeze({
   board:Object.freeze(['destroyTiles','transformTiles','seedColor','lockSelectedTiles','lockTiles','unlockTiles','fortifyTiles','amplifySpecials','dampenSpecials','createSpecials','flipSpecials']),
-  impact:Object.freeze(['damage','rankedDamage','heal','revive']),
+  impact:Object.freeze(['damage','rankedDamage','rearDamage','heal','revive']),
   resource:Object.freeze(['generateEnergy','transferEnergy','convertEnergy','resourceDrain','resourceImpact']),
   status:Object.freeze(['stun','formationMove','extendCountdown','counterspell','trap']),
   persistent:Object.freeze(['mitigate','intercept','evasion','summon','shareDamage','countdown','tileNetwork','refillBias'])

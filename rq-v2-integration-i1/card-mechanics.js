@@ -220,6 +220,8 @@ function validateImpactComponent(e){
   case 'damage':
    require(exact(['component','target','amount','bypassDefense',...(e.target==='rankEnemy'?['rank']:[])])&&['frontEnemy','selectedEnemy','rankEnemy','allEnemies'].includes(e.target)&&amount(e.amount)&&typeof e.bypassDefense==='boolean','Invalid damage component');
    if(e.target==='rankEnemy')require(int(e.rank,1,3),'Invalid enemy rank');break;
+  case 'rearDamage':
+   require(exact(['component','amounts','bypassDefense'])&&Array.isArray(e.amounts)&&e.amounts.length===3&&Array.from(e.amounts).every(amount)&&typeof e.bypassDefense==='boolean','Invalid rear damage component');break;
   case 'rankedDamage':
    require(exact(['component','amounts','bypassDefense'])&&Array.isArray(e.amounts)&&int(e.amounts.length,1,3)&&Array.from(e.amounts).every(amount)&&typeof e.bypassDefense==='boolean','Invalid ranked damage component');break;
   case 'heal':
@@ -240,6 +242,7 @@ function impactTargets(e,{allies=[],enemies=[],enemyLineup=[],actorIndex,selecte
  const wounded=()=>allies.map((_,id)=>id).filter(validAlly).sort((a,b)=>allies[a].hp/allies[a].max-allies[b].hp/allies[b].max||a-b);
  const fallen=id=>Number.isInteger(id)&&!!allies[id]&&allies[id].hp<=0;
  let ids=[];
+ if(e.component==='rearDamage'){const rank=Math.min(lineup.length,3);return rank?[{id:lineup[lineup.length-1],amount:e.amounts[rank-1]}]:[];}
  if(e.component==='rankedDamage')return lineup.slice(0,e.amounts.length).map((id,i)=>({id,amount:e.amounts[i]}));
  if(e.component==='damage'){
   if(e.target==='frontEnemy')ids=lineup.slice(0,1);
@@ -361,7 +364,10 @@ function validateStatusComponent(e){
  const placement=v=>['selected','random'].includes(v);
  switch(e?.component){
   case 'stun':require(exact(e,['component','target','rounds','maxRank'])&&['frontEnemy','selectedEnemy'].includes(e.target)&&int(e.rounds,1,5)&&int(e.maxRank,1,3),'Invalid stun component');break;
-  case 'formationMove':require(exact(e,['component','target','rank'])&&['self','selectedAlly','frontEnemy','selectedEnemy'].includes(e.target)&&int(e.rank,1,3),'Invalid formation move');break;
+  case 'formationMove':{
+   const fallback=Object.prototype.hasOwnProperty.call(e,'fallbackStunRounds');
+   require(exact(e,['component','target','rank',...(fallback?['fallbackStunRounds']:[])])&&['self','selectedAlly','frontEnemy','selectedEnemy'].includes(e.target)&&int(e.rank,1,3)&&(!fallback||(['frontEnemy','selectedEnemy'].includes(e.target)&&int(e.fallbackStunRounds,1,5))),'Invalid formation move');break;
+  }
   case 'extendCountdown':require(exact(e,['component','ticks','maxRemaining'])&&int(e.ticks,1,4)&&int(e.maxRemaining,1,8),'Invalid countdown extension');break;
   case 'counterspell':require(exact(e,['component','placement','color','fortified'])&&placement(e.placement)&&color(e.color)&&typeof e.fortified==='boolean','Invalid counterspell component');break;
   case 'trap':{
