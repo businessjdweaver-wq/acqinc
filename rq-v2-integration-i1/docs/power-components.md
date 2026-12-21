@@ -50,3 +50,8 @@ Hale and Vesper use these extensions in the shared three-star sandbox only. Modu
 - `formationMove.fallbackStunRounds`: optional integer 1–5, enemy targets only. If no legal swap is available for the target mode, stun the intended enemy instead. A valid swap takes precedence; no fallback on cancellation, stale targets, or when the target already has sufficient stun. Existing formation locks remain intact.
 
 Undertow and Mind Lance use these sandbox extensions. Production roster unchanged; browser verification pending.
+
+## Heal and trap extensions (sandbox I1.16.486)
+
+- `heal.retribution` optionally specifies `target: "selectedEnemy"`, `percent` (1–100), and `bypassDefense`. Damage is rounded down from actual HP restored, never potential healing; a full-health self-heal cannot be cast. Target selection and revalidation occur before payment.
+- `trap.count` optionally specifies 1–3 distinct placements per cast, no more than `maxActive`. Clip to free caster slots and ordinary candidate tiles. `effect.kind: "damageAndDrain"` accepts `damage` (1–100) and `drain` (1–30); on an enemy match, drain the fullest non-gray pool (ties by color ID) and deal damage independently of energy available. Existing one-shot, expiration and allied-match rules remain.
