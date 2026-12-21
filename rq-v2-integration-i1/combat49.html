@@ -330,6 +330,23 @@
 .rq-power-launcher{position:fixed;inset:0;z-index:10050;background:#030916d9;display:flex;align-items:center;justify-content:center;padding:12px}
 .rq-launcher-sheet{width:min(560px,100%);max-height:90dvh;overflow:auto;background:#202d44;border:1px solid #8299b7;border-radius:14px;box-shadow:0 20px 60px #000b}
 .rq-launcher-head{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#30445f;font-size:18px}
+.rq-power-subclass{display:block;margin-top:3px;font-size:12px;font-weight:600;color:#d0dceb;line-height:1.2}
+.rq-formation-preview{display:grid;gap:5px;width:100%;min-width:0;white-space:normal;text-align:center}
+.rq-formation-slots{display:grid;gap:5px;min-width:0}
+.rq-formation-slot{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;padding:5px 2px;background:#17253b;border:1px solid #536b89;border-radius:7px;color:#f4f7ff}
+.rq-formation-slot[data-movement="chosen"]{border:2px solid #ffdc79;background:#3e382b}
+.rq-formation-slot[data-movement="partner"]{border:2px solid #9bdfff;background:#243e53}
+.rq-formation-slot[data-movement="stun"]{border:2px solid #d7b9ff;background:#392950}
+.rq-formation-art{height:clamp(36px,11vw,56px);width:100%;display:grid;place-items:center;overflow:hidden;font-size:28px}
+.rq-formation-art img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+.rq-formation-rank{font-size:11px;font-weight:700;line-height:1.2;color:#e1e9f5}
+.rq-formation-name{font-size:10px;line-height:1.1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rq-formation-arrow{font-size:12px;font-weight:800;line-height:1.15;color:#ffdc79}
+.rq-formation-slot[data-movement="partner"] .rq-formation-arrow{color:#9bdfff}
+.rq-formation-slot[data-movement="stun"] .rq-formation-arrow{color:#d7b9ff}
+.rq-formation-choice{width:100%;padding:8px!important}
+.rq-formation-choice:focus-visible{outline:2px solid #ffdc79;outline-offset:2px}
+.rq-formation-caption{font-size:12px;font-weight:700;color:#e2ebfc;text-align:center}
 .rq-launcher-head button{border:0;background:#17243a;color:white;border-radius:8px;padding:5px 12px;font-size:23px}
 .rq-launcher-list{display:flex;flex-direction:column;gap:7px;padding:10px}
 .rq-launcher-power{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:#17253b;border:1px solid #516581;color:white;border-radius:9px;padding:11px}
@@ -917,12 +934,18 @@ function showEnemyResources(enemyIndex,invoker=null,pointerActivation=false){
 $('enemyEnergyDialog').addEventListener('close',()=>{const invoker=enemyEnergyInvoker,clearPointerFocus=enemyEnergyPointerActivation;enemyEnergyInvoker=null;enemyEnergyPointerActivation=false;if(clearPointerFocus)setTimeout(()=>{if(invoker?.isConnected&&document.activeElement===invoker)invoker.blur();},0);});
 
 
+function appendPowerSubclass(heading,hero){
+ if(!heading||hero?.starTier!==3)return;
+ const subclass=hero.rosterTitle||hero.cardTitle||hero.feature;if(!subclass)return;
+ const line=document.createElement('small');line.className='rq-power-subclass';line.textContent=subclass;heading.appendChild(line);
+}
 function openHeroPowerLauncher(i){
  const p=party[i];if(!p)return;
  document.getElementById('rqPowerLauncher')?.remove();
  const layer=document.createElement('div');layer.id='rqPowerLauncher';layer.className='rq-power-launcher';
  const close=()=>layer.remove();
  layer.innerHTML='<div class="rq-launcher-sheet" role="dialog" aria-modal="true" aria-label="'+p.name+' powers"><div class="rq-launcher-head"><b>'+heroIconHtml(p,32)+' '+p.name+' · Powers</b><button type="button" data-close aria-label="Close">×</button></div><div class="rq-pattern-legend" style="padding:8px 13px 0;color:#cbd6e8;font-size:12px">Pattern key: gold dot = selected tile; red = affected tiles</div><div class="rq-launcher-list">'+p.powers.map((pw,j)=>{if(!isEquipped(i,j))return '';const passive=isPassivePower(i,j),have=energy[pw[1]],needed=cost(i,j),reason=heroStunned(p)?'STUNNED':pw[4]==='kestrel-fleet'?fleetFootUnavailable(i):grimmPowerUnavailable(i,pw[4]),ready=!heroStunned(p)&&targetable(p)&&!passive&&have>=needed&&!reason&&rookPowerHasTarget(pw[4]);return '<button type="button" class="rq-launcher-power '+(ready?'ready':'')+'" data-launch="'+j+'" '+(!ready?'disabled':'')+'><span class="rq-launcher-symbol" style="color:'+C[pw[1]]+'">'+G[pw[1]]+'</span><span class="rq-launcher-description"><b>'+pw[0]+' · Lv '+level(i,j)+'</b><small>'+powerDetail(i,j)+'</small>'+powerPatternPreview(i,j)+'<span class="rq-launcher-meter"><span style="background:'+C[pw[1]]+';width:'+Math.min(100,100*have/Math.max(1,needed))+'%"></span></span><small>'+(passive?'PASSIVE':have+' / '+needed+' energy'+(ready?' · TAP TO LAUNCH':reason?' · '+reason:''))+'</small></span></button>'}).join('')+'</div></div>';
+ appendPowerSubclass(layer.querySelector('.rq-launcher-head b'),p);
  layer.addEventListener('click',e=>{if(e.target===layer||e.target.closest('[data-close]'))close();const b=e.target.closest('[data-launch]');if(b&&!b.disabled){const j=Number(b.dataset.launch);close();chosenHero=i;inspectedPower=null;activateCardPower(i,j);render();}});
  document.body.appendChild(layer);
 }
@@ -2648,6 +2671,7 @@ function render(){
  const active=party[chosenHero];
  $('activePowers').innerHTML=`<div class="row"><b class="small">${active.icon} ${active.name} · Powers</b><span class="formation-controls"><button data-shift="${chosenHero}:-1">↓</button><button data-shift="${chosenHero}:1">↑</button>${active.away?`<button data-return="${chosenHero}">↩ Return</button>`:''}</span></div><div class="powergrid">${active.powers.map((pw,j)=>isEquipped(chosenHero,j)?`<button class="charge ${isPassivePower(chosenHero,j)?'passive-power':(pw[4]==='malvek-bargain'&&malvekBargainUsed)?'':energy[pw[1]]>=cost(chosenHero,j)?'ready':''}" data-p="${chosenHero}-${j}" ${(pw[4]==='malvek-bargain'&&malvekBargainUsed)?'disabled aria-disabled="true"':''} title="${pw[0]} · Lv ${level(chosenHero,j)}${pw[4]==='malvek-bargain'&&malvekBargainUsed?' · USED THIS TURN':''}"><span style="color:${C[pw[1]]}">${G[pw[1]]}</span>${isPassivePower(chosenHero,j)?'<span class="small">PASSIVE</span>':`<span class="track"><span class="fill" style="display:block;background:${C[pw[1]]};width:${Math.min(100,energy[pw[1]]/cost(chosenHero,j)*100)}%"></span></span><span class="small">${energy[pw[1]]}/${cost(chosenHero,j)}</span>`}</button>`:'').join('')}</div>`;
 
+ appendPowerSubclass($('activePowers').querySelector('.row > b'),active);
  document.querySelectorAll('[data-shift]').forEach(b=>b.onclick=()=>{let [i,dir]=b.dataset.shift.split(':').map(Number);moveHero(i,dir);});
  document.querySelectorAll('[data-return]').forEach(b=>b.onclick=()=>returnHero(Number(b.dataset.return)));
  $('support').innerHTML=load.map((id,i)=>{let s=supports.find(x=>x.id===id);return s?`<button data-support="${i}" class="${energy[5]>=s.cost&&inventory[id]>0&&!supportSlotUsed[i]?'ready':''}" ${supportSlotUsed[i]||inventory[id]<1?'disabled':''}><div style="font-size:23px">${s.icon}</div><b class="small">${s.name}</b><div class="small">${supportSlotUsed[i]?'USED · 0/1':`■ ${s.cost} · 1/1 · ${inventory[id]} in inventory`}</div></button>`:`<button disabled>Empty</button>`;}).join('');document.querySelectorAll('[data-support]').forEach(b=>b.onclick=()=>{if(!busy&&!ended&&side==='player'&&!target&&!enemyTarget)showSupport(+b.dataset.support);}); scheduleDeadlockCheck();
@@ -5187,7 +5211,7 @@ async function tickReturningShields(){
 function inspectTile(t){const box=$('tileInspector');box.classList.remove('hidden');showTileInfo(storeMode?'🪙 Fee · '+t.trap+' turns':'⚠ Countdown Hazard · '+t.trap+' turns',(storeMode?'Shopkeeper fee token. Steals 2 or 3 energy from up to three colors.':'Countdown complication. Deals '+trapDamage(t)+' damage.')+' '+(Number.isInteger(t.linkedEnemy)?'Linked to '+enemies[t.linkedEnemy]?.name+'; disappears on defeat.':'Independent; survives antagonist defeat.'));say(storeMode?'Inspected shopkeeper fee: '+t.trap+' turns; steals up to 9 power energy.':'Inspected countdown: '+t.trap+' turns, '+trapDamage(t)+' damage.');}
 function openModal(title,desc,cost,enabled,action){$('modalActivate').textContent='Activate';$('modalTitle').textContent=title;$('modalDesc').textContent=desc;$('modalCost').textContent=cost;$('modalActivate').disabled=!enabled;$('modal').classList.remove('hidden');$('modalActivate').onclick=()=>{$('modal').classList.add('hidden');action();};}function astralArmsSwapCount(i,j){return level(i,j)>=3?2:1;}
 function beginAstralArms(i,j){if(busy||ended||side!=='player'||energy[party[i].powers[j][1]]<cost(i,j))return;const count=astralArmsSwapCount(i,j);const debit=cost(i,j);energy[party[i].powers[j][1]]-=debit;target={i,j,picks:[],remaining:count,paid:true,astral:true,started:false,prepaid:debit};say('Astral Arms reserves '+debit+' blue energy immediately; '+energy[party[i].powers[j][1]]+' remains.');$('targetPanel').classList.remove('hidden');$('targetText').textContent='🔵 ASTRAL ARMS · FREE SWAP 1/'+count+' — select two adjacent ordinary tiles. The enemy will NOT act. A normal match follows.';say('Astral Arms targeting: '+count+' free swap(s), then your regular match.');render();}
-function showPower(i,j){if(!isEquipped(i,j))return;let p=party[i].powers[j];openModal(party[i].name+' · '+p[0]+' · Lv '+level(i,j),powerDetail(i,j),`Cost ${cost(i,j)} ${labels[p[1]]} · Available ${energy[p[1]]}`,!heroStunned(party[i])&&energy[p[1]]>=cost(i,j)&&party[i].hp>0&&!party[i].away&&!grimmPowerUnavailable(i,p[4])&&(p[4]!=='kestrel-fleet'||!fleetFootUnavailable(i)),()=>{if(heroStunned(party[i])){say(party[i].name+' is stunned.');return;}if(p[4]==='line'){chooseLine(i,j);}else if(p[4]==='snipe'){selectEnemyTarget(i,j);}else if(p[4]==='swap'||p[4]==='astral-arms'){const astral=p[4]==='astral-arms';if(astral)beginAstralArms(i,j);else{target={i,j,picks:[],remaining:level(i,j)>=3?2:1,paid:false,astral:false};$('targetPanel').classList.remove('hidden');$('targetText').textContent='Tactical Shift: select two tiles. No cost until both are chosen.';}}else if(p[4]==='astral-flurry'||p[4]==='astral-stillness')void usePower(i,j);else activateCardPower(i,j);});if(p[4]==='astral-flurry'){const count=astralTurnMatches,damage=count*(2+level(i,j)*2);const panel=document.createElement('div');panel.setAttribute('role','status');panel.style.cssText='margin-top:12px;padding:12px;border:1px solid #62738b;border-radius:8px;background:#17263b;text-align:center';const countLabel=document.createElement('div');countLabel.style.cssText='font-size:12px;color:#aebed3';countLabel.textContent='ALLIED MATCH GROUPS THIS TURN';const number=document.createElement('strong');number.style.cssText='display:block;font-size:30px;line-height:1.3';number.textContent=String(count);const estimate=document.createElement('div');estimate.style.cssText='font-size:13px;color:#aebed3';estimate.textContent=(count?'Current base strike: '+damage+' before defenses':'Current base strike: 0')+' · Final move and cascades will be added.';panel.append(countLabel,number,estimate);$('modalDesc').appendChild(panel);$('modalActivate').disabled=heroStunned(party[i])||!!queuedAstralFlurry||puzzleMode||energy[p[1]]<cost(i,j)||party[i].hp<=0||party[i].away;if(queuedAstralFlurry)estimate.textContent='Astral Flurry already queued. It fires after the final move.';else if(puzzleMode)estimate.textContent='Available in combat encounters only.';}if(p[4]==='unstoppable-charge')showJuggernautPattern(level(i,j),$('modalDesc'));}function sandboxItemEligible(){return party.some(hero=>hero.hp>0&&hero.hp<hero.max);}
+function showPower(i,j){if(!isEquipped(i,j))return;let p=party[i].powers[j];openModal(party[i].name+' · '+p[0]+' · Lv '+level(i,j),powerDetail(i,j),`Cost ${cost(i,j)} ${labels[p[1]]} · Available ${energy[p[1]]}`,!heroStunned(party[i])&&energy[p[1]]>=cost(i,j)&&party[i].hp>0&&!party[i].away&&!grimmPowerUnavailable(i,p[4])&&(p[4]!=='kestrel-fleet'||!fleetFootUnavailable(i)),()=>{if(heroStunned(party[i])){say(party[i].name+' is stunned.');return;}if(p[4]==='line'){chooseLine(i,j);}else if(p[4]==='snipe'){selectEnemyTarget(i,j);}else if(p[4]==='swap'||p[4]==='astral-arms'){const astral=p[4]==='astral-arms';if(astral)beginAstralArms(i,j);else{target={i,j,picks:[],remaining:level(i,j)>=3?2:1,paid:false,astral:false};$('targetPanel').classList.remove('hidden');$('targetText').textContent='Tactical Shift: select two tiles. No cost until both are chosen.';}}else if(p[4]==='astral-flurry'||p[4]==='astral-stillness')void usePower(i,j);else activateCardPower(i,j);});appendPowerSubclass($('modalTitle'),party[i]);if(p[4]==='astral-flurry'){const count=astralTurnMatches,damage=count*(2+level(i,j)*2);const panel=document.createElement('div');panel.setAttribute('role','status');panel.style.cssText='margin-top:12px;padding:12px;border:1px solid #62738b;border-radius:8px;background:#17263b;text-align:center';const countLabel=document.createElement('div');countLabel.style.cssText='font-size:12px;color:#aebed3';countLabel.textContent='ALLIED MATCH GROUPS THIS TURN';const number=document.createElement('strong');number.style.cssText='display:block;font-size:30px;line-height:1.3';number.textContent=String(count);const estimate=document.createElement('div');estimate.style.cssText='font-size:13px;color:#aebed3';estimate.textContent=(count?'Current base strike: '+damage+' before defenses':'Current base strike: 0')+' · Final move and cascades will be added.';panel.append(countLabel,number,estimate);$('modalDesc').appendChild(panel);$('modalActivate').disabled=heroStunned(party[i])||!!queuedAstralFlurry||puzzleMode||energy[p[1]]<cost(i,j)||party[i].hp<=0||party[i].away;if(queuedAstralFlurry)estimate.textContent='Astral Flurry already queued. It fires after the final move.';else if(puzzleMode)estimate.textContent='Available in combat encounters only.';}if(p[4]==='unstoppable-charge')showJuggernautPattern(level(i,j),$('modalDesc'));}function sandboxItemEligible(){return party.some(hero=>hero.hp>0&&hero.hp<hero.max);}
 function showSupport(slot){
  const s=supports.find(x=>x.id===load[slot]);
  if(!s||supportSlotUsed[slot])return;
@@ -5434,9 +5458,9 @@ function allyTargetChoices(roster,eligible,healing=false){
  }
  return {options,best};
 }
-function malvekChoice(title,description,choices,{pageSize=choices.length,best=null,bestLabel='Recommended'}={}){return new Promise(resolve=>{const panel=document.createElement('div');panel.className='modal';panel.style.zIndex='10001';panel.innerHTML='<div class="dialog" role="dialog" aria-modal="true"><h3></h3><p></p><div class="malvek-choice-buttons" style="display:grid;gap:10px;margin:14px 0"></div><button class="btn" type="button">Cancel</button></div>';panel.querySelector('h3').textContent=title;panel.querySelector('p').textContent=description;panel.querySelector('p').style.whiteSpace='pre-line';const done=value=>{panel.remove();resolve(value);};const buttons=panel.querySelector('.malvek-choice-buttons');let page=best?Math.floor(choices.indexOf(best)/pageSize):0;
+function malvekChoice(title,description,choices,{pageSize=choices.length,best=null,bestLabel='Recommended',intro=null}={}){return new Promise(resolve=>{const panel=document.createElement('div');panel.className='modal';panel.style.zIndex='10001';panel.innerHTML='<div class="dialog" role="dialog" aria-modal="true"><h3></h3><p></p><div class="malvek-choice-buttons" style="display:grid;gap:10px;margin:14px 0"></div><button class="btn" type="button">Cancel</button></div>';panel.querySelector('h3').textContent=title;panel.querySelector('p').textContent=description;panel.querySelector('p').style.whiteSpace='pre-line';const done=value=>{panel.remove();resolve(value);};const buttons=panel.querySelector('.malvek-choice-buttons');if(intro)buttons.before(intro);let page=best?Math.floor(choices.indexOf(best)/pageSize):0;
 const count=Math.ceil(choices.length/pageSize);
-function draw(){buttons.replaceChildren();for(const option of choices.slice(page*pageSize,(page+1)*pageSize)){const b=document.createElement('button');b.type='button';b.className='btn primary';b.textContent=option.label;b.style.cssText='min-height:48px;white-space:pre-line;text-align:left';if(option===best){b.dataset.recommended='true';b.style.background='#f4d470';b.style.color='#181409';b.textContent=bestLabel+' · '+option.label;}b.onclick=()=>done(option.value);buttons.appendChild(b);}
+function draw(){buttons.replaceChildren();for(const option of choices.slice(page*pageSize,(page+1)*pageSize)){const b=document.createElement('button');b.type='button';b.className='btn primary';b.textContent=option.label;b.style.cssText='min-height:48px;white-space:pre-line;text-align:left';if(option===best){b.dataset.recommended='true';b.style.background='#f4d470';b.style.color='#181409';b.textContent=bestLabel+' · '+option.label;}if(option.preview){b.classList.add('rq-formation-choice');b.setAttribute('aria-label',option.label);b.replaceChildren(option.preview());}b.onclick=()=>done(option.value);buttons.appendChild(b);}
  if(count>1){
   const nav=document.createElement('div');nav.className='row';
   for(const [text,step] of [['↑ Newer',-1],['↓ Older',1]]){
@@ -6099,6 +6123,51 @@ function modularCastFingerprint(family,plan,effect,selection){
  }
  return {refs,key:JSON.stringify(key)};
 }
+// Read the existing battlefield art; previews never create or change combatants.
+function formationPreviewSprite(hostile,id,actor){
+ const kind=hostile?'enemy':'hero';
+ const source=document.querySelector('#spriteStage [data-sprite-'+kind+'="'+id+'"] img:not(.merrix-plant-overlay)')||document.querySelector('#combatArtStage [data-art-'+kind+'="'+id+'"] img');
+ return source?.currentSrc||source?.src||(actor.sandboxSprite?RQRelease.url(actor.sandboxSprite):null);
+}
+function formationPreviewArrows(from,to,count){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+ svg.setAttribute('viewBox','0 0 300 27');svg.setAttribute('aria-hidden','true');svg.style.cssText='display:block;width:100%;height:24px';
+ const x=rank=>(rank-.5)*300/count;
+ for(const [a,b,color] of [[from,to,'#ffdc79'],[to,from,'#9bdfff']]){
+  const x1=x(a),x2=x(b),y1=2,y2=23,dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len;
+  const line=document.createElementNS(ns,'line');for(const [key,val] of Object.entries({x1,y1,x2:x2-ux*6,y2:y2-uy*6,stroke:color,'stroke-width':2.5,'stroke-linecap':'round'}))line.setAttribute(key,String(val));
+  const arrow=document.createElementNS(ns,'polygon'),bx=x2-ux*8,by=y2-uy*8;arrow.setAttribute('points',x2+','+y2+' '+(bx-uy*4)+','+(by+ux*4)+' '+(bx+uy*4)+','+(by-ux*4));arrow.setAttribute('fill',color);svg.append(line,arrow);
+ }
+ return svg;
+}
+function formationPreview(lineup,roster,hostile,plan=null){
+ const panel=document.createElement('span');panel.className='rq-formation-preview';
+ const caption=document.createElement('span');caption.className='rq-formation-caption';
+ caption.textContent=plan?(plan.fallbackStunRounds?'Stun for '+plan.fallbackStunRounds+' enemy turn(s)':'Swap ranks '+plan.fromRank+' ↔ '+plan.toRank):'Current formation · Front → Rear';
+ panel.append(caption);
+ const after=lineup.slice();
+ if(plan&&!plan.fallbackStunRounds){
+  const a=after.indexOf(plan.id),b=after.indexOf(plan.other);[after[a],after[b]]=[after[b],after[a]];
+  panel.append(formationPreviewArrows(plan.fromRank,plan.toRank,lineup.length));
+ }
+ const row=document.createElement('span');row.className='rq-formation-slots';row.style.gridTemplateColumns='repeat('+after.length+',minmax(0,1fr))';
+ after.forEach((id,index)=>{
+  const actor=roster[id],rank=index+1,oldRank=lineup.indexOf(id)+1,fullName=actor.name.replace(/^(Redesign|Draft) · /,'');
+  const slot=document.createElement('span');slot.className='rq-formation-slot';slot.title=fullName+' · Rank '+rank;
+  if(plan?.fallbackStunRounds&&id===plan.id)slot.dataset.movement='stun';
+  else if(plan&&id===plan.id)slot.dataset.movement='chosen';
+  else if(plan&&id===plan.other)slot.dataset.movement='partner';
+  const art=document.createElement('span');art.className='rq-formation-art';const src=formationPreviewSprite(hostile,id,actor);
+  const fallback=()=>{art.textContent=actor.icon||(hostile?'⚔️':'◆');};
+  if(src){const img=document.createElement('img');img.alt='';img.src=src;img.onerror=fallback;art.append(img);}else fallback();
+  const label=document.createElement('span');label.className='rq-formation-rank';label.textContent='Rank '+rank+(rank===1?' · Front':'');
+  const name=document.createElement('span');name.className='rq-formation-name';name.textContent=hostile?fullName:fullName.split(' ')[0];
+  slot.append(label,art,name);
+  if(slot.dataset.movement){const arrow=document.createElement('span');arrow.className='rq-formation-arrow';
+   arrow.textContent=plan.fallbackStunRounds?'💤 Stun':oldRank+' → '+rank;slot.append(arrow);}
+  row.append(slot);
+ });panel.append(row);return panel;
+}
 async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=false){
  const f=RQModularCast.family(effect),selection={actorIndex:i},centers=[];
  const seed=Math.floor(Math.random()*4294967296);
@@ -6121,12 +6190,12 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
    if(id===undefined)return [];
    const plan=planModularStatus(effect,i,hostile?{selectedEnemy:id}:{selectedAlly:id});
    if(!plan)return [];
-   if(plan.fallbackStunRounds)return [{value:String(id),label:name(plan.id)+' · '+rankLabel(plan.fromRank)+'\nStun for '+plan.fallbackStunRounds+' enemy turn(s) — no legal swap'}];
-   return [{value:String(id),label:name(plan.id)+' · '+rankLabel(plan.fromRank)+' → '+rankLabel(plan.toRank)+'\nSwap with '+name(plan.other)+' · '+rankLabel(plan.toRank)+' → '+rankLabel(plan.fromRank)}];
+   if(plan.fallbackStunRounds)return [{value:String(id),fallback:true,preview:()=>formationPreview(lineup,roster,hostile,plan),label:name(plan.id)+' · '+rankLabel(plan.fromRank)+'\nStun for '+plan.fallbackStunRounds+' enemy turn(s) — no legal swap'}];
+   return [{value:String(id),preview:()=>formationPreview(lineup,roster,hostile,plan),label:name(plan.id)+' · '+rankLabel(plan.fromRank)+' → '+rankLabel(plan.toRank)+'\nSwap with '+name(plan.other)+' · '+rankLabel(plan.toRank)+' → '+rankLabel(plan.fromRank)}];
   });
   if(!options.length)return null;
-  const description=(options.every(o=>o.label.includes('no legal swap'))?'No legal formation swap. Confirm a stun instead.':selected?'Choose a '+(hostile?'foe':'companion')+' to swap.':'Confirm formation swap.')+'\nCurrent formation (front to back):\n'+lineup.map((id,k)=>rankLabel(k+1)+': '+name(id)).join('\n');
-  const answer=await malvekChoice(power[0],description,options);
+  const description=options.every(o=>o.fallback)?'No legal formation swap. Choose a stun target instead.':selected?'Tap a formation to swap.':'Confirm formation swap.';
+  const answer=await malvekChoice(power[0],description,options,{intro:formationPreview(lineup,roster,hostile)});
   if(answer===null)return null;
   if(selected)selection[hostile?'selectedEnemy':'selectedAlly']=Number(answer);
  }
