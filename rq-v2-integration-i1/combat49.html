@@ -1247,7 +1247,20 @@ function loreGlyphSvg(tile) {
  }
  return '<svg viewBox="0 0 32 32" aria-hidden="true"><path fill-rule="evenodd" d="'+loreGlyphByTile.get(tile)+'"/></svg>';
 }
+const paintedTileEffects=new WeakMap();
+const tilePowerAnimationAt=new WeakMap();
+function legacyTileMutationAnimation(t){
+ const current=[t.v,t.special,t.specialOwner,t.specialStrength,!!t.locked,!!t.effectFortified,!!t.loreFortified,t.threeStarStatus?.kind,!!t.hiddenTrap,!!t.trap,!!t.rat,!!t.friendlyRat,!!t.wovenLife,!!t.grimmTrail,!!t.sporeBloom,!!t.sporeSlumber,!!t.auraSentinel];
+ const previous=paintedTileEffects.get(t);paintedTileEffects.set(t,current);
+ if(!previous||!combatSandbox||modularCastCoordinator.active||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||current.every((v,i)=>v===previous[i]))return;
+ if(Date.now()-(tilePowerAnimationAt.get(t)||0)<650*speed)return;
+ const node=t.el?.firstChild;if(!node?.animate)return;
+ const frames=previous[0]!==current[0]?[{backgroundColor:C[previous[0]],filter:'brightness(1.5)'},{backgroundColor:C[current[0]],filter:'brightness(1)'}]:
+ [{filter:'brightness(1.8)',transform:'scale(.88)'},{filter:'brightness(1)',transform:'scale(1)'}];
+ node.animate(frames,{duration:300*speed,easing:'ease-out'});
+}
 function paint(t){
+ legacyTileMutationAnimation(t);
  if(t.torGrip&&!t.locked)delete t.torGrip;t.el.style.boxShadow=t.torGrip?'inset 0 0 0 3px #e5a64b':'';
  if(Number.isInteger(t.fleetFootOwner)&&(t.special!=='attack'||t.specialOwner!=='player'))delete t.fleetFootOwner;
  let d=t.el.firstChild;d.style.background=t.towerBrazier?(towerExtinguished?'#353b42':towerDisruptions===2?'#714a27':towerDisruptions===1?'#a36a2c':'#c35a24'):t.grovePetrified?'#000000':t.groveRoot?'#4b4e54':t.sluiceWaterlock?'#086ac4':t.sluiceGear?'#24384b':t.lumberFire?'#581c25':C[t.v];d.replaceChildren();if(t.patronDebt){t.el.dataset.patronDebt=String(t.patronDebt.remaining);t.el.style.outline='3px solid #f4a340';t.el.title='Patron Debt: '+t.patronDebt.remaining+' turns; '+t.patronDebt.damage+' damage to '+(t.patronDebt.team==='enemy'?'the enemy caster':'Malvek')+' on expiry';}else{delete t.el.dataset.patronDebt;t.el.style.outline='';}if(t.lumberFire){d.style.setProperty('background','#581c25','important');d.style.setProperty('background-image','none','important');d.style.setProperty('color','#000','important');}if(t.grovePetrified){d.style.setProperty('background','#000000','important');d.style.setProperty('background-image','none','important');d.style.setProperty('box-shadow','none','important');d.style.setProperty('border-color','#000000','important');t.el.style.background='#000000';}else t.el.style.background='';
@@ -1255,7 +1268,7 @@ function paint(t){
  t.el.classList.toggle('woven-life',!!t.wovenLife);
  t.el.classList.toggle('crimson-trail',!!t.grimmTrail);
  const enemyDefense=t.special==='defense'&&t.specialOwner==='enemy';
- const specialGlyph=(t.minionCountdown?'⏳':null)||(t.threeStarStatus?'⏳':null)||(enemyDefense?'🛡':null)||(t.merrixProtection?(t.merrixProtection.kind==='resistance'?'🛡':'👁'):null)||(t.wovenLife?'__WOVEN_LIFE__':t.grimmTrail?'__CRIMSON_TRAIL__':null)||(t.auraSentinel?'⌛':null)||(t.enemyMycelium?.flumphs?'👾':null)||(t.merrixFlavor==='butterflies'?'🦋':t.merrixFlavor==='grease'?'🫧':t.merrixFlavor==='flumphs'?'👾':t.merrixFlavor==='plant'?'⚙️':null)||(Number.isInteger(t.corvinVeilOwner)||Number.isInteger(t.enemyVeilOwner)?'👁':null)||(t.corvinEcho?'◉'+t.corvinEcho:null)||(t.sporeSlumber?'🍄':t.enemyButterfly?'🦋':t.sporeBloom?'🌼':t.enemyMycelium||Number.isInteger(t.mycelialNetwork)?'🌿':null)||(t.towerBrazier?(towerExtinguished?'♨️':'🔥'):null)||(t.groveRoot?'__GROVE_ROOT__':t.groveVillager?'🧑':null)||(t.sluiceWaterlock?'💧':null)||(t.sluiceGear?(t.sluiceGear===2?'⚙️':'🔧'):null)||(t.lumberFire?'__LUMBER_FIRE__':null)||(t.hiddenTrap&&(t.hiddenTrap.owner==='player'||(monsterPowerTestParties&&monsterTestRevealTraps))?'🪤':null)||(t.rat?'🐀':t.trap?(storeMode?'__FEE_BAG__':'💥'):t.hay?'🌾':t.lore?'__LORE_GLYPH__':t.returnShield?'🛡':t.special?({attack:'➤',energy:'✦',energy5:'★',wild:'✧',strike:'⚔',defense:'🛡',watcher:'👁️'})[t.special]:null);
+ const specialGlyph=(t.minionCountdown?'⏳':null)||(t.threeStarStatus?(t.threeStarStatus.appearance==='construct'?'🤖':'⏳'):null)||(enemyDefense?'🛡':null)||(t.merrixProtection?(t.merrixProtection.kind==='resistance'?'🛡':'👁'):null)||(t.wovenLife?'__WOVEN_LIFE__':t.grimmTrail?'__CRIMSON_TRAIL__':null)||(t.auraSentinel?'⌛':null)||(t.enemyMycelium?.flumphs?'👾':null)||(t.merrixFlavor==='butterflies'?'🦋':t.merrixFlavor==='grease'?'🫧':t.merrixFlavor==='flumphs'?'👾':t.merrixFlavor==='plant'?'⚙️':null)||(Number.isInteger(t.corvinVeilOwner)||Number.isInteger(t.enemyVeilOwner)?'👁':null)||(t.corvinEcho?'◉'+t.corvinEcho:null)||(t.sporeSlumber?'🍄':t.enemyButterfly?'🦋':t.sporeBloom?'🌼':t.enemyMycelium||Number.isInteger(t.mycelialNetwork)?'🌿':null)||(t.towerBrazier?(towerExtinguished?'♨️':'🔥'):null)||(t.groveRoot?'__GROVE_ROOT__':t.groveVillager?'🧑':null)||(t.sluiceWaterlock?'💧':null)||(t.sluiceGear?(t.sluiceGear===2?'⚙️':'🔧'):null)||(t.lumberFire?'__LUMBER_FIRE__':null)||(t.hiddenTrap&&(t.hiddenTrap.owner==='player'||(monsterPowerTestParties&&monsterTestRevealTraps))?'🪤':null)||(t.rat?'🐀':t.trap?(storeMode?'__FEE_BAG__':'💥'):t.hay?'🌾':t.lore?'__LORE_GLYPH__':t.returnShield?'🛡':t.special?({attack:'➤',energy:'✦',energy5:'★',wild:'✧',strike:'⚔',defense:'🛡',watcher:'👁️'})[t.special]:null);
  const enemyOwned=!!t.minionCountdown||t.merrixProtection?.team==='enemy'||!!t.rat||(t.trap>0&&t.trapOwner!=='player')||!!t.hay||!!t.lore||(t.special&&t.specialOwner==='enemy')||!!t.enemyMycelium||!!t.enemyButterfly||t.sporeSlumber?.team==='enemy'||t.sporeBloom?.team==='enemy'||Number.isInteger(t.enemyVeilOwner)||(!!t.corvinEcho&&Number.isInteger(t.corvinEchoOwner))||t.hiddenTrap?.owner==='enemy';
  if(!t.lore)loreGlyphByTile.delete(t);
  if(specialGlyph==='__WOVEN_LIFE__'){
@@ -1264,7 +1277,7 @@ function paint(t){
  }else if(specialGlyph==='__CRIMSON_TRAIL__'){
   icon.classList.add('crimson-trail-glyph');
   icon.innerHTML='<svg viewBox="0 0 32 32" role="img" aria-label="Crimson Trail blood drops"><g fill="#e64059" stroke="#fff0dd" stroke-width="1.4" stroke-linejoin="round"><path d="M20 3c2 4 7 8 7 12a7 7 0 0 1-14 0c0-4 5-8 7-12Z"/><path d="M9 13c1 3 4 5 4 8a4 4 0 0 1-8 0c0-3 3-5 4-8Z"/><path d="M18 23c1 2 3 4 3 5a3 3 0 0 1-6 0c0-1 2-3 3-5Z"/></g><path d="M17 15c0 2 1 3 3 3" fill="none" stroke="#ffadad" stroke-width="1.5" stroke-linecap="round"/></svg>';
- }else if(specialGlyph){if(specialGlyph==='__LORE_GLYPH__'){icon.innerHTML=loreGlyphSvg(t);icon.classList.add('lore-glyph');}else if(specialGlyph==='__LUMBER_FIRE__'){icon.innerHTML='<span class="lumber-flame-stack" role="img" aria-label="Spreading fire"><img class="lumber-flame-emoji flame-outline" src="https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/1f525.svg" alt="" aria-hidden="true" draggable="false"><img class="lumber-flame-emoji" src="https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/1f525.svg" alt="" aria-hidden="true" draggable="false"></span>';icon.title='Spreading fire';}else if(specialGlyph==='__GROVE_ROOT__'){icon.textContent='🫚';icon.style.filter='grayscale(1) brightness(0)';icon.title='Corrupted root trapping one villager';}else if(specialGlyph==='__FEE_BAG__'){icon.innerHTML='<svg viewBox="0 0 32 32" width="25" height="25" aria-label="Fee bag" role="img"><path fill="#080a0c" d="M11 3h10l-3 6 3 3c5 4 8 10 7 14-1 5-6 5-12 5S5 31 4 26c-1-4 2-10 7-14l3-3zM12 10h8v3h-8z"/></svg>';icon.title='Shopkeeper fee token';}else if((t.special==='defense'||t.returnShield)&&specialGlyph==='🛡'){icon.innerHTML='<svg viewBox="0 0 24 24" width="28" height="28" role="img" aria-label="Defense shield" style="display:block;margin:auto;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))"><path d="M12 2 21 5v6c0 5.5-3.7 9.5-9 11-5.3-1.5-9-5.5-9-11V5z" fill="'+(enemyDefense?'#080c13':'#fff')+'" stroke="'+(enemyDefense?'#fff':'#344055')+'" stroke-width="2"/></svg>';icon.title=enemyDefense?'Enemy Defense shield':'Defense shield';}else icon.textContent=specialGlyph;if((t.hiddenTrap?.owner==='player'||t.trap>0)&&specialGlyph!=='__FEE_BAG__')icon.classList.add('standard-status-emoji');if(t.special==='attack')icon.classList.add('attack-arrowhead');if(t.auraSentinel){icon.title='Aura of the Sentinel countdown · '+t.auraSentinel.remaining+' enemy turns remaining';icon.setAttribute('aria-label',icon.title);}if(t.special==='watcher'){icon.title='Vigilant Counterspell · '+(t.watcherReady?'charged':'spent this enemy turn');icon.setAttribute('aria-label',icon.title);}icon.classList.add('objective-glyph');if(t.special){icon.classList.remove('standard-status-emoji');icon.classList.add(t.specialOwner==='enemy'?'enemy-glyph':'hero-glyph');}else if(!icon.classList.contains('standard-status-emoji'))icon.classList.add(enemyOwned?'enemy-glyph':'hero-glyph');}
+ }else if(specialGlyph){if(specialGlyph==='__LORE_GLYPH__'){icon.innerHTML=loreGlyphSvg(t);icon.classList.add('lore-glyph');}else if(specialGlyph==='__LUMBER_FIRE__'){icon.innerHTML='<span class="lumber-flame-stack" role="img" aria-label="Spreading fire"><img class="lumber-flame-emoji flame-outline" src="https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/1f525.svg" alt="" aria-hidden="true" draggable="false"><img class="lumber-flame-emoji" src="https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/1f525.svg" alt="" aria-hidden="true" draggable="false"></span>';icon.title='Spreading fire';}else if(specialGlyph==='__GROVE_ROOT__'){icon.textContent='🫚';icon.style.filter='grayscale(1) brightness(0)';icon.title='Corrupted root trapping one villager';}else if(specialGlyph==='__FEE_BAG__'){icon.innerHTML='<svg viewBox="0 0 32 32" width="25" height="25" aria-label="Fee bag" role="img"><path fill="#080a0c" d="M11 3h10l-3 6 3 3c5 4 8 10 7 14-1 5-6 5-12 5S5 31 4 26c-1-4 2-10 7-14l3-3zM12 10h8v3h-8z"/></svg>';icon.title='Shopkeeper fee token';}else if((t.special==='defense'||t.returnShield)&&specialGlyph==='🛡'){icon.innerHTML='<svg viewBox="0 0 24 24" width="28" height="28" role="img" aria-label="Defense shield" style="display:block;margin:auto;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))"><path d="M12 2 21 5v6c0 5.5-3.7 9.5-9 11-5.3-1.5-9-5.5-9-11V5z" fill="'+(enemyDefense?'#080c13':'#fff')+'" stroke="'+(enemyDefense?'#fff':'#344055')+'" stroke-width="2"/></svg>';icon.title=enemyDefense?'Enemy Defense shield':'Defense shield';}else icon.textContent=specialGlyph;if((t.hiddenTrap?.owner==='player'||t.trap>0)&&specialGlyph!=='__FEE_BAG__')icon.classList.add('standard-status-emoji');if(t.special==='attack')icon.classList.add('attack-arrowhead');if(t.auraSentinel){icon.title='Aura of the Sentinel countdown · '+t.auraSentinel.remaining+' enemy turns remaining';icon.setAttribute('aria-label',icon.title);}if(t.special==='watcher'){icon.title='Vigilant Counterspell · '+(t.watcherReady?'charged':'spent this enemy turn');icon.setAttribute('aria-label',icon.title);}icon.classList.add('objective-glyph');if(t.threeStarStatus?.appearance==='construct'){icon.classList.add('standard-status-emoji');icon.title='Construct defender · '+t.threeStarStatus.hp+' HP';}if(t.special){icon.classList.remove('standard-status-emoji');icon.classList.add(t.specialOwner==='enemy'?'enemy-glyph':'hero-glyph');}else if(!icon.classList.contains('standard-status-emoji'))icon.classList.add(enemyOwned?'enemy-glyph':'hero-glyph');}
  else if(t.v===5){icon.textContent='■';}
  else {let heroIndex=preferred('player',t.v);icon.textContent=heroIndex===null?G[t.v]:party[heroIndex].icon;if(heroIndex!==null&&party[heroIndex].icon.replace(/\uFE0F/g,'')==='🛡'){icon.textContent='';icon.innerHTML=heroIconHtml(party[heroIndex]);icon.title=party[heroIndex].name+' · '+labels[t.v];}}
  if(isAshenFire(t)){
@@ -1322,6 +1335,7 @@ function tileEffect(t,effect){if(!t||!effect||isAshenFire(t))return false;const 
 /* Phase 2B generic pattern adapter. Keep objective/persistent tiles out of
    this contract; their dedicated lifecycles are not ordinary board effects. */
 function modularBoardEligible(t,effect,who){
+ if(effect.component==='lockSelectedTiles')return !!t&&ordinaryNewHeroTile(t)&&!alchemistBurns.has(t.r*8+t.c);
  if(!t||alchemistBurns.has(t.r*8+t.c)||!CARD_MECHANICS.boardComponentFilter(effect,t,who))return false;
  const special=t.special;
  if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)))return false;
@@ -1343,6 +1357,11 @@ function modularBoardEligible(t,effect,who){
 }
 function planModularBoard(effect,who='player',centers=[],random=Math.random){
  if(!['player','enemy'].includes(who))throw Error('Invalid acting team');
+ if(effect.component==='lockSelectedTiles'){
+  CARD_MECHANICS.validateBoardComponent(effect);
+  if(centers.length>effect.count||new Set(centers.map(c=>c.y*8+c.x)).size!==centers.length)return [];
+  return centers.map(c=>tiles[c.y*8+c.x]).filter(t=>modularBoardEligible(t,effect,who));
+ }
  if(effect.component==='seedColor'){
   CARD_MECHANICS.validateBoardComponent(effect);
   return CARD_MECHANICS.seedColorIndices(tiles,8,8,labels.indexOf(effect.color),effect.count,
@@ -1355,6 +1374,7 @@ async function applyModularBoard(effect,who='player',centers=[],random=Math.rand
  const planned=planModularBoard(effect,who,centers,random);
  if(!planned.length)return {changed:0,resources:{}};
  const resources={};let changed=0,removed=0;
+ await animateModularBoardTiles(planned,effect);
  const owner=effect.owner==='ally'?who:who==='player'?'enemy':'player';
  for(const t of planned){
   if(ended||tiles[t.r*8+t.c]!==t||!(effect.component==='seedColor'?ordinaryNewHeroTile(t)&&!alchemistBurns.has(t.r*8+t.c):modularBoardEligible(t,effect,who)))continue;
@@ -1367,6 +1387,7 @@ async function applyModularBoard(effect,who='player',centers=[],random=Math.rand
     ok=true;break;
    case 'seedColor':
    case 'transformTiles':ok=tileEffect(t,{type:'transform',color:labels.indexOf(effect.color)});break;
+   case 'lockSelectedTiles':
    case 'lockTiles':ok=tileEffect(t,{type:'lock'});break;
    case 'unlockTiles':ok=tileEffect(t,{type:'unlock'});break;
    case 'fortifyTiles':ok=tileEffect(t,{type:'fortify'});break;
@@ -1379,6 +1400,7 @@ async function applyModularBoard(effect,who='player',centers=[],random=Math.rand
   }
   if(ok)changed++;
  }
+ if(effect.component==='unlockTiles'&&effect.energyReward&&changed){const color=labels.indexOf(effect.energyReward.color);resources[color]=(resources[color]||0)+changed*effect.energyReward.perTile;}
  for(const [color,amount] of Object.entries(resources))charge(Number(color),amount,who);
  if(removed)await settlePatternBoard(who,effect.resolveMatches);
  else if(changed&&effect.component==='transformTiles'&&effect.resolveMatches)await resolve(who);
@@ -2913,6 +2935,7 @@ async function advanceFriendlyRats(){let movementDamage=0,finishDamage=0,movers=
 async function tickTraps(extendedOnly=false){for(const t of tiles){if(ended)break;if(!t?.hiddenTrap||t.locked||!Number.isFinite(t.hiddenTrap.duration))continue;t.hiddenTrap.duration--;t.hiddenTrap.age=(t.hiddenTrap.age||0)+1;if(t.hiddenTrap.duration<=0){if(['player','enemy'].includes(t.hiddenTrap.owner)&&/^(dread|iris)-/.test(String(t.hiddenTrap.id||''))){
  const {r,c}=t;
  const color=noMatchRefillColor(r,c)??t.v;
+ if(combatSandbox)await animateModularBoardTiles([t],{component:'destroyTiles'});
  t.el.remove();
  tiles[r*8+c]=create(color,r,c);
  say('Dread trap expired and its tile crumbled.');
@@ -4087,7 +4110,7 @@ async function applyMinionCountdown(power,origin){
  if(power.effect==='damage-all'){for(const i of party.map((_,i)=>i))if(!ended&&targetable(party[i]))damageParty(power.amount,{areaTarget:i});return;}
  if(power.effect==='drain'){const max=Math.max(...energy),color=energy.indexOf(max);if(max>0){const taken=Math.min(power.amount,max);energy[color]-=taken;say(power.name+' drains '+taken+' '+labels[color]+' energy.');}return;}
  if(power.effect==='destroy'){
-  const targets=eligible();for(const t of targets){t.el.remove();tiles[t.r*8+t.c]=null;}
+  const targets=eligible();if(combatSandbox)await animateModularBoardTiles(targets,{component:'destroyTiles'});for(const t of targets){if(tiles[t.r*8+t.c]!==t)continue;t.el.remove();tiles[t.r*8+t.c]=null;}
   say(power.name+' destroys '+targets.length+' ordinary tiles.');
   if(targets.length)await settlePatternBoard('enemy');return;
  }
@@ -4504,7 +4527,7 @@ function boardPowerTargetActive(){return !!(pendingCardPattern||threeStarPick||t
 function openSpecialTileModal(t){
  if(boardPowerTargetActive()||!isInspectableSpecial(t))return;
  const title=$('specialTileModalTitle'),body=$('specialTileModalBody');
- if(t.threeStarStatus){const cd=t.threeStarStatus;title.textContent='⏳ '+cd.name;body.textContent=''+cd.remaining+' enemy turn(s) remaining. '+(t.locked?'Countdown paused while locked. ':'')+(cd.modularId?modularPersistentDescription(cd):cd.kind==='ash'?'On expiry, restore up to '+cd.amount+' HP to the most wounded ally. ':'The effect can end early when used. ')+'Matching or removing the tile ends the effect.';}
+ if(t.threeStarStatus){const cd=t.threeStarStatus;title.textContent=(cd.appearance==='construct'?'🤖 ':'⏳ ')+cd.name;body.textContent=''+cd.remaining+' enemy turn(s) remaining. '+(t.locked?'Countdown paused while locked. ':'')+(cd.modularId?modularPersistentDescription(cd):cd.kind==='ash'?'On expiry, restore up to '+cd.amount+' HP to the most wounded ally. ':'The effect can end early when used. ')+'Matching or removing the tile ends the effect.';}
  else if(t.minionCountdown){const cd=t.minionCountdown;title.textContent='⏳ '+cd.power.name+' · '+(enemies[cd.owner]?.name||'Minion');body.textContent=(t.locked?'Paused while locked. ':'')+'Detonates in '+cd.remaining+' enemy turn(s). '+RQMinionWaves.describe(cd.power,labels)+' Match or remove this tile, defeat its owner, or counterspell the activation to prevent it.';}
  else if(t.smoke){const count=tiles.filter(x=>x?.smoke).length;title.textContent='☁ Smoke defense';body.textContent='Selected cloud: 1 defense. Board-wide smoke defense: '+count+' ('+count+' clouds × 1). Smoke disappears when its tile is matched.';}
  else if(t.special){const energyTile=tileMatchEnergy(t)>1,owner=t.specialOwner==='enemy'?'enemy':'player',group=tiles.filter(x=>(energyTile?tileMatchEnergy(x)>1:x?.special===t.special)&&(x.specialOwner==='enemy'?'enemy':'player')===owner),value=tileDisplayStrength(t),total=group.reduce((n,x)=>n+tileDisplayStrength(x),0);title.textContent=(owner==='enemy'?'Enemy ':'Ally ')+(energyTile?'energy':t.special)+' tile';body.textContent=energyTile?'Selected tile: '+value+' '+labels[t.v]+' energy when matched. Board-wide '+(owner==='enemy'?'enemy':'ally')+' energy tile value: '+total+' across '+group.length+' tile(s).':'Selected strength: '+value+'. Board-wide '+t.special+' strength: '+total+' across '+group.length+' tile(s).';}
@@ -4879,13 +4902,33 @@ function powerEmote(name){const staged=party.flatMap(p=>p.powers).find(p=>p[0]==
 function configurePowerEmotes(){const picker=document.getElementById('powerEmotePower'),emote=document.getElementById('powerEmoteSymbol');if(!picker||!emote)return;const current=picker.value;picker.replaceChildren(...party.flatMap(p=>p.powers.filter(power=>['inspect','single-convert','single-remove','convert','line','enemy-special-burst','consume-special','flip-owner'].includes(power[4])).map(power=>new Option(power[0],power[0]))));if([...picker.options].some(o=>o.value===current))picker.value=current;const chosen=powerEmote(picker.value);emote.replaceChildren(...[...new Set([...powerEmoteChoices,chosen])].map(e=>new Option(e,e)));emote.value=chosen}
 // Shared visual language: every tile-targeted power marks its affected tiles with the power's icon.
 // Keep overlays temporary and pointer-transparent so they cannot block board interaction.
+async function animateModularBoardTiles(targets,effect){
+ const icons={destroyTiles:'💥',transformTiles:'✨',seedColor:'✨',lockTiles:'🔒',lockSelectedTiles:'🔒',unlockTiles:'🔓',fortifyTiles:'🛡️',createSpecials:'✦',amplifySpecials:'⬆️',dampenSpecials:'⬇️',flipSpecials:'↔️',summon:effect.appearance==='construct'?'🤖':'✨'};
+ const unique=[...new Set(targets.filter(t=>t?.el))];
+ if(!unique.length)return;
+ const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+ if(reduced)return;
+ const duration=400*speed;
+ for(const t of unique){
+  const inner=t.el.firstChild;
+  if(!inner?.animate)continue;
+  const breakArmor=effect.component==='destroyTiles'&&t.effectFortified;
+  const frames=effect.component==='destroyTiles'&&!breakArmor?
+   [{opacity:1,transform:'scale(1)'},{opacity:.8,transform:'scale(1.08)',filter:'brightness(1.8)'},{opacity:0,transform:'scale(.55)'}]:
+   ['transformTiles','seedColor'].includes(effect.component)?
+   [{filter:'brightness(1)'},{backgroundColor:C[labels.indexOf(effect.color)],filter:'brightness(1.6)'},{backgroundColor:C[labels.indexOf(effect.color)],filter:'brightness(1)'}]:
+   [{filter:'brightness(1)',transform:'scale(1)'},{filter:'brightness(1.8)',transform:'scale(.91)'},{filter:'brightness(1)',transform:'scale(1)'}];
+  inner.animate(frames,{duration,easing:'ease-in-out'});
+ }
+ await Promise.all(unique.map(t=>animatePowerTile(t,effect.component==='destroyTiles'&&t.effectFortified?'💢':icons[effect.component]||'✨')));
+}
 async function animateTargetedPowerTiles(targets,powerName,iconOverride=null){
  const unique=[...new Set((targets||[]).filter(t=>t?.el))];
  if(!unique.length)return;
  const icon=iconOverride||({'Scurry Up':'🐀','Sideways Swarm':'🐀','Granary Uprising':'🐀','Unstoppable Charge':'🔨'}[powerName])||powerEmote(powerName);
  await Promise.all(unique.map(t=>animatePowerTile(t,icon)));
 }
-async function animatePowerTile(t,emote='🔎'){if(!t?.el)return Promise.resolve();const marker=document.createElement('span');marker.textContent=emote;marker.setAttribute('aria-hidden','true');marker.style.cssText='position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(24px,5vw,42px);z-index:12;pointer-events:none;filter:drop-shadow(0 2px 3px #000);animation:rqInspectOrbit .48s ease-in-out both';t.el.appendChild(marker);await new Promise(resolve=>setTimeout(resolve,500));marker.remove();}
+async function animatePowerTile(t,emote='🔎'){if(!t?.el||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return Promise.resolve();tilePowerAnimationAt.set(t,Date.now());const marker=document.createElement('span');marker.textContent=emote;marker.setAttribute('aria-hidden','true');marker.style.cssText='position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(24px,5vw,42px);z-index:12;pointer-events:none;filter:drop-shadow(0 2px 3px #000);animation:rqInspectOrbit '+(480*speed)+'ms ease-in-out both';t.el.appendChild(marker);try{await wait(500);}finally{marker.remove();}}
 async function activateCardPower(i,j){if(heroStunned(party[i])){say(party[i].name+' is stunned.');return;}const type=party[i].powers[j][4];if(type==='three-star'||type==='modular-three-star')return usePower(i,j);if(type==='card-pattern'){const p=party[i].powers[j],config=p[5];if(!config||busy||ended||side!=='player'||party[i].away||energy[p[1]]<cost(i,j))return;chooseProgressedPattern(i,j);return;}if(isPassivePower(i,j)){say('This is an automatic passive ability.');return;}if(type==='rusk-guide'){if(busy||ended||side!=='player'||energy[party[i].powers[j][1]]<cost(i,j))return;target={i,j,picks:[],remaining:1,paid:false,ruskGuide:true};$('targetPanel').classList.remove('hidden');$('targetText').textContent='Marsh Guide: choose two unlocked tiles within '+party[i].powers[j][5].distance[level(i,j)-1]+' spaces. Cancel is free.';return;}if(type==='rusk-venom'){const maxRank=party[i].powers[j][5].targetRanks[level(i,j)-1];choosePowerEnemyTarget(i,j,1,maxRank);return;}if(type==='vega-archer'){choosePowerEnemyTarget(i,j,1,99);return;}if(type==='enemy-special-burst'&&level(i,j)>=4){openModal('Feed the Chaos · Mastery choice','Deal up to 52 damage or disarm up to four unlocked enemy special tiles or minion countdowns.','No energy spent until you choose.',true,()=>{burstMasteryDisarm=false;usePower(i,j);});const button=document.createElement('button');button.type='button';button.className='btn';button.textContent='Disarm enemy specials';button.onclick=()=>{$('modal').classList.add('hidden');burstMasteryDisarm=true;usePower(i,j);};$('modalDesc').appendChild(document.createElement('br'));$('modalDesc').appendChild(button);return;}if(type==='inspect'){
  const lv=level(i,j),threshold=[2,3,4,6][lv-1],power=lv===4?2:1;
  const enemySpecial=q=>!!(q.special&&q.specialOwner==='enemy');
@@ -5069,6 +5112,8 @@ async function collapseRemovedTile(t,instantRefill=false){
  if(lumbermillMode&&t?.lumberFire){t.lumberFire=false;say('Fire extinguished by support.');}
  if(alchemistBurns.has(t.r*8+t.c))alchemistBurns.delete(t.r*8+t.c);
  const c=t.c;
+ if(combatSandbox&&Date.now()-(tilePowerAnimationAt.get(t)||0)>=650*speed)await animateModularBoardTiles([t],{component:'destroyTiles'});
+ if(ended||tiles[t.r*8+c]!==t)return;
  t.el.remove();tiles[t.r*8+c]=null;
  const fixed=[],falling=[];
  for(let r=7;r>=0;r--){const tile=tiles[r*8+c];if(!tile)continue;(tile.locked||tile.towerBrazier||tile.groveRoot||tile.grovePetrified||isAshenFire(tile)?fixed:falling).push(tile);}
@@ -5755,7 +5800,7 @@ function modularPersistentDescription(s){
   case 'mitigate':return 'Blocks up to '+s.amount+' damage per hit ('+s.hits+' hits left). '+(s.singleOnly?'Single-target only. ':'');
   case 'intercept':return 'Redirects one single-target attack to the caster; blocks up to '+s.amount+' damage. ';
   case 'evasion':return 'Redirects one single-target attack to another eligible ally. ';
-  case 'summon':return 'Phantom barrier: '+s.hp+' HP; '+s.retaliate+' retaliation damage. ';
+  case 'summon':return (s.appearance==='construct'?'Construct defender: ':'Phantom barrier: ')+s.hp+' HP; '+s.retaliate+' retaliation damage. ';
   case 'shareDamage':return 'Reduces damage by '+s.reduction+'% and distributes the remainder among living allies. ';
   case 'countdown':return (s.timing==='expiry'?'On expiry:':'Each enemy tick:')+reward;
   case 'tileNetwork':return 'Each enemy tick; reward scales with surviving unlocked anchors of '+s.total+'.'+reward;
@@ -5803,7 +5848,8 @@ function applyModularPersistent(effect,actorIndex,selection={},random=Math.rando
  const titles={mitigate:'Ward',intercept:'Interception',evasion:'Evasion',summon:'Phantom Barrier',shareDamage:'Damage Sharing',countdown:'Timed Effect',tileNetwork:'Linked Network',refillBias:'Refill Bias'};
  for(const t of plan.chosen){
   t.threeStarStatus={...JSON.parse(JSON.stringify(effect)),kind:'modular-'+effect.component,modularId:id,
-   owner:actorIndex,target:plan.target,name:titles[effect.component],remaining:effect.duration,total:plan.chosen.length};
+   owner:actorIndex,target:plan.target,name:effect.component==='summon'&&effect.appearance==='construct'?'Construct Defender':titles[effect.component],remaining:effect.duration,total:plan.chosen.length};
+  if(effect.component==='summon'&&effect.fortified)t.effectFortified=true;
   paint(t);
  }
  render();return {changed:plan.chosen.length,id};
@@ -5875,6 +5921,7 @@ function tickModularPersistent(){
 const threeStarStatusTile=(kind,target)=>tiles.find(t=>t?.threeStarStatus?.kind===kind&&t.threeStarStatus.target===target);
 function removeThreeStarStatus(tile){
  if(!tile)return;
+ if(tile.threeStarStatus?.kind==='modular-summon'&&tile.threeStarStatus.fortified)tile.effectFortified=false;
  delete tile.threeStarStatus;paint(tile);
 }
 function tickThreeStarCountdowns(){
@@ -5963,7 +6010,7 @@ function threeStarRetaliate(index){
 /* Phase 2F1: the existing adapters share one guarded paid cast path.
    Only a future validated modular template can reach this route. */
 function modularCastFingerprint(family,plan,effect,selection){
- if(!plan||(Array.isArray(plan)&&!plan.length))return null;
+ if(!plan||(Array.isArray(plan)&&!plan.length&&effect.component!=='lockSelectedTiles'))return null;
  const refs=[],key=[];
  if(family==='board'){refs.push(...plan);key.push(...plan.map(t=>t.r*8+t.c));}
  else if(family==='impact'){refs.push(...plan.map(p=>p.actor));key.push(...plan.map(p=>[p.id,p.amount]));}
@@ -5987,7 +6034,7 @@ function modularCastFingerprint(family,plan,effect,selection){
  }
  return {refs,key:JSON.stringify(key)};
 }
-async function prepareModularCastEffect(effect,i,power,price,ordinal){
+async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=false){
  const f=RQModularCast.family(effect),selection={actorIndex:i},centers=[];
  const seed=Math.floor(Math.random()*4294967296);
  const rng=()=>RQModularCast.replayRandom(seed);
@@ -6006,6 +6053,11 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal){
   selection.selectedAlly=await choose(party,(a,id)=>effect.component==='revive'?a.hp<=0:
    targetable(a)&&(effect.component!=='intercept'||id!==i),'Choose ally for effect '+ordinal);
   if(selection.selectedAlly===null)return null;
+ }
+ if(effect.component==='lockSelectedTiles'){
+  const count=Math.min(effect.count,tiles.filter(t=>modularBoardEligible(t,effect,'player')).length);
+  if(!count&&!compound)return null;
+  for(let n=0;n<count;n++){const t=await chooseThreeStarTile('Choose tile '+(n+1)+' of '+count+' to lock',t=>modularBoardEligible(t,effect,'player')&&!centers.some(c=>c.x===t.c&&c.y===t.r));if(!t)return null;centers.push({x:t.c,y:t.r});}
  }
  if(f==='board'&&effect.pattern?.center==='selected'){
   const t=await chooseThreeStarTile('Choose pattern center for effect '+ordinal,t=>!!t&&planModularBoard(effect,'player',[{x:t.c,y:t.r}],rng()).length>0);
@@ -6045,8 +6097,10 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal){
    if(f==='board')result=await applyModularBoard(effect,'player',centers,rng());
    else if(f==='impact')result=await applyModularImpact(effect,i,selection);
    else if(f==='resource')result=await applyModularResource(effect,i,selection);
-   else if(f==='status')result=await applyModularStatus(effect,i,selection,rng());
-   else result=applyModularPersistent(effect,i,selection,rng());
+   else if(f==='status'){
+    if(['counterspell','trap'].includes(effect.component)){const plan=planModularStatus(effect,i,selection,rng());if(plan?.tile){await animateModularBoardTiles([plan.tile],{component:'createSpecials'});if(!RQModularCast.sameFingerprint(fingerprint,modularCastFingerprint(f,planModularStatus(effect,i,selection,rng()),effect,selection)))return false;}}
+    result=await applyModularStatus(effect,i,selection,rng());
+   }else{const plan=planModularPersistent(effect,i,selection,rng());if(plan){await animateModularBoardTiles(plan.chosen,{component:'summon',appearance:effect.appearance});if(!RQModularCast.sameFingerprint(fingerprint,modularCastFingerprint(f,planModularPersistent(effect,i,selection,rng()),effect,selection)))return false;}result=applyModularPersistent(effect,i,selection,rng());}
    return !!(result.changed||result.applied||result.spent||result.removed||result.gained||result.impact?.applied);
   }
  };
@@ -6060,7 +6114,7 @@ async function runModularThreeStarPower(i,j){
  try{
   const result=await modularCastCoordinator.cast(power[5].modularLevels[mastery-1],{
    available:()=>active()&&energy[power[1]]>=price,
-   prepare:(effect,index)=>prepareModularCastEffect(effect,i,power,price,index+1),
+   prepare:(effect,index)=>prepareModularCastEffect(effect,i,power,price,index+1,power[5].modularLevels[mastery-1].effects.length>1),
    commit:()=>commitHeroEnergy(power,price),
    canResolve:active
   });

@@ -1,6 +1,6 @@
 # Modular combat power contract — draft 1 (issue #95)
  
-Phase 2A establishes an explicit design boundary, not a new runtime or production importer. Ten board, four direct-impact, five resource and five status and eight persistent components (32 schema-defined components) have tested adapters. 13 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
+Phase 2A establishes an explicit design boundary, not a new runtime or production importer. Eleven board, four direct-impact, five resource and five status and eight persistent components (33 schema-defined components) have tested adapters. 13 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
 
 - [Machine-readable registry](power-components.json): component names, bounded parameters, precedent, migration phase, constraints, implementation status.
 - [JSON schema](../schemas/instant-character.schema.json): strict draft 2020-12 design contract; reject unknown keys and operations.
@@ -35,3 +35,11 @@ Yarrow's Perfect Harmony uses this component at all four mastery levels. This is
 Run `node --test rq-v2-integration-i1/tests/legacy-power-baseline.test.cjs`.
 Run `python rq-v2-integration-i1/tests/instant-character-schema.test.py` (requires Python jsonschema).
 Neither test exercises the browser or proves complete combat equivalence.
+
+## Tile interaction extensions (sandbox I1.16.478)
+
+- `unlockTiles.energyReward` is optional: specify `color` (non-gray) and `perTile` (1–5). Pay only for successful unlocks, through normal resource generation; no reward for unchanged, protected or merely fortified tiles.
+- `lockSelectedTiles` accepts `count` (1–8), picks distinct eligible ordinary tiles and clips to available candidates. Cancel before payment; no timer. A compound cast can still resolve its other effects when no locks are possible; a standalone empty lock cast is unavailable.
+- `summon` optionally accepts `appearance: "construct"` (otherwise phantom) and `fortified: true`. One destruction hit removes fortification; the bond ends normally on expiry, depleted HP or caster knockout, clearing the added armor.
+
+Hale and Vesper use these extensions in the shared three-star sandbox only. Modular board changes, tile-anchored status and persistent placement receive operation-specific pre-effect animation; a sandbox-only paint fallback covers direct legacy tile visual-state mutations. Existing match, line, pattern and volley effects remain in place. Legacy visual coverage is not exhaustively browser-certified.

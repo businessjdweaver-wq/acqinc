@@ -93,3 +93,16 @@ test('strict bounds, protected tiles, independent three-star casters and legal p
  s.ctx.storeMode=true;assert.equal(s.apply(ward,b,1,{selectedAlly:2}).changed,0);
  s.ctx.storeMode=false;s.ctx.side='enemy';assert.equal(s.apply(ward,b,1,{selectedAlly:2}).changed,0);
 });
+
+test('fortified construct has distinct appearance and clears its fortification on expiry, defeat or HP depletion',()=>{
+ const e=effect('summon',{hp:20,retaliate:6,appearance:'construct',fortified:true});
+ for(const scenario of ['expiry','knockout','hp']){
+  const s=setup(),[a]=s.tiles;s.apply(e,a);
+  assert.equal(a.effectFortified,true);assert.equal(a.threeStarStatus.name,'Construct Defender');
+  if(scenario==='expiry')for(let n=0;n<3;n++)s.ctx.tickThreeStarCountdowns();
+  else if(scenario==='knockout'){s.party[0].hp=0;s.ctx.pruneModularPersistent();}
+  else s.incoming(2,25);
+  assert.equal(a.threeStarStatus,undefined);assert.equal(a.effectFortified,false);
+ }
+ assert.throws(()=>card.validatePersistentComponent({...e,appearance:'unknown'}));
+});
