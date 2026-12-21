@@ -138,12 +138,16 @@ function validateBoardComponent(effect){
  const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
  const enumOf=(v,values)=>values.includes(v);
  const bool=v=>typeof v==='boolean';
+ if(effect?.component==='lockSelectedTiles'){
+  require(exact(effect,['component','count'])&&int(effect.count,1,8),'Invalid selected lock count');return effect;
+ }
  if(effect?.component==='seedColor'){
   require(exact(effect,['component','color','count'])&&enumOf(effect.color,BOARD_COLORS)&&int(effect.count,1,16),'Invalid match-safe color seed');
   return effect;
  }
  require(effect&&Object.prototype.hasOwnProperty.call(BOARD_COMPONENTS,effect.component),'Unsupported board component');
- require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component]]),'Invalid board component fields');
+ require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component],...(effect.component==='unlockTiles'&&'energyReward' in effect?['energyReward']:[])]),'Invalid board component fields');
+ if('energyReward' in effect){const r=effect.energyReward;require(exact(r,['color','perTile'])&&enumOf(r.color,BOARD_COLORS)&&int(r.perTile,1,5),'Invalid unlock energy reward');}
  const p=effect.pattern,f=effect.filter;
  require(exact(p,['center','offsets','centers'])&&enumOf(p.center,['selected','random'])&&int(p.centers,1,8)&&Array.isArray(p.offsets)&&int(p.offsets.length,1,81),'Invalid pattern');
  require(p.offsets.every(o=>exact(o,['x','y'])&&int(o.x,-4,4)&&int(o.y,-4,4))&&new Set(p.offsets.map(o=>o.x+','+o.y)).size===p.offsets.length,'Invalid or duplicate pattern offset');
@@ -394,7 +398,7 @@ function validatePersistentComponent(e){
   case 'mitigate':require(exact(e,[...common,'target','amount','hits','singleOnly'])&&target(e.target)&&integer(e.amount,1,100)&&integer(e.hits,1,3)&&typeof e.singleOnly==='boolean','Invalid ward');break;
   case 'intercept':require(exact(e,[...common,'amount'])&&integer(e.amount,0,100),'Invalid interception');break;
   case 'evasion':require(exact(e,[...common,'target'])&&target(e.target),'Invalid evasion');break;
-  case 'summon':require(exact(e,[...common,'hp','retaliate'])&&integer(e.hp,1,300)&&integer(e.retaliate,0,100),'Invalid phantom summon');break;
+  case 'summon':require(exact(e,[...common,'hp','retaliate',...('appearance' in e?['appearance']:[]),...('fortified' in e?['fortified']:[])])&&integer(e.hp,1,300)&&integer(e.retaliate,0,100)&&(!('appearance' in e)||['phantom','construct'].includes(e.appearance))&&(!('fortified' in e)||typeof e.fortified==='boolean'),'Invalid phantom summon');break;
   case 'shareDamage':require(exact(e,[...common,'reduction'])&&integer(e.reduction,0,50),'Invalid damage sharing');break;
   case 'countdown':require(exact(e,[...common,'timing','reward'])&&['expiry','eachTurn'].includes(e.timing)&&reward(e.reward),'Invalid timed effect');break;
   case 'tileNetwork':require(exact(e,[...common,'count','reward'])&&integer(e.count,2,5)&&reward(e.reward),'Invalid network');break;

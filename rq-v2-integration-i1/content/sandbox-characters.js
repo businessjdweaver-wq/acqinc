@@ -161,8 +161,9 @@
       case 'destroyTiles':return board('Destroy',(e.collectResources?', collecting resources':', without collecting resources from the destroyed tiles')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
       case 'seedColor':return 'Automatically turn up to '+e.count+' eligible ordinary tiles '+e.color+' without forming any matches. Favors future matching opportunities; no immediate energy or damage.';
       case 'transformTiles':return board('Turn',' '+e.color+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
+      case 'lockSelectedTiles':return 'Lock up to '+e.count+' chosen eligible ordinary tiles indefinitely, until unlocked or destroyed.';
       case 'lockTiles':return board('Lock');
-      case 'unlockTiles':return board('Unlock');
+      case 'unlockTiles':return board('Unlock',e.energyReward?'; gain '+e.energyReward.perTile+' '+e.energyReward.color+' energy per tile actually unlocked':'');
       case 'fortifyTiles':return board('Fortify');
       case 'amplifySpecials':return board('Strengthen',' by '+e.amount);
       case 'dampenSpecials':return board('Weaken',' by '+e.amount);
@@ -185,7 +186,7 @@
       case 'mitigate':return 'Place a ward on '+place+duration+'. Absorb up to '+e.amount+' damage per '+(e.singleOnly?'single-target ':'')+'hit on '+target(e.target)+' for '+plural(e.hits,'hit')+'.';
       case 'intercept':return 'Place an interception anchor on '+place+duration+'. Redirect the next single-target hit on a chosen other ally to yourself, blocking up to '+e.amount+' damage.';
       case 'evasion':return 'Place an evasion anchor on '+place+duration+'. Redirect one single-target hit on '+target(e.target)+' to another eligible ally.';
-      case 'summon':return 'Place a phantom barrier on '+place+' with '+e.hp+' HP'+duration+'. Absorbs incoming damage'+(e.retaliate?' and retaliates for '+e.retaliate+' damage when hit':'')+'.';
+      case 'summon':return 'Place a '+(e.fortified?'fortified ':'')+(e.appearance==='construct'?'construct defender':'phantom barrier')+' on '+place+' with '+e.hp+' HP'+duration+'. Absorbs incoming damage'+(e.retaliate?' and retaliates for '+e.retaliate+' damage when hit':'')+'.';
       case 'shareDamage':return 'Place a link on '+place+duration+'. Reduce incoming damage by '+e.reduction+'% and distribute the rest among conscious allies.';
       case 'countdown':return 'Place a countdown on '+place+'. '+(e.timing==='expiry'?'After '+plural(e.duration,'enemy turn'):'Each enemy turn for '+plural(e.duration,'turn'))+', '+reward(e.reward)+'.';
       case 'tileNetwork':return 'Place '+e.count+' '+(e.placement==='selected'?'chosen':'random')+' ordinary-tile anchors'+duration+'. Each enemy turn, '+reward(e.reward)+' at full strength, reduced in proportion to surviving unlocked anchors.';

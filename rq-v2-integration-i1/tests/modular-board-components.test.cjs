@@ -5,9 +5,10 @@ const html=fs.readFileSync(path.join(__dirname,'../combat49.html'),'utf8');
 function slice(a,b){const i=html.indexOf(a),j=html.indexOf(b,i);assert.ok(i>=0&&j>i);return html.slice(i,j);}
 function setup(){
  const tiles=Array.from({length:64},(_,i)=>({id:i+1,r:i>>3,c:i%8,v:0,el:{remove(){}}}));
- const events=[],calls=[];
+ const events=[],calls=[],animations=[];
  const state={tiles,CARD_MECHANICS:card,RQOrdinaryTile:ordinary,ORDINARY_COLOR_COUNT:7,labels:['red','yellow','blue','purple','green','gray','ivory'],
   alchemistBurns:new Map(),ended:false,groveMode:false,sluiceMode:false,lumbermillMode:false,
+  animateModularBoardTiles:async(ts,e)=>animations.push([e.component,ts.map(t=>t.id)]),
   isAshenFire:t=>!!(t?.ashenStationaryFire||t?.ashenMobileFire),paint(){},float(){},
   emitCombatEvent:(type,value)=>events.push({type,value}),
   settlePatternBoard:async(...args)=>calls.push(['settle',...args]),
@@ -16,7 +17,7 @@ function setup(){
  const vmState=vm.createContext(state);
  vm.runInContext(slice('function tileEffect(t,effect)','/* Phase 2B generic pattern adapter')+
  slice('function modularBoardEligible','/* Card Studio pattern/trap adapter')+slice('function runs(board=tiles)','function matchInfo()'),vmState);
- return {...state,events,calls,matches:()=>vmState.runs(),run:(e,who='player',centers=[{x:0,y:0}],rng)=>vmState.applyModularBoard(e,who,centers,rng),plan:(e,who='player',centers=[{x:0,y:0}])=>vmState.planModularBoard(e,who,centers)};
+ return {...state,events,calls,animations,matches:()=>vmState.runs(),run:(e,who='player',centers=[{x:0,y:0}],rng)=>vmState.applyModularBoard(e,who,centers,rng),plan:(e,who='player',centers=[{x:0,y:0}])=>vmState.planModularBoard(e,who,centers)};
 }
 const specimen=(component,extra={},filter={},pattern={})=>({component,pattern:{center:'selected',offsets:[{x:0,y:0}],centers:1,...pattern},filter:{tileKind:'anyEligible',owner:'any',special:'any',includeLocked:false,includeFortified:false,...filter},...extra});
 const plain=v=>JSON.parse(JSON.stringify(v));
@@ -129,4 +130,21 @@ test('Reinforced Assemblies skips ineligible tiles, amplifies fortified friendly
  assert.equal((await s.run(e)).changed,1);assert.equal(s.tiles[0].specialStrength,7);assert.equal(s.tiles[0].effectFortified,true);
  assert.equal(s.tiles[1].specialStrength,4);assert.equal(s.tiles[2].specialStrength,4);
  assert.deepEqual(row.powers[2].levels.map(l=>l.effects[0].fortified),[false,false,true,true]);
+});
+
+test('unlock reward uses actual count, includes locked specials, skips protected tiles and animates only real targets',async()=>{
+ const s=setup(),e=specimen('unlockTiles',{energyReward:{color:'purple',perTile:2}},{includeLocked:true,includeFortified:true},{offsets:[{x:0,y:0},{x:1,y:0},{x:2,y:0},{x:3,y:0}]});
+ s.tiles[0].locked=true;s.tiles[1].locked=true;s.tiles[1].special='attack';s.tiles[1].specialOwner='enemy';s.tiles[2].effectFortified=true;s.tiles[3].locked=true;s.tiles[3].threeStarStatus={};
+ assert.deepEqual(plain(await s.run(e)),{changed:2,resources:{3:4}});
+ assert.deepEqual(s.calls,[['charge',3,4,'player']]);assert.deepEqual(plain(s.animations),[['unlockTiles',[1,2]]]);
+ assert.equal((await s.run(e)).changed,0);
+ assert.throws(()=>card.validateBoardComponent({...e,energyReward:{color:'purple',perTile:0}}));
+});
+test('chosen locks do not overwrite protected tiles, award no resources and reject duplicates',async()=>{
+ const s=setup(),e={component:'lockSelectedTiles',count:4};s.tiles[2].effectFortified=true;
+ const picks=[{x:0,y:0},{x:1,y:0},{x:2,y:0}];
+ assert.equal((await s.run(e,'player',picks)).changed,2);
+ assert.equal(s.tiles[0].locked,true);assert.equal(s.tiles[1].locked,true);assert.equal(s.tiles[2].locked,undefined);
+ assert.deepEqual(s.calls,[]);
+ assert.equal((await s.run(e,'player',[{x:3,y:0},{x:3,y:0}])).changed,0);
 });

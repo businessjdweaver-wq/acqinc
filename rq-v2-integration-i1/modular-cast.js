@@ -6,7 +6,7 @@
 })(globalThis,function(card){
  'use strict';
  const groups=Object.freeze({
-  board:Object.freeze(['destroyTiles','transformTiles','seedColor','lockTiles','unlockTiles','fortifyTiles','amplifySpecials','dampenSpecials','createSpecials','flipSpecials']),
+  board:Object.freeze(['destroyTiles','transformTiles','seedColor','lockSelectedTiles','lockTiles','unlockTiles','fortifyTiles','amplifySpecials','dampenSpecials','createSpecials','flipSpecials']),
   impact:Object.freeze(['damage','rankedDamage','heal','revive']),
   resource:Object.freeze(['generateEnergy','transferEnergy','convertEnergy','resourceDrain','resourceImpact']),
   status:Object.freeze(['stun','formationMove','extendCountdown','counterspell','trap']),

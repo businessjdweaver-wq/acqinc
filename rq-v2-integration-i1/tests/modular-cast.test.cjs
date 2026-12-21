@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const M=require('../modular-cast.js'),card=require('../card-mechanics.js'),registry=require('../docs/power-components.json'),sample=require('../examples/instant-characters/rune-test.draft.json');
 const hit={component:'damage',target:'frontEnemy',amount:12,bypassDefense:false};
 const level=(effects=[hit],cost=5)=>({cost,effects});
-test('runtime validator covers all 32 declared components; rejects malformed character and mastery with location',()=>{
+test('runtime validator covers all 33 declared components; rejects malformed character and mastery with location',()=>{
  assert.deepEqual(Object.values(M.groups).flat().sort(),Object.keys(registry.components).sort());
  assert.equal(M.validateCharacter(structuredClone(sample)).id,sample.id);
  for(const modify of [
@@ -89,6 +89,7 @@ test('real automatic seedColor cast spends once only when safe positions exist',
  Object.assign(s.ctx,{tiles,labels:['red','yellow','blue','purple','green','gray','ivory'],ORDINARY_COLOR_COUNT:7,
   RQOrdinaryTile:require('../ordinary-tile.js'),alchemistBurns:new Map(),groveMode:false,sluiceMode:false,lumbermillMode:false,
   isAshenFire:()=>false,ordinaryNewHeroTile:t=>require('../ordinary-tile.js')(t,7),paint(){},float(){},
+  animateModularBoardTiles:async()=>{},
   chooseThreeStarTile:()=>{throw Error('automatic seed should never prompt');},
   resolve:()=>{throw Error('seed must never resolve matches');}});
  vm.runInContext(section('function tileEffect(t,effect)','/* Phase 2B generic pattern adapter')+
@@ -98,4 +99,20 @@ test('real automatic seedColor cast spends once only when safe positions exist',
  assert.match(s.logs.at(-1),/1 effect\(s\) resolved/);
  for(const t of tiles)t.locked=true;
  await s.run();assert.equal(s.energy[0],7);assert.match(s.logs.at(-1),/No energy spent/);
+});
+
+test('compound restraint cancels free before any mutation and pays once for stun plus distinct chosen locks',async()=>{
+ const stun={component:'stun',target:'frontEnemy',rounds:2,maxRank:1},lock={component:'lockSelectedTiles',count:4};
+ const s=setup([stun,lock]),tiles=Array.from({length:64},(_,i)=>({id:i+1,r:i>>3,c:i%8,v:i%7,el:{remove(){}}}));
+ const ordinary=require('../ordinary-tile.js');let picks=0,stuns=0,cancel=true;
+ Object.assign(s.ctx,{tiles,RQOrdinaryTile:ordinary,ORDINARY_COLOR_COUNT:7,labels:['red','yellow','blue','purple','green','gray','ivory'],
+  alchemistBurns:new Map(),groveMode:false,sluiceMode:false,lumbermillMode:false,isAshenFire:()=>false,ordinaryNewHeroTile:t=>ordinary(t,7),
+  paint(){},float(){},animateModularBoardTiles:async()=>{},planModularStatus:()=>({id:0,actor:s.enemies[0]}),
+  applyModularStatus:async()=>{stuns++;return {changed:1};},chooseThreeStarTile:async(label,eligible)=>{picks++;return cancel&&picks===2?null:tiles.find(eligible);}});
+ vm.runInContext(section('function tileEffect(t,effect)','/* Phase 2B generic pattern adapter')+
+ section('function modularBoardEligible','/* Card Studio pattern/trap adapter'),s.ctx);
+ await s.run();assert.equal(s.energy[0],12);assert.equal(stuns,0);assert.equal(tiles.filter(t=>t.locked).length,0);
+ cancel=false;picks=0;await s.run();assert.equal(s.energy[0],7);assert.equal(stuns,1);assert.equal(tiles.filter(t=>t.locked).length,4);
+ for(const t of tiles)t.locked=true;
+ await s.run();assert.equal(s.energy[0],2);assert.equal(stuns,2);assert.equal(tiles.filter(t=>t.locked).length,64);
 });
