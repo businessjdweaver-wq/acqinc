@@ -69,7 +69,7 @@ test('real sandbox loader injects validated drafts only on explicit opt-in, with
  for(const row of shared){C.validateCharacter(row);const redesign=imported.heroes.get(row.id);assert.ok(redesign);assert.match(redesign.name,/^Redesign · /);assert.equal(redesign.spriteKey,row.spriteKey);assert.equal(redesign.max,row.baseHp);assert.equal(redesign.powers.length,3);assert.ok(imported.draftContext.reserved.has(row.id));}
  assert.throws(()=>D.validate([shared[0]],imported.draftContext),/already exists/);
  assert.equal(imported.drafts.size,1);assert.ok(hero);assert.equal(hero.powers[0][5].costs[3],5);
- assert.match(window.RQSandboxCharacters.describeThreeStar(hero.powers[0],200,4),/damage.*generate Energy/);
+ assert.match(window.RQSandboxCharacters.describeThreeStar(hero.powers[0],200,4),/damage.*Gain .*energy/);
  assert.ok(calls.some(c=>c[1]==='HEAD'&&c[0].endsWith('rqv2-soma-idle.png')));
  storage.setItem(D.KEY,'invalid JSON');
  const malformed=await window.RQSandboxCharacters.load({includeModular:true});
@@ -77,4 +77,30 @@ test('real sandbox loader injects validated drafts only on explicit opt-in, with
  D.clear(storage);const cleared=await window.RQSandboxCharacters.load({includeModular:true});assert.equal(cleared.publishedDrafts.size,20);assert.equal(cleared.drafts.size,0);
  await D.stage(JSON.stringify(clone()),storage,ctx,good);failShared=true;
  const unavailable=await window.RQSandboxCharacters.load({includeModular:true});assert.equal(unavailable.publishedDrafts.size,0);assert.equal(unavailable.drafts.size,1);assert.match(unavailable.publishedDraftError,/503/);
+});
+
+test('all 240 shared masteries render readable descriptions and exact geometry without exposing JSON',()=>{
+ const window={RQCharacterCatalog:{tileColorNames:colors},RQContentRegistry:{},RQThreeStar:roster};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../content/sandbox-characters.js'),'utf8'),{window});
+ const api=window.RQSandboxCharacters,shared=require('../content/three-star-redesign-drafts.json');
+ const templates=D.templates(shared,ctx,colors),components=new Set();let count=0;
+ for(const row of shared)for(const power of templates.get(row.id).powers)for(let n=1;n<=4;n++){
+  const effects=power[5].modularLevels[n-1].effects;
+  const prose=api.describeModular(power,n),diagram=api.modularPatternPreview(power,n);
+  assert.ok(prose.length>10);assert.doesNotMatch(prose,/[{}\[\]]|undefined|\b(?:poolCount|tileKind|bypassDefense|includeLocked|selectedEnemy|modularLevels)\b/);
+  assert.equal((diagram.match(/rq-modular-pattern-cell hit/g)||[]).length,effects.reduce((sum,e)=>sum+(e.pattern?.offsets.length||0),0));
+  assert.equal((diagram.match(/rq-modular-pattern-cell(?: hit)? center/g)||[]).length,effects.filter(e=>e.pattern).length);
+  for(const e of effects)components.add(e.component);
+  count++;
+ }
+ assert.equal(count,240);
+ const registry=require('../docs/power-components.json');
+ assert.deepEqual([...components].sort(),Object.keys(registry.components).sort());
+ const yarrow=templates.get('sandbox-redesign-yarrow').powers;
+ assert.match(api.describeModular(yarrow[0],4),/5-tile pattern.*friendly fortified energy tiles \(strength 2\)/);
+ assert.match(api.describeModular(yarrow[1],4),/7-tile pattern.*yellow.*resolve resulting matches/);
+ assert.match(api.describeModular(yarrow[2],4),/2 fullest pools without spending it.*4 damage per energy point \(maximum 100\).*each living enemy/);
+ const combat=fs.readFileSync(require.resolve('../combat49.html'),'utf8');
+ assert.match(combat,/if\(type==='modular-three-star'\)return RQSandboxCharacters\.modularPatternPreview\(p,lv\)/);
+ assert.match(combat,/\.rq-launcher-description small\{[^}]*overflow-wrap:anywhere/);
 });

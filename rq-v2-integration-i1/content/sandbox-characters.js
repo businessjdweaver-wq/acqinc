@@ -122,10 +122,93 @@
       return response.ok&&/^image\/png(?:;|$)/i.test(response.headers.get('Content-Type')||'');
     }catch{return false;}
   }
+  // Shared, mastery-specific player-facing descriptions for every registered
+  // modular component. Never expose authoring JSON in combat or the picker.
+  function describeModularEffect(e){
+    const targets={self:'yourself',selectedAlly:'a chosen ally',mostWoundedAlly:'the most wounded ally',
+      mostWoundedAllies:'the '+e.count+' most wounded allies',allLivingAllies:'each living ally',
+      frontEnemy:'the front enemy',selectedEnemy:'a chosen enemy',allEnemies:'each living enemy',
+      rankEnemy:'the enemy in rank '+e.rank,firstFallenAlly:'the first fallen ally'};
+    const target=t=>targets[t];
+    const defense=b=>b?' (bypasses Defense tiles)':'';
+    const owner=o=>o==='ally'?'friendly':'enemy';
+    const plural=(n,s)=>n+' '+s+(n===1?'':'s');
+    const reward=(r,variable)=>{
+      const unit=r.kind==='damage'?' damage':' HP';
+      const value=variable?r.perPoint+unit+' per energy point (maximum '+r.cap+')':r.amount+unit;
+      return (r.kind==='damage'?'deal ':'restore ')+value+' to '+target(r.target)+defense(r.bypassDefense);
+    };
+    const pools=()=>{
+      const n=e.poolCount;
+      if(e.selection==='specified')return e.colors.slice(0,n).join(', ')+' energy '+(n===1?'pool':'pools');
+      const limit=e.colors.length===6?'':' among '+e.colors.join(', ');
+      return 'the '+(n===1?e.selection+' pool':n+' '+e.selection+' pools')+limit;
+    };
+    const place=e.placement==='random'?'a random ordinary tile':'a chosen ordinary tile';
+    const duration=' for '+plural(e.duration,'enemy turn');
+    const tile=()=>{
+      const f=e.filter;
+      let description=f.tileKind==='ordinary'?'ordinary tiles':f.special!=='any'?f.special+' tiles':f.tileKind==='special'||f.owner!=='any'?'special tiles':'tiles';
+      if(f.owner!=='any')description=owner(f.owner)+' '+description;
+      const flags=[];
+      if(!f.includeLocked)flags.push('unlocked');
+      if(!f.includeFortified)flags.push('unfortified');
+      return 'eligible '+(flags.length?flags.join(', ')+' ':'')+description;
+    };
+    const footprint=()=> ' in a '+e.pattern.offsets.length+'-tile pattern around '+plural(e.pattern.centers,e.pattern.center==='selected'?'chosen center':'random center');
+    const board=(verb,detail='')=>verb+' '+tile()+footprint()+detail+'.';
+    switch(e.component){
+      case 'destroyTiles':return board('Destroy',(e.collectResources?', collecting resources':', without collecting resources from the destroyed tiles')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
+      case 'transformTiles':return board('Turn',' '+e.color+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
+      case 'lockTiles':return board('Lock');
+      case 'unlockTiles':return board('Unlock');
+      case 'fortifyTiles':return board('Fortify');
+      case 'amplifySpecials':return board('Strengthen',' by '+e.amount);
+      case 'dampenSpecials':return board('Weaken',' by '+e.amount);
+      case 'createSpecials':return board('Convert',' into '+owner(e.owner)+' '+(e.fortified?'fortified ':'')+e.special+' tiles (strength '+e.strength+')');
+      case 'flipSpecials':return board('Convert',' to '+owner(e.owner)+' ownership (Attack and Defense only)');
+      case 'damage':return 'Deal '+e.amount+' damage to '+target(e.target)+defense(e.bypassDefense)+'.';
+      case 'rankedDamage':return 'Deal '+e.amounts.map((amount,i)=>amount+' to enemy rank '+(i+1)).join(', ')+' in damage'+defense(e.bypassDefense)+'.';
+      case 'heal':return 'Restore up to '+e.amount+' HP to '+target(e.target)+'.';
+      case 'revive':return 'Revive '+(e.target==='selectedAlly'?'a chosen fallen ally':target(e.target))+' with up to '+e.amount+' HP.';
+      case 'stun':return 'Stun '+target(e.target)+(e.target==='selectedEnemy'?' (rank 1–'+e.maxRank+')':'')+' for '+plural(e.rounds,'enemy turn')+'.';
+      case 'generateEnergy':return 'Gain '+e.perPool+' energy in '+pools()+(e.poolCount>1?' (each)':'')+'.';
+      case 'transferEnergy':return 'Steal up to '+e.perPool+' energy from each of the enemy’s '+pools().replace(/^the /,'')+' into matching friendly pools.';
+      case 'convertEnergy':return 'Spend an additional '+e.spend+' '+e.fromColor+' energy to gain '+e.gain+' '+e.toColor+' energy.';
+      case 'resourceDrain':return 'Drain '+(e.mode==='percent'?e.amount+'%': 'up to '+e.amount+' energy')+' from each of the enemy’s '+pools().replace(/^the /,'')+' (maximum '+e.cap+' total).'+(e.reward?' Based on actual energy drained, '+reward(e.reward,true)+'.':'');
+      case 'resourceImpact':return 'Count energy in '+(e.poolOwner==='ally'?'your ':'the enemy’s ')+pools().replace(/^the /,'')+' without spending it. Then '+reward(e.reward,true)+'.';
+      case 'formationMove':return 'Swap '+target(e.target)+' with the living character in rank '+e.rank+'.';
+      case 'extendCountdown':return 'Extend a hostile countdown by up to '+plural(e.ticks,'tick')+' (maximum '+e.maxRemaining+' remaining).';
+      case 'counterspell':return 'Place a '+e.color+' '+(e.fortified?'fortified ':'')+'Watcher on '+place+'. Cancels the first enemy power each enemy turn while it survives.';
+      case 'trap':return 'Set a concealed trap on '+place+duration+'. When matched by an enemy, '+(e.effect.kind==='damage'?'deal '+e.effect.amount+' damage':'drain up to '+e.effect.amount+' '+e.effect.color+' enemy energy')+'. Maximum '+plural(e.maxActive,'active trap')+'.';
+      case 'mitigate':return 'Place a ward on '+place+duration+'. Absorb up to '+e.amount+' damage per '+(e.singleOnly?'single-target ':'')+'hit on '+target(e.target)+' for '+plural(e.hits,'hit')+'.';
+      case 'intercept':return 'Place an interception anchor on '+place+duration+'. Redirect the next single-target hit on a chosen other ally to yourself, blocking up to '+e.amount+' damage.';
+      case 'evasion':return 'Place an evasion anchor on '+place+duration+'. Redirect one single-target hit on '+target(e.target)+' to another eligible ally.';
+      case 'summon':return 'Place a phantom barrier on '+place+' with '+e.hp+' HP'+duration+'. Absorbs incoming damage'+(e.retaliate?' and retaliates for '+e.retaliate+' damage when hit':'')+'.';
+      case 'shareDamage':return 'Place a link on '+place+duration+'. Reduce incoming damage by '+e.reduction+'% and distribute the rest among conscious allies.';
+      case 'countdown':return 'Place a countdown on '+place+'. '+(e.timing==='expiry'?'After '+plural(e.duration,'enemy turn'):'Each enemy turn for '+plural(e.duration,'turn'))+', '+reward(e.reward)+'.';
+      case 'tileNetwork':return 'Place '+e.count+' '+(e.placement==='selected'?'chosen':'random')+' ordinary-tile anchors'+duration+'. Each enemy turn, '+reward(e.reward)+' at full strength, reduced in proportion to surviving unlocked anchors.';
+      case 'refillBias':return 'Place an anchor on '+place+duration+'. New tiles have a '+e.chance+'% chance to refill as '+e.color+'.';
+      default:throw Error('Unsupported modular power preview: '+e.component);
+    }
+  }
   function describeModular(power,mastery){
-    return power[5].modularLevels[mastery-1].effects.map(effect=>
-      effect.component.replace(/([A-Z])/g,' $1')+' · '+Object.entries(effect).filter(([key])=>key!=='component')
-        .map(([key,value])=>key+': '+(typeof value==='object'?JSON.stringify(value):String(value))).join(', ')).join(' | ');
+    return power[5].modularLevels[mastery-1].effects.map(describeModularEffect).join(' ');
+  }
+  function modularPatternPreview(power,mastery){
+    const patterns=power[5].modularLevels[mastery-1].effects.filter(e=>e.pattern);
+    return patterns.map(e=>{
+      const p=e.pattern,offsets=p.offsets;
+      const xs=offsets.map(t=>t.x),ys=offsets.map(t=>t.y),left=Math.min(0,...xs),right=Math.max(0,...xs),top=Math.min(0,...ys),bottom=Math.max(0,...ys);
+      const affected=new Set(offsets.map(t=>t.x+','+t.y));
+      let cells='';
+      for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
+        const hit=affected.has(x+','+y),center=x===0&&y===0;
+        cells+='<span class="rq-modular-pattern-cell'+(hit?' hit':'')+(center?' center':'')+'">'+(center?'•':'')+'</span>';
+      }
+      const label=p.centers+' '+(p.center==='selected'?'chosen':'random')+' center'+(p.centers===1?'':'s')+' · '+offsets.length+' tiles per pattern';
+      return '<span class="rq-modular-pattern" role="img" aria-label="'+label+'"><small>'+label+'</small><span class="rq-modular-pattern-grid" style="grid-template-columns:repeat('+(right-left+1)+',minmax(0,1fr));width:'+((right-left+1)*18)+'px">'+cells+'</span></span>';
+    }).join('');
   }
 
   function combatTemplate(record, spritePath) {
@@ -189,6 +272,6 @@
     }) };
   }
 
-  root.RQSandboxCharacters = Object.freeze({ load, pattern, describe, seededRandom, resolveMonsterPower, resolveMonsterParty, threeStarHeroes, describeThreeStar, describeModular, checkDraftSprite, threeStarPresets });
+  root.RQSandboxCharacters = Object.freeze({ load, pattern, describe, seededRandom, resolveMonsterPower, resolveMonsterParty, threeStarHeroes, describeThreeStar, describeModular, modularPatternPreview, checkDraftSprite, threeStarPresets });
 })(window);
 
