@@ -4,7 +4,7 @@ const card=require('../card-mechanics.js'),ordinary=require('../ordinary-tile.js
 const html=fs.readFileSync(path.join(__dirname,'../combat49.html'),'utf8');
 function slice(a,b){const i=html.indexOf(a),j=html.indexOf(b,i);assert.ok(i>=0&&j>i);return html.slice(i,j);}
 function setup(){
- const tiles=Array.from({length:64},(_,i)=>({r:i>>3,c:i%8,v:0,el:{remove(){}}}));
+ const tiles=Array.from({length:64},(_,i)=>({id:i+1,r:i>>3,c:i%8,v:0,el:{remove(){}}}));
  const events=[],calls=[];
  const state={tiles,CARD_MECHANICS:card,RQOrdinaryTile:ordinary,ORDINARY_COLOR_COUNT:7,labels:['red','yellow','blue','purple','green','gray','ivory'],
   alchemistBurns:new Map(),ended:false,groveMode:false,sluiceMode:false,lumbermillMode:false,
@@ -15,8 +15,8 @@ function setup(){
  state.ordinaryNewHeroTile=t=>ordinary(t,7)&&!state.alchemistBurns.has(t.r*8+t.c);
  const vmState=vm.createContext(state);
  vm.runInContext(slice('function tileEffect(t,effect)','/* Phase 2B generic pattern adapter')+
- slice('function modularBoardEligible','/* Card Studio pattern/trap adapter'),vmState);
- return {...state,events,calls,run:(e,who='player',centers=[{x:0,y:0}],rng)=>vmState.applyModularBoard(e,who,centers,rng),plan:(e,who='player',centers=[{x:0,y:0}])=>vmState.planModularBoard(e,who,centers)};
+ slice('function modularBoardEligible','/* Card Studio pattern/trap adapter')+slice('function runs(board=tiles)','function matchInfo()'),vmState);
+ return {...state,events,calls,matches:()=>vmState.runs(),run:(e,who='player',centers=[{x:0,y:0}],rng)=>vmState.applyModularBoard(e,who,centers,rng),plan:(e,who='player',centers=[{x:0,y:0}])=>vmState.planModularBoard(e,who,centers)};
 }
 const specimen=(component,extra={},filter={},pattern={})=>({component,pattern:{center:'selected',offsets:[{x:0,y:0}],centers:1,...pattern},filter:{tileKind:'anyEligible',owner:'any',special:'any',includeLocked:false,includeFortified:false,...filter},...extra});
 const plain=v=>JSON.parse(JSON.stringify(v));
@@ -90,4 +90,43 @@ test('legacy explicit mastery is independent of display name, and copies coordin
  vm.runInContext(slice('function progressedPattern','function chooseProgressedPattern'),ctx);
  const result=ctx.progressedPattern(0,0); assert.equal(result.strength,2);assert.equal(result.bulwarkExtraFortify,true);
  result.cells[0].x=42;assert.equal(ctx.progressedPattern(0,0).cells[0].x,0);
+});
+
+test('match-safe seeding plans cumulatively with actual match scanner and preserves protected tiles, no cascades or energy',async()=>{
+ const s=setup(),e={component:'seedColor',color:'yellow',count:7};
+ for(const t of s.tiles)t.v=(t.r+t.c*2)%7;
+ // Unrelated wild and existing yellow participate in the real scanner.
+ s.tiles[0].special='wild';s.tiles[1].locked=true;s.tiles[2].effectFortified=true;s.tiles[3].special='attack';s.tiles[4].trap=2;s.alchemistBurns.set(5,true);
+ assert.equal(s.matches().length,0);
+ const before=s.tiles.map(t=>t.v),planned=s.plan(e);
+ assert.equal(planned.length,7);assert.deepEqual(s.tiles.map(t=>t.v),before);
+ assert.ok(planned.every(t=>t.c>5||t.r>0));
+ assert.equal((await s.run(e)).changed,7);assert.equal(s.matches().length,0);assert.equal(s.calls.length,0);
+ assert.deepEqual(s.tiles.slice(0,6).map(t=>t.v),before.slice(0,6));
+ assert.equal(s.tiles.filter((t,i)=>t.v!==before[i]).length,7);
+});
+test('seedColor refuses collectively unsafe conversions, returns partial or empty plans, and validates strict fields',async()=>{
+ const s=setup(),e={component:'seedColor',color:'yellow',count:7};
+ // Stable board, only two candidate cells. Converting both would create a triple.
+ for(const t of s.tiles){t.v=(t.r+t.c*2)%7;t.locked=true;}
+ s.tiles[0].v=1;s.tiles[1].v=2;s.tiles[2].v=3;
+ s.tiles[1].locked=false;s.tiles[2].locked=false;
+ assert.equal(s.matches().length,0);
+ assert.equal(s.plan(e).length,1);assert.equal((await s.run(e)).changed,1);assert.equal(s.matches().length,0);
+ assert.equal(s.plan(e).length,0);assert.equal((await s.run(e)).changed,0);assert.equal(s.calls.length,0);
+ for(const invalid of [{...e,count:0},{...e,count:17},{...e,color:'gray'},{...e,resolveMatches:true}]){
+  assert.throws(()=>card.validateBoardComponent(invalid),/Invalid match-safe/);
+ }
+});
+test('Reinforced Assemblies skips ineligible tiles, amplifies fortified friendly Attack tiles and has one effect',async()=>{
+ const row=require('../content/three-star-redesign-drafts.json').find(c=>c.spriteKey==='vesper');
+ const l=row.powers[1].levels[3];assert.equal(l.effects.length,1);assert.equal(l.cost,5);
+ const s=setup(),e=l.effects[0];
+ Object.assign(s.tiles[0],{special:'attack',specialOwner:'player',specialStrength:4,effectFortified:true});
+ Object.assign(s.tiles[1],{special:'attack',specialOwner:'enemy',specialStrength:4});
+ Object.assign(s.tiles[2],{special:'attack',specialOwner:'player',specialStrength:4,locked:true});
+ Object.assign(s.tiles[8],{special:'energy',specialOwner:'player',specialStrength:1});
+ assert.equal((await s.run(e)).changed,1);assert.equal(s.tiles[0].specialStrength,7);assert.equal(s.tiles[0].effectFortified,true);
+ assert.equal(s.tiles[1].specialStrength,4);assert.equal(s.tiles[2].specialStrength,4);
+ assert.deepEqual(row.powers[2].levels.map(l=>l.effects[0].fortified),[false,false,true,true]);
 });

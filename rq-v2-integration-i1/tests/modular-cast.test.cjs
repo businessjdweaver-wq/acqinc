@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const M=require('../modular-cast.js'),card=require('../card-mechanics.js'),registry=require('../docs/power-components.json'),sample=require('../examples/instant-characters/rune-test.draft.json');
 const hit={component:'damage',target:'frontEnemy',amount:12,bypassDefense:false};
 const level=(effects=[hit],cost=5)=>({cost,effects});
-test('runtime validator covers all 31 declared components; rejects malformed character and mastery with location',()=>{
+test('runtime validator covers all 32 declared components; rejects malformed character and mastery with location',()=>{
  assert.deepEqual(Object.values(M.groups).flat().sort(),Object.keys(registry.components).sort());
  assert.equal(M.validateCharacter(structuredClone(sample)).id,sample.id);
  for(const modify of [
@@ -81,4 +81,21 @@ test('compound cast does not redirect a later effect to replacement enemy after 
  const s=setup([hit,hit]);
  s.ctx.damageEnemy=async()=>{s.ctx.enemies[0]={name:'Replacement',hp:100};};
  await s.run();assert.equal(s.ctx.enemies[0].hp,100);assert.equal(s.energy[0],7);assert.match(s.logs.at(-1),/1 effect\(s\) resolved; 1 blocked/);
+});
+
+test('real automatic seedColor cast spends once only when safe positions exist',async()=>{
+ const e={component:'seedColor',color:'yellow',count:7},s=setup([e]);
+ const tiles=Array.from({length:64},(_,i)=>({id:i+1,r:i>>3,c:i%8,v:((i>>3)+2*(i%8))%7,el:{remove(){}}}));
+ Object.assign(s.ctx,{tiles,labels:['red','yellow','blue','purple','green','gray','ivory'],ORDINARY_COLOR_COUNT:7,
+  RQOrdinaryTile:require('../ordinary-tile.js'),alchemistBurns:new Map(),groveMode:false,sluiceMode:false,lumbermillMode:false,
+  isAshenFire:()=>false,ordinaryNewHeroTile:t=>require('../ordinary-tile.js')(t,7),paint(){},float(){},
+  chooseThreeStarTile:()=>{throw Error('automatic seed should never prompt');},
+  resolve:()=>{throw Error('seed must never resolve matches');}});
+ vm.runInContext(section('function tileEffect(t,effect)','/* Phase 2B generic pattern adapter')+
+ section('function modularBoardEligible','/* Card Studio pattern/trap adapter')+
+ section('function runs(board=tiles)','function matchInfo()'),s.ctx);
+ await s.run();assert.equal(s.energy[0],7);assert.equal(s.ctx.runs().length,0);
+ assert.match(s.logs.at(-1),/1 effect\(s\) resolved/);
+ for(const t of tiles)t.locked=true;
+ await s.run();assert.equal(s.energy[0],7);assert.match(s.logs.at(-1),/No energy spent/);
 });

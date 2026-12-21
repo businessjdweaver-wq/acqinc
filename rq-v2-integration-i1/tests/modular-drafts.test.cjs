@@ -97,8 +97,8 @@ test('all 240 shared masteries render readable descriptions and exact geometry w
  const registry=require('../docs/power-components.json');
  assert.deepEqual([...components].sort(),Object.keys(registry.components).sort());
  const yarrow=templates.get('sandbox-redesign-yarrow').powers;
- assert.match(api.describeModular(yarrow[0],4),/5-tile pattern.*friendly fortified energy tiles \(strength 2\)/);
- assert.match(api.describeModular(yarrow[1],4),/7-tile pattern.*yellow.*resolve resulting matches/);
+ assert.match(api.describeModular(yarrow[0],4),/9-tile pattern.*friendly energy tiles \(3 energy per match\)/);
+ assert.match(api.describeModular(yarrow[1],4),/up to 7 eligible ordinary tiles yellow without forming any matches/);
  assert.match(api.describeModular(yarrow[2],4),/2 fullest pools without spending it.*4 damage per energy point \(maximum 100\).*each living enemy/);
  const combat=fs.readFileSync(require.resolve('../combat49.html'),'utf8');
  assert.match(combat,/if\(type==='modular-three-star'\)return RQSandboxCharacters\.modularPatternPreview\(p,lv\)/);

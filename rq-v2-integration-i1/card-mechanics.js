@@ -138,6 +138,10 @@ function validateBoardComponent(effect){
  const int=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
  const enumOf=(v,values)=>values.includes(v);
  const bool=v=>typeof v==='boolean';
+ if(effect?.component==='seedColor'){
+  require(exact(effect,['component','color','count'])&&enumOf(effect.color,BOARD_COLORS)&&int(effect.count,1,16),'Invalid match-safe color seed');
+  return effect;
+ }
  require(effect&&Object.prototype.hasOwnProperty.call(BOARD_COMPONENTS,effect.component),'Unsupported board component');
  require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component]]),'Invalid board component fields');
  const p=effect.pattern,f=effect.filter;
@@ -153,6 +157,37 @@ function validateBoardComponent(effect){
  if(effect.component==='createSpecials')require(f.tileKind!=='special'&&f.owner==='any'&&f.special==='any','Creation requires ordinary targets');
  if(['amplifySpecials','dampenSpecials','flipSpecials'].includes(effect.component))require(f.tileKind!=='ordinary','Special effect requires special targets');
  return effect;
+}
+// Evaluate a projected copy of the entire board; the caller supplies the same
+// match detector used in combat (wilds and encounter-specific exclusions).
+function seedColorIndices(board,width,height,color,count,eligible,hasMatches){
+ if(!Array.isArray(board)||board.length!==width*height||!Number.isInteger(color)||!Number.isInteger(count)||count<1||count>16)throw Error('Invalid color seed board');
+ const projected=board.slice(),chosen=[];
+ if(hasMatches(projected))return chosen;
+ const windows=Array.from({length:board.length},()=>[]);
+ for(let r=0;r<height;r++)for(let c=0;c<width;c++)for(const [dx,dy] of [[1,0],[0,1]]){
+  if(c+2*dx>=width||r+2*dy>=height)continue;
+  const line=[0,1,2].map(n=>(r+n*dy)*width+c+n*dx);
+  for(const i of line)windows[i].push(line);
+ }
+ while(chosen.length<count){
+  let best=-1,bestScore=-1;
+  for(let i=0;i<board.length;i++){
+   const t=projected[i];
+   if(!t||t.v===color||!eligible(board[i]))continue;
+   projected[i]={...t,v:color};
+   // Two target-colored/wild tiles in a three-cell window are a future
+   // opportunity, not a guaranteed legal swap. Prefer them to isolated seeds.
+   if(!hasMatches(projected)){
+    const score=windows[i].filter(line=>line.every(k=>projected[k])&&line.filter(k=>projected[k].v===color||projected[k].special==='wild').length===2).length;
+    if(score>bestScore){best=i;bestScore=score;}
+   }
+   projected[i]=t;
+  }
+  if(best<0)break;
+  projected[best]={...projected[best],v:color};chosen.push(best);
+ }
+ return chosen;
 }
 function boardComponentIndices(width,height,effect,{centers=[],random=Math.random}={}){
  validateBoardComponent(effect);
@@ -394,6 +429,6 @@ function triggerTraps(matchedTiles,actingTeam){
  return fired;
 }
 
-return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,rankResourcePools,unlockTheftAmount,validateResourceComponent,planResourceComponent,resourceReward,validateStatusComponent,formationTarget,countdownAddition,validatePersistentComponent,persistentRewardAmount,makeTrap,visibleTile,triggerTraps});
+return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,seedColorIndices,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,rankResourcePools,unlockTheftAmount,validateResourceComponent,planResourceComponent,resourceReward,validateStatusComponent,formationTarget,countdownAddition,validatePersistentComponent,persistentRewardAmount,makeTrap,visibleTile,triggerTraps});
 });
 
