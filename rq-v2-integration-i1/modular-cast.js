@@ -9,7 +9,7 @@
   board:Object.freeze(['destroyTiles','transformTiles','seedColor','lockSelectedTiles','lockTiles','unlockTiles','fortifyTiles','amplifySpecials','dampenSpecials','createSpecials','flipSpecials']),
   impact:Object.freeze(['damage','rankedDamage','rearDamage','heal','revive']),
   resource:Object.freeze(['generateEnergy','transferEnergy','convertEnergy','resourceDrain','resourceImpact']),
-  status:Object.freeze(['stun','formationMove','extendCountdown','counterspell','trap']),
+  status:Object.freeze(['stun','formationMove','extendCountdown','counterspell','trap','flight']),
   persistent:Object.freeze(['mitigate','intercept','evasion','summon','shareDamage','countdown','tileNetwork','refillBias'])
  });
  const colors=Object.freeze(['red','yellow','blue','purple','green','ivory']);
@@ -30,13 +30,14 @@
  const label=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[<>&\u0000-\u001f\u007f]/.test(v);
  const require=(ok,msg)=>{if(!ok)throw Error(msg);};
  function validateLevel(level,path='Mastery'){
-  require(exact(level,['cost','effects',...(level&&typeof level==='object'&&'passives' in level?['passives']:[])])&&int(level.cost,1,100)&&Array.isArray(level.effects)&&int(level.effects.length,1,4),path+': expected cost 1–100 and 1–4 effects');
+  require(exact(level,['cost','effects',...(level&&typeof level==='object'&&'passives' in level?['passives']:[]),...(level&&typeof level==='object'&&'airborneEffects' in level?['airborneEffects']:[])])&&int(level.cost,1,100)&&Array.isArray(level.effects)&&int(level.effects.length,1,4),path+': expected cost 1–100 and 1–4 effects');
   if('passives' in level){
    require(Array.isArray(level.passives)&&level.passives.length===1,path+': expected one passive component');
    const p=level.passives[0];
    require(exact(p,['component','thresholdPercent','amount'])&&p.component==='criticalGuard'&&int(p.thresholdPercent,1,100)&&int(p.amount,1,100),path+': invalid criticalGuard passive');
   }
-  level.effects.forEach((e,i)=>{try{validateEffect(e);}catch(err){throw Error(path+' effect '+(i+1)+': '+err.message);}});
+  if('airborneEffects' in level)require(Array.isArray(level.airborneEffects)&&int(level.airborneEffects.length,1,4),path+': invalid airborne effects');
+  for(const [label,effects] of [['effect',level.effects],['airborne effect',level.airborneEffects||[]]])effects.forEach((e,i)=>{try{validateEffect(e);}catch(err){throw Error(path+' '+label+' '+(i+1)+': '+err.message);}});
   return level;
  }
  function validateCharacter(record){
@@ -57,6 +58,7 @@
  }
  // The caller supplies a living target and a currently eligible, equipped power.
  // Threshold is evaluated before the hit, not after it; return prevented HP.
+ function effectiveLevel(level,airborne){return airborne&&level.airborneEffects?{...level,effects:level.airborneEffects}:level;}
  function criticalGuardReduction(level,hp,max,damage){
   if(!(hp>0&&max>0&&damage>0))return 0;
   return Math.max(0,...(level?.passives||[]).filter(p=>p.component==='criticalGuard'&&hp*100<max*p.thresholdPercent).map(p=>Math.min(damage,p.amount)));
@@ -102,5 +104,5 @@
   }
   return Object.freeze({cast,get active(){return active;}});
  }
- return Object.freeze({groups,colors,family,validateEffect,validateLevel,validateCharacter,criticalGuardReduction,replayRandom,sameFingerprint,coordinator});
+ return Object.freeze({groups,colors,family,validateEffect,validateLevel,validateCharacter,effectiveLevel,criticalGuardReduction,replayRandom,sameFingerprint,coordinator});
 });

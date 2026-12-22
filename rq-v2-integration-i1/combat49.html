@@ -350,7 +350,12 @@
 .rq-launcher-head button{border:0;background:#17243a;color:white;border-radius:8px;padding:5px 12px;font-size:23px}
 .rq-launcher-list{display:flex;flex-direction:column;gap:7px;padding:10px}
 .rq-launcher-power{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:#17253b;border:1px solid #516581;color:white;border-radius:9px;padding:11px}
-.rq-launcher-power.ready{border-color:#e3c16b;box-shadow:inset 3px 0 #e3c16b}
+.rq-airborne img:not(.merrix-plant-overlay){animation:rq-flight-hover 1.7s ease-in-out infinite;translate:0 -14px}
+ @keyframes rq-flight-hover{0%,100%{translate:0 -14px}50%{translate:0 -21px}}
+ .rq-flight-badge{position:absolute;top:0;left:5%;z-index:13;color:#fff;background:#24648d;border:1px solid #a9dcff;border-radius:8px;padding:2px 4px;font-size:12px;pointer-events:none}
+ .rq-launcher-power.airborne-bonus{box-shadow:inset 3px 0 #9ed4ff,0 0 8px #73c6ff66;border-color:#9ed4ff}
+ @media(prefers-reduced-motion:reduce){.rq-airborne img:not(.merrix-plant-overlay){animation:none}}
+ .rq-launcher-power.ready{border-color:#e3c16b;box-shadow:inset 3px 0 #e3c16b}
 .rq-launcher-power:disabled{opacity:.55}
 .rq-launcher-symbol{font-size:30px;min-width:40px;text-align:center}
 .rq-launcher-description{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
@@ -944,7 +949,7 @@ function openHeroPowerLauncher(i){
  document.getElementById('rqPowerLauncher')?.remove();
  const layer=document.createElement('div');layer.id='rqPowerLauncher';layer.className='rq-power-launcher';
  const close=()=>layer.remove();
- layer.innerHTML='<div class="rq-launcher-sheet" role="dialog" aria-modal="true" aria-label="'+p.name+' powers"><div class="rq-launcher-head"><b>'+heroIconHtml(p,32)+' '+p.name+' · Powers</b><button type="button" data-close aria-label="Close">×</button></div><div class="rq-pattern-legend" style="padding:8px 13px 0;color:#cbd6e8;font-size:12px">Pattern key: gold dot = selected tile; red = affected tiles</div><div class="rq-launcher-list">'+p.powers.map((pw,j)=>{if(!isEquipped(i,j))return '';const passive=isPassivePower(i,j),have=energy[pw[1]],needed=cost(i,j),reason=heroStunned(p)?'STUNNED':pw[4]==='kestrel-fleet'?fleetFootUnavailable(i):grimmPowerUnavailable(i,pw[4]),ready=!heroStunned(p)&&targetable(p)&&!passive&&have>=needed&&!reason&&rookPowerHasTarget(pw[4]);return '<button type="button" class="rq-launcher-power '+(ready?'ready':'')+'" data-launch="'+j+'" '+(!ready?'disabled':'')+'><span class="rq-launcher-symbol" style="color:'+C[pw[1]]+'">'+G[pw[1]]+'</span><span class="rq-launcher-description"><b>'+pw[0]+' · Lv '+level(i,j)+'</b><small>'+powerDetail(i,j)+'</small>'+powerPatternPreview(i,j)+'<span class="rq-launcher-meter"><span style="background:'+C[pw[1]]+';width:'+Math.min(100,100*have/Math.max(1,needed))+'%"></span></span><small>'+(passive?'PASSIVE':have+' / '+needed+' energy'+(ready?' · TAP TO LAUNCH':reason?' · '+reason:''))+'</small></span></button>'}).join('')+'</div></div>';
+ layer.innerHTML='<div class="rq-launcher-sheet" role="dialog" aria-modal="true" aria-label="'+p.name+' powers"><div class="rq-launcher-head"><b>'+heroIconHtml(p,32)+' '+p.name+' · Powers</b><button type="button" data-close aria-label="Close">×</button></div><div class="rq-pattern-legend" style="padding:8px 13px 0;color:#cbd6e8;font-size:12px">Pattern key: gold dot = selected tile; red = affected tiles</div><div class="rq-launcher-list">'+p.powers.map((pw,j)=>{if(!isEquipped(i,j))return '';const passive=isPassivePower(i,j),have=energy[pw[1]],needed=cost(i,j),reason=heroStunned(p)?'STUNNED':pw[4]==='kestrel-fleet'?fleetFootUnavailable(i):grimmPowerUnavailable(i,pw[4]),ready=!heroStunned(p)&&targetable(p)&&!passive&&have>=needed&&!reason&&rookPowerHasTarget(pw[4]);return '<button type="button" class="rq-launcher-power '+(ready?'ready':'')+(isAirborne(p)&&pw[5]?.modularLevels?.[level(i,j)-1]?.airborneEffects?' airborne-bonus':'')+'" data-launch="'+j+'" '+(!ready?'disabled':'')+'><span class="rq-launcher-symbol" style="color:'+C[pw[1]]+'">'+G[pw[1]]+'</span><span class="rq-launcher-description"><b>'+pw[0]+' · Lv '+level(i,j)+'</b><small>'+powerDetail(i,j)+'</small>'+powerPatternPreview(i,j)+'<span class="rq-launcher-meter"><span style="background:'+C[pw[1]]+';width:'+Math.min(100,100*have/Math.max(1,needed))+'%"></span></span><small>'+(passive?'PASSIVE':have+' / '+needed+' energy'+(ready?' · TAP TO LAUNCH':reason?' · '+reason:''))+'</small></span></button>'}).join('')+'</div></div>';
  appendPowerSubclass(layer.querySelector('.rq-launcher-head b'),p);
  layer.addEventListener('click',e=>{if(e.target===layer||e.target.closest('[data-close]'))close();const b=e.target.closest('[data-launch]');if(b&&!b.disabled){const j=Number(b.dataset.launch);close();chosenHero=i;inspectedPower=null;activateCardPower(i,j);render();}});
  document.body.appendChild(layer);
@@ -974,7 +979,7 @@ function powerPatternPreview(i,j){
  return '<span style="display:flex;flex-direction:column;gap:3px"><small>'+label+'</small><span style="display:grid;grid-template-columns:repeat('+(right-left+1)+',17px);gap:2px">'+html+'</span></span>';}).join('')+'</span>';
 }
 function powerDetail(i,j){const p=party[i].powers[j],n=level(i,j),type=p[4];
- if(p[4]==='modular-three-star')return RQSandboxCharacters.describeModular(p,n);
+ if(p[4]==='modular-three-star')return RQSandboxCharacters.describeModular(p,n,isAirborne(party[i]));
  if(p[4]==='three-star')return RQSandboxCharacters.describeThreeStar(p,party[i].level,n);
  if(p[5]?.sandboxLevels)return RQSandboxCharacters.describe(p,n);
  const newHeroDetail=RQCharacterCatalog.grimmHesterPowerDetail(p,n);if(newHeroDetail)return newHeroDetail;
@@ -1346,6 +1351,12 @@ function refreshTileIcons(){for(const t of tiles)if(t)paint(t);}
 const TILE_EFFECT_TYPES=Object.freeze(['lock','unlock','fortify','amplify','dampen','move','consume','transform','count','create','pattern','trap']);
 const CARD_MECHANICS=window.RQCardMechanics||null;
 const modularCastCoordinator=RQModularCast.coordinator();
+const modularFlight=new Map();
+function flightTurns(actor){return actor&&targetable(actor)?modularFlight.get(actor)||0:0;}
+function isAirborne(actor){return flightTurns(actor)>0;}
+function pruneFlight(){for(const actor of modularFlight.keys())if(!party.includes(actor)||!targetable(actor))modularFlight.delete(actor);}
+function tickFlight(){pruneFlight();for(const [actor,turns] of modularFlight){if(turns<=1){modularFlight.delete(actor);say(actor.name+' lands.');}else modularFlight.set(actor,turns-1);}}
+function groundAttackTarget(){return heroOrder.slice().reverse().find(i=>targetable(party[i])&&!isAirborne(party[i]));}
 function tileEffect(t,effect){if(!t||!effect||isAshenFire(t))return false;const amount=Math.max(0,Number(effect.amount)||0);
  switch(effect.type){
  case 'lock':if(t.locked)return false;t.locked=true;break;
@@ -1511,6 +1522,7 @@ function modularTrapPlacementCount(effect,actorIndex){return Math.max(0,Math.min
 function planModularStatus(effect,actorIndex,selection={},random=Math.random){
  CARD_MECHANICS.validateStatusComponent(effect);
  if(ended||puzzleMode||side!=='player'||!party[actorIndex]||!targetable(party[actorIndex]))return null;
+ if(effect.component==='flight'){const actor=party[actorIndex],remaining=flightTurns(actor);return remaining<effect.duration?{id:actorIndex,actor,remaining}:null;}
  if(effect.component==='stun'){
   const lineup=livingEnemyLineup(),id=CARD_MECHANICS.formationTarget(lineup,effect.target,selection.selectedEnemy,actorIndex);
   if(id===undefined||lineup.indexOf(id)>=effect.maxRank||(druidStuns.get(id)||0)>=effect.rounds)return null;
@@ -1556,7 +1568,9 @@ async function applyModularStatus(effect,actorIndex,selection={},random=Math.ran
  const plan=planModularStatus(effect,actorIndex,selection,random);
  if(!plan)return {changed:0,added:0};
  let changed=0,added=0,formationBefore=null;
- if(effect.component==='stun'){
+ if(effect.component==='flight'){
+  modularFlight.set(plan.actor,effect.duration);changed=1;say(plan.actor.name+' takes flight for '+effect.duration+' enemy turn(s).');
+ }else if(effect.component==='stun'){
   changed=applyEnemyStun(plan.id,effect.rounds)?1:0;
  }else if(effect.component==='formationMove'&&plan.fallbackStunRounds){
   changed=applyEnemyStun(plan.id,plan.fallbackStunRounds)?1:0;
@@ -1862,20 +1876,20 @@ function applyPartyHpLoss(i,hit){
  if(monsterPowerTestParties)return;
  party[i].hp=Math.max(0,party[i].hp-hit);if(merrixReincarnationReady&&party[i].hp===0&&hit>0){party[i].hp=1;merrixReincarnationReady=false;say('Reincarnation restores '+party[i].name+' to 1 HP.');}if(hit>0&&side==='enemy'&&party[i].hp>0){const j=party[i].powers.findIndex(p=>p[4]==='rage-engine');if(j>=0&&isEquipped(i,j))ragePendingDamage.set(i,(ragePendingDamage.get(i)||0)+hit);}
 }
-function damageParty(n,{singleTarget=false,areaTarget=null,fixedDamage=false,bypassDefense=false}={}){if(puzzleMode)return;if(merrixConfusion?.resolving){const target=merrixConfusion.victim;if(targetable(enemies[target])){damageEnemy(Math.max(0,Math.round(Number(n)||0)),target);say('Confused '+(enemies[merrixConfusion.attacker]?.name||'enemy')+' redirects '+n+' damage to '+enemies[target].name+'.');}return;}/* Signal Tower is tuned for two-star parties. Scale incoming raw damage once, before defense and mitigation, across enemy matches, specials, attack tiles, and traps. */n=Math.max(0,Number(n)||0);if(towerMode&&!fixedDamage)n=Math.round(n*1.5);if(!fixedDamage)n=Math.max(0,n+specialStrengthTotal('enemy','strike')-(bypassDefense?0:specialStrengthTotal('player','defense')));if(!fixedDamage&&astralStillness&&n>0){const blocked=Math.floor(n*astralStillness.reduction);n-=blocked;say('Stillness Beyond Form prevents '+blocked+' damage.');astralStillness=null;}let i=areaTarget===null?frontHero():areaTarget;if(i===undefined||!targetable(party[i]))return;
+function damageParty(n,{singleTarget=false,areaTarget=null,fixedDamage=false,bypassDefense=false,groundAttack=false}={}){if(puzzleMode)return;if(merrixConfusion?.resolving){const target=merrixConfusion.victim;if(targetable(enemies[target])){damageEnemy(Math.max(0,Math.round(Number(n)||0)),target);say('Confused '+(enemies[merrixConfusion.attacker]?.name||'enemy')+' redirects '+n+' damage to '+enemies[target].name+'.');}return;}if(groundAttack&&side==='enemy'&&!fixedDamage&&areaTarget===null){const front=frontHero(),ground=groundAttackTarget();if(ground===undefined){say('Ground attack misses: no grounded ally.');return;}if(ground!==front)say(party[front].name+' flies above the attack; '+party[ground].name+' is targeted.');}/* Signal Tower is tuned for two-star parties. Scale incoming raw damage once, before defense and mitigation, across enemy matches, specials, attack tiles, and traps. */n=Math.max(0,Number(n)||0);if(towerMode&&!fixedDamage)n=Math.round(n*1.5);if(!fixedDamage)n=Math.max(0,n+specialStrengthTotal('enemy','strike')-(bypassDefense?0:specialStrengthTotal('player','defense')));if(!fixedDamage&&astralStillness&&n>0){const blocked=Math.floor(n*astralStillness.reduction);n-=blocked;say('Stillness Beyond Form prevents '+blocked+' damage.');astralStillness=null;}let i=areaTarget===null?(groundAttack?groundAttackTarget():frontHero()):areaTarget;if(i===undefined||!targetable(party[i]))return;
  if(partyUsesThreeStar()&&side==='enemy'&&!fixedDamage&&threeStarEnemyCaster===null)n=threeStarEnemyStrike(frontEnemy(),n);
- const tierHit=threeStarIncoming(i,n,areaTarget!==null&&!singleTarget,fixedDamage);i=tierHit.index;n=tierHit.amount;if(ended)return;
+ const tierHit=threeStarIncoming(i,n,areaTarget!==null&&!singleTarget,fixedDamage,groundAttack);i=tierHit.index;n=tierHit.amount;if(ended)return;
  if(fixedDamage){
   applyPartyHpLoss(i,n);saveHealth();render();
   float(combatSpriteTarget('hero',i),'−'+n,'#ff7777');
   return;
  }
- const attackTarget=areaTarget===null&&guard&&targetable(party[guard.i])?guard.i:i;
+ const attackTarget=areaTarget===null&&guard&&targetable(party[guard.i])&&(!groundAttack||!isAirborne(party[guard.i]))?guard.i:i;
  if(n>0&&side==='enemy'&&(party[attackTarget].corvinVeil>0||merrixProtection('player','invisibility'))&&Math.random()<.5){
   float(combatSpriteTarget('hero',attackTarget),'EVADED','#e3f5ff');
   say(party[attackTarget].name+' evades the attack while invisible.');return;
  }
- let absorbed=0;if(areaTarget===null&&guard&&targetable(party[guard.i])){i=guard.i;heroOrder=heroOrder.filter(x=>x!==i).concat(i);absorbed=Math.floor(n*guard.ratio);guard=null;say(party[i].name+' intercepts the attack!');}if(phantomWard&&n>0){const blocked=Math.min(n,phantomWard.hp);phantomWard.hp=Math.max(0,phantomWard.hp-blocked);n-=blocked;float(document.querySelector('[data-member="'+i+'"]'),(phantomWard.label|| (phantomWard.fogCloud?'FOG':'PHANTOM'))+' −'+blocked,'#c9b0ff');if(blocked&&!phantomWard.fogCloud&&phantomWard.retaliate)damageEnemy(phantomWard.retaliate);say((phantomWard.label||(phantomWard.fogCloud?'Fog Cloud':'Prismatic Veil'))+' absorbs '+blocked+' damage; '+phantomWard.hp+' '+(phantomWard.fogCloud?'fog protection':'phantom HP')+' remain.');if(phantomWard.hp<=0)phantomWard=null;}if(n>0&&merrixProtection('player','resistance',i)){const ward=merrixProtection('player','resistance',i);const before=n;n=Math.ceil(n*(1-ward.reduction));float(combatSpriteTarget('hero',i),'RESIST −'+(before-n),'#a9dcff',.1,true);say('Merrix Damage Resistance prevents '+(before-n)+' damage ('+Math.round(ward.reduction*100)+'%).');}if(party[i]?.name.startsWith('Vex')&&n>0){const j=party[i].powers.findIndex(p=>p[4]==='uncanny-dodge');if(j>=0){const flags=tiles.filter(t=>t?.special==='attack'&&t.specialOwner==='enemy').length;const reduction=Math.min(.85,.15+level(i,j)*.10+flags*.05);const beforeDodge=n;n=Math.ceil(n*(1-reduction));const dodged=Number(Math.max(0,beforeDodge-n).toFixed(2));if(dodged>0)float(combatSpriteTarget('hero',i),'UNCANNY DODGE\n'+dodged+' prevented','#d9bfff',.1,true);say('Uncanny Dodge prevents '+dodged+' damage ('+Math.round(reduction*100)+'% reduction before rounding).');}}syncTorGrapples();const ward=juggernautWards.get(i);let shielded=Math.min(shield,Math.max(0,n-absorbed));shield-=shielded;let hit=Math.max(0,n-absorbed-shielded);if(ward&&hit>0){const grips=tiles.filter(t=>t?.torGrip===ward.token&&t.locked).length,redirect=Math.floor(hit*ward.reduction*grips);hit-=redirect;if(redirect>0){damageEnemy(redirect,ward.enemy,{fixedDamage:true,wovenShare:true});say('Immovable Object redirects '+redirect+' damage to the grappled enemy.');}}
+ let absorbed=0;if(areaTarget===null&&guard&&targetable(party[guard.i])&&(!groundAttack||!isAirborne(party[guard.i]))){i=guard.i;heroOrder=heroOrder.filter(x=>x!==i).concat(i);absorbed=Math.floor(n*guard.ratio);guard=null;say(party[i].name+' intercepts the attack!');}if(phantomWard&&n>0){const blocked=Math.min(n,phantomWard.hp);phantomWard.hp=Math.max(0,phantomWard.hp-blocked);n-=blocked;float(document.querySelector('[data-member="'+i+'"]'),(phantomWard.label|| (phantomWard.fogCloud?'FOG':'PHANTOM'))+' −'+blocked,'#c9b0ff');if(blocked&&!phantomWard.fogCloud&&phantomWard.retaliate)damageEnemy(phantomWard.retaliate);say((phantomWard.label||(phantomWard.fogCloud?'Fog Cloud':'Prismatic Veil'))+' absorbs '+blocked+' damage; '+phantomWard.hp+' '+(phantomWard.fogCloud?'fog protection':'phantom HP')+' remain.');if(phantomWard.hp<=0)phantomWard=null;}if(n>0&&merrixProtection('player','resistance',i)){const ward=merrixProtection('player','resistance',i);const before=n;n=Math.ceil(n*(1-ward.reduction));float(combatSpriteTarget('hero',i),'RESIST −'+(before-n),'#a9dcff',.1,true);say('Merrix Damage Resistance prevents '+(before-n)+' damage ('+Math.round(ward.reduction*100)+'%).');}if(party[i]?.name.startsWith('Vex')&&n>0){const j=party[i].powers.findIndex(p=>p[4]==='uncanny-dodge');if(j>=0){const flags=tiles.filter(t=>t?.special==='attack'&&t.specialOwner==='enemy').length;const reduction=Math.min(.85,.15+level(i,j)*.10+flags*.05);const beforeDodge=n;n=Math.ceil(n*(1-reduction));const dodged=Number(Math.max(0,beforeDodge-n).toFixed(2));if(dodged>0)float(combatSpriteTarget('hero',i),'UNCANNY DODGE\n'+dodged+' prevented','#d9bfff',.1,true);say('Uncanny Dodge prevents '+dodged+' damage ('+Math.round(reduction*100)+'% reduction before rounding).');}}syncTorGrapples();const ward=juggernautWards.get(i);let shielded=Math.min(shield,Math.max(0,n-absorbed));shield-=shielded;let hit=Math.max(0,n-absorbed-shielded);if(ward&&hit>0){const grips=tiles.filter(t=>t?.torGrip===ward.token&&t.locked).length,redirect=Math.floor(hit*ward.reduction*grips);hit-=redirect;if(redirect>0){damageEnemy(redirect,ward.enemy,{fixedDamage:true,wovenShare:true});say('Immovable Object redirects '+redirect+' damage to the grappled enemy.');}}
  const woven=heroCountdown('wovenLife')?.wovenLife||(side==='enemy'&&!fixedDamage?modularPersistentTiles('shareDamage')[0]?.threeStarStatus:null);
  if(woven&&hit>0){
   const conscious=heroOrder.slice().reverse().filter(k=>targetable(party[k]));
@@ -2626,6 +2640,16 @@ for(const event of ['pointerup','pointercancel','scroll'])document.addEventListe
 document.addEventListener('click',e=>{if(modularWardSuppressClick&&e.target.closest?.('[data-sprite-hero],[data-art-hero],[data-member]')){e.preventDefault();e.stopImmediatePropagation();modularWardSuppressClick=false;}},true);
 function modularWardLabel(i){const wards=modularPersistentTiles('mitigate',i).map(t=>t.threeStarStatus);return wards.map(w=>w.name+' ('+(party[w.owner]?.name||'Ally')+') · '+w.amount+' protection per hit · '+w.hits+' hits · '+w.remaining+' turns').join('; ');}
 function syncModularWardVisuals(stage){for(const el of stage.querySelectorAll('[data-sprite-hero]')){const label=modularWardLabel(Number(el.dataset.spriteHero));const img=el.querySelector('img');if(img){if(label)img.style.setProperty('filter','drop-shadow(0 0 5px #60a5fa) drop-shadow(0 0 8px #60a5fa)');else if(img.dataset.modularWard)img.style.removeProperty('filter');img.dataset.modularWard=label;}let badge=el.querySelector('.modular-ward-badge');if(!label){badge?.remove();continue;}if(!badge){badge=document.createElement('div');badge.className='modular-ward-badge';badge.style.cssText='position:absolute;top:5%;right:8%;z-index:12;color:#fff;background:#245b9b;border:1px solid #9ed4ff;border-radius:8px;padding:2px 4px;font-size:12px;pointer-events:none';el.append(badge);}badge.textContent='🛡 '+modularPersistentTiles('mitigate',Number(el.dataset.spriteHero)).reduce((n,t)=>n+t.threeStarStatus.hits,0);badge.title=label;}}
+function syncFlightVisuals(stage){
+ for(const el of stage.querySelectorAll('[data-sprite-hero]')){
+  const turns=flightTurns(party[Number(el.dataset.spriteHero)]);
+  el.classList.toggle('rq-airborne',turns>0);
+  let badge=el.querySelector('.rq-flight-badge');
+  if(!turns){badge?.remove();continue;}
+  if(!badge){badge=document.createElement('span');badge.className='rq-flight-badge';el.append(badge);}
+  badge.textContent='🪽 '+turns;badge.title='Airborne · '+turns+' enemy turn(s) remaining';
+ }
+}
 function renderPixelSpriteStage(){
  const stage=document.getElementById('spriteStage'),toggle=document.getElementById('pixelSpriteToggle');
  if(!stage||!toggle)return;
@@ -2639,7 +2663,7 @@ function renderPixelSpriteStage(){
  if(!characters.length){stage.hidden=true;return;}
  stage.hidden=false;
  const signature=characters.map(({hero,i,labOnly})=>hero.name+':'+i+':'+(hero.hp<=0)+':'+(labOnly?i===2:frontHero()===i)).join('|')+';'+(defeatedEnemyVisualHold?.lineup?.slice().reverse()||enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i]))).map(i=>i+':'+enemies[i].name).join('|');
- if(signature===lastSpriteSignature){syncModularWardVisuals(stage);requestAnimationFrame(()=>{layoutPixelSpriteStage();merrixPlantVisuals();for(const el of stage.querySelectorAll('[data-sprite-enemy]'))el.classList.toggle('merrix-confused-facing',merrixConfusion?.attacker===Number(el.dataset.spriteEnemy));});return;}
+ if(signature===lastSpriteSignature){syncModularWardVisuals(stage);syncFlightVisuals(stage);requestAnimationFrame(()=>{layoutPixelSpriteStage();merrixPlantVisuals();for(const el of stage.querySelectorAll('[data-sprite-enemy]'))el.classList.toggle('merrix-confused-facing',merrixConfusion?.attacker===Number(el.dataset.spriteEnemy));});return;}
  lastSpriteSignature=signature;
  const merchantEnemyMap={'Asking Price':'merchant-asking-price.png',"Merchant's Objections":'merchant-merchants-objections.png','Hidden Costs':'merchant-hidden-costs.png'};
  const granaryEnemyMap={'Rat Swarm':'clean/granary_rat_swarm.png','Gnawed Sacks':'clean/granary_gnawed_sacks.png','Rat Nest':'clean/granary_rat_nest.png'};
@@ -2666,11 +2690,11 @@ function renderPixelSpriteStage(){
  // Place newly built sprites now, then refine after image loads and resizes.
  layoutPixelSpriteStage();
  watchPixelSpriteLayout(stage);
- syncModularWardVisuals(stage);
+ syncModularWardVisuals(stage);syncFlightVisuals(stage);
  if(spriteLab.enabled)spriteLabRefresh();
 }
 function render(){
- pruneModularPersistent();
+ pruneFlight();pruneModularPersistent();
  syncTorGrapples();
  const encounterHeading=$('combatEncounterTitle');if(encounterHeading){const title=currentEncounter?.title||'Encounter';encounterHeading.textContent='🧭 '+title;encounterHeading.title=title;}
  if(sandboxEnemyParty?.ai==='monster')RQMonsterHunt.syncFleetFoot({
@@ -2980,7 +3004,7 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
  else{
   const trail=tiles.find(tile=>tile?.grimmTrail?.team==='enemy'&&!tile.locked&&enemies[tile.grimmTrail.owner]?.hp>0)?.grimmTrail;
   const encounterMultiplier=adventurePreview?1.025:minionWaveDefinition?.55:ashenMode?1.65:scavengersMode?([1.4,1.5,1.6][frontEnemy()]??1):1;
-  damageParty(Math.round(damage*encounterMultiplier*RQGrimmCorvinEnemies.crimsonMultiplier(trail,tiles.filter(tile=>tile?.v===0).length)),{singleTarget:true});
+  damageParty(Math.round(damage*encounterMultiplier*RQGrimmCorvinEnemies.crimsonMultiplier(trail,tiles.filter(tile=>tile?.v===0).length)),{singleTarget:true,groundAttack:true});
  }}await wait(220);}for(const t of tiles)if(t?.groveVillager&&t.groveVillagerBornTurn>=0){t.groveVillagerBornTurn=-1;paint(t);}for(const t of tiles)if(t?.loreJustCracked)t.loreJustCracked=false;if(createdBonus?.tile){createdBonus.tile.bonusNew=false;paint(createdBonus.tile);}
  if(partyUsesThreeStar()&&who==='player'&&depth>1)threeStarEffects.cascade=true;
  if(!ended&&!moves().length){say('No legal moves; reshuffling existing tiles.');if(!reshufflePreservingTiles())say('No safe shuffle found; special tiles preserved.');}return extra;}
@@ -5764,7 +5788,7 @@ function cleanNewHeroTiles(){
  }
 }
 function tickNewHeroCountdowns(){
- tickThreeStarCountdowns();
+ tickFlight();tickThreeStarCountdowns();
  if(ended)return;
  for(const t of tiles)if(t?.merrixProtection){if(t.locked)t.merrixProtection.expires++;else if(t.merrixProtection.expires<=round)delete t.merrixProtection;paint(t);}
  for(const t of tiles)for(const key of ['grimmTrail','wovenLife'])if(t?.[key]&&!t.locked&&t[key].team!=='enemy'){
@@ -5901,7 +5925,7 @@ let threeStarPick=null;
 let threeStarEffects;
 let threeStarEnemyCaster=null;
 function resetThreeStarCombat(){
- clearThreeStarPick();
+ modularFlight.clear();clearThreeStarPick();
  threeStarEffects={marks:new Map(),formation:false,cascade:false,interceptRound:new Map()};
 }
 function updateThreeStarTargetUI(){
@@ -6001,15 +6025,15 @@ function applyModularPersistent(effect,actorIndex,selection={},random=Math.rando
  }
  render();return {changed:plan.chosen.length,id};
 }
-function modularIncoming(index,amount,isArea){
+function modularIncoming(index,amount,isArea,groundAttack=false){
  if(amount<=0)return {index,amount};
  if(!isArea){
   const veil=modularPersistentTiles('evasion',index)[0];
   if(veil){
-   const replacement=heroOrder.slice().reverse().find(i=>i!==index&&targetable(party[i])&&!modularPersistentTiles('evasion',i).length&&!threeStarStatusTile('hide',i));
+   const replacement=heroOrder.slice().reverse().find(i=>i!==index&&targetable(party[i])&&(!groundAttack||!isAirborne(party[i]))&&!modularPersistentTiles('evasion',i).length&&!threeStarStatusTile('hide',i));
    if(replacement!==undefined){removeThreeStarStatus(veil);index=replacement;}
   }
-  const guard=modularPersistentTiles('intercept',index)[0];
+  const guard=modularPersistentTiles('intercept',index).find(t=>!groundAttack||!isAirborne(party[t.threeStarStatus.owner]));
   if(guard){
    const status=guard.threeStarStatus;
    index=status.owner;amount=Math.max(0,amount-status.amount);
@@ -6085,17 +6109,17 @@ function tickThreeStarCountdowns(){
  }
  for(const amount of expired){heal(amount);say('Ash Bed restores the most wounded ally.');}
 }
-function threeStarIncoming(index,amount,isArea,fixed){
+function threeStarIncoming(index,amount,isArea,fixed,groundAttack=false){
  if(!partyUsesThreeStar()||fixed||side!=='enemy'||amount<=0)return {index,amount};
  if(!isArea){
   const veil=threeStarStatusTile('hide',index);
   if(veil){
-   const replacement=heroOrder.slice().reverse().find(i=>i!==index&&targetable(party[i])&&!threeStarStatusTile('hide',i));
+   const replacement=heroOrder.slice().reverse().find(i=>i!==index&&targetable(party[i])&&(!groundAttack||!isAirborne(party[i]))&&!threeStarStatusTile('hide',i));
    if(replacement!==undefined){removeThreeStarStatus(veil);say(party[index].name+' evades targeting.');index=replacement;}
   }
   const tile=tiles.find(t=>{
    const guard=t?.threeStarStatus;
-   return guard?.kind==='intercept'&&guard.target===index&&targetable(party[guard.owner]);
+   return guard?.kind==='intercept'&&guard.target===index&&targetable(party[guard.owner])&&(!groundAttack||!isAirborne(party[guard.owner]));
   });
   if(tile){
    const guard=tile.threeStarStatus;
@@ -6113,7 +6137,7 @@ function threeStarIncoming(index,amount,isArea,fixed){
   if(blocked)float(combatSpriteTarget('hero',index),'WARD −'+blocked,'#a9dcff');
   if(--ward.hits===0)removeThreeStarStatus(tile);
  }
- return modularIncoming(index,amount,isArea);
+ return modularIncoming(index,amount,isArea,groundAttack);
 }
 function threeStarSurvival(index,amount,isArea){
  if(!partyUsesThreeStar()||side!=='enemy'||isArea)return amount;
@@ -6175,7 +6199,7 @@ function modularCastFingerprint(family,plan,effect,selection){
   if(plan.actor)refs.push(plan.actor);
   if(plan.destination)refs.push(plan.destination);
   if(plan.info){refs.push(plan.info.timer);key.push(plan.info.kind,plan.info.remaining);}
-  key.push(plan.id,plan.other,plan.added,plan.fromRank,plan.toRank,plan.fallbackStunRounds);
+  key.push(plan.id,plan.other,plan.added,plan.fromRank,plan.toRank,plan.fallbackStunRounds,plan.remaining);
  }else{
   refs.push(...plan.chosen);key.push(plan.target,...plan.chosen.map(t=>t.r*8+t.c));
   if(plan.target!==null)refs.push(party[plan.target]);
@@ -6336,9 +6360,9 @@ async function runModularThreeStarPower(i,j){
  if(!power||power[4]!=='modular-three-star'||busy||boardPowerTargetActive()||modularCastCoordinator.active||!active())return;
  busy=true;
  try{
-  const castLevel=power[5].modularLevels[mastery-1];
+  const airborne=isAirborne(actor),castLevel=RQModularCast.effectiveLevel(power[5].modularLevels[mastery-1],airborne);
   const result=await modularCastCoordinator.cast(castLevel,{
-   available:()=>active()&&energy[power[1]]>=price,
+   available:()=>active()&&energy[power[1]]>=price&&(!castLevel.airborneEffects||isAirborne(actor)===airborne),
    // A pure drain accompanying a countdown extension is a bonus, not a second cast prerequisite.
    prepare:(effect,index)=>prepareModularCastEffect(effect,i,power,price,index+1,castLevel.effects.length>1,effect.component==='resourceDrain'&&!effect.reward&&castLevel.effects.some(e=>e.component==='extendCountdown')),
    commit:()=>commitHeroEnergy(power,price),

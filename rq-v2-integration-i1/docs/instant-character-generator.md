@@ -1,6 +1,6 @@
 # Instant character generator — three-star sandbox draft v1 (issue #95)
 
-Build I1.16.493. This is a local sandbox workflow, not an adventure roster upload or promotion of two-star characters.
+Build I1.16.495. This is a local sandbox workflow, not an adventure roster upload or promotion of two-star characters.
 
 ## Workflow
 1. In Instant chat supply this guide, [schema](../schemas/instant-character.schema.json), [component registry](power-components.json), and [sample character](../examples/instant-characters/modular-smoke.draft.json). Retrieve the current versions from the approved release branch; do not infer fields from names alone.
@@ -11,15 +11,16 @@ Build I1.16.493. This is a local sandbox workflow, not an adventure roster uploa
 
 ## Reusable prompt for Instant chat
 
-> Design original independent three-star RQV2 characters using the supplied draft-v1 schema and component registry. Do not make them upgraded two-star characters. Use the art, species and subclass to motivate distinctive gameplay; avoid mechanically duplicate powers. Output valid JSON only (one object or an array). Every character has three active powers with different non-gray colors and unique power IDs. Each power has four explicit mastery levels, each with cost and 1–4 ordered effects. Use only the 33 registry components; do not invent parameters or triggers. Make power progression vary in targeting, spatial pattern, duration, count or effect composition, not just numeric strength. Each compound effect must be independently legal before payment. Use disjoint selected tiles for independent placements; do not rely on an earlier effect creating a missing target or resource. Choose a unique new character ID, a shipped three-star sprite key, and plain-text names with no straight quotes, angle brackets, ampersands or control characters. Use typographic apostrophes when necessary. Keep output within the schema bounds. Use the examples as structure, not as a template for duplicating mechanics.
+> Design original independent three-star RQV2 characters using the supplied draft-v1 schema and component registry. Do not make them upgraded two-star characters. Use the art, species and subclass to motivate distinctive gameplay; avoid mechanically duplicate powers. Output valid JSON only (one object or an array). Every character has three active powers with different non-gray colors and unique power IDs. Each power has four explicit mastery levels, each with cost and 1–4 ordered effects. Use only the 35 registry components; do not invent parameters or triggers. Make power progression vary in targeting, spatial pattern, duration, count or effect composition, not just numeric strength. Each compound effect must be independently legal before payment. Use disjoint selected tiles for independent placements; do not rely on an earlier effect creating a missing target or resource. Choose a unique new character ID, a shipped three-star sprite key, and plain-text names with no straight quotes, angle brackets, ampersands or control characters. Use typographic apostrophes when necessary. Keep output within the schema bounds. Use the examples as structure, not as a template for duplicating mechanics.
 
 ## Current component vocabulary
 - Board (11): destroyTiles, transformTiles, seedColor (automatic match-safe ordinary-tile coloring, color and count 1–16), lockTiles, lockSelectedTiles (choose up to count 1–8 ordinary tiles), unlockTiles (optional energyReward with color and perTile 1–5), fortifyTiles, amplifySpecials, dampenSpecials, createSpecials, flipSpecials (optional `create: {count, strength}` with ally destination and enemy Attack/Defense filter; also creates that friendly special on eligible ordinary tiles in the chosen pattern, even with no convertible specials).
 - Impact (4): damage, rankedDamage, heal, revive.
 - Resources (5): generateEnergy, transferEnergy (exactly one of `perPool` 1–30 or `percent` 1–100, rounded down), convertEnergy, resourceDrain, resourceImpact.
-- Status and rank (5): stun, formationMove, extendCountdown, counterspell, trap (duration 1–6 enemy turns; count up to maxActive, which is at most 3).
+- Status and rank (6): stun, formationMove, extendCountdown, counterspell, trap (duration 1–6 enemy turns; count up to maxActive, which is at most 3), flight (caster-only duration 1–5 enemy turns; ordinary enemy match attacks skip airborne allies).
 - Persistent (8): mitigate, intercept, evasion, summon (optional appearance phantom/construct and fortified boolean), shareDamage, countdown, tileNetwork, refillBias.
 
+- Optional mastery `airborneEffects`: 1–4 complete alternative effects, replacing the normal effects while the caster is airborne; same mastery cost. Flight is not consumed by casting. Unknown damage types are not treated as melee.
 - Optional passive: add one entry to a mastery level’s `passives` array: `{"component":"criticalGuard","thresholdPercent":25,"amount":10}`. It runs separately from the active cast while the hero is conscious, present and equipped. Only non-fixed enemy damage is reduced; strongest eligible guard wins.
 - Pattern filters may use `special:"attackOrDefense"` to include both types, not Energy. `dampenSpecials` also accepts optional `includeLinked:true` for linked Attack/Defense tiles; other protected markers remain excluded.
 

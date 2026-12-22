@@ -367,6 +367,7 @@ function validateStatusComponent(e){
  const color=v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ENERGY_COLOR_IDS,v);
  const placement=v=>['selected','random'].includes(v);
  switch(e?.component){
+  case 'flight':require(exact(e,['component','duration'])&&int(e.duration,1,5),'Invalid flight duration');break;
   case 'stun':require(exact(e,['component','target','rounds','maxRank'])&&['frontEnemy','selectedEnemy'].includes(e.target)&&int(e.rounds,1,5)&&int(e.maxRank,1,3),'Invalid stun component');break;
   case 'formationMove':{
    const fallback=Object.prototype.hasOwnProperty.call(e,'fallbackStunRounds');
