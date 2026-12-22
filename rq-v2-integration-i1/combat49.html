@@ -1364,6 +1364,7 @@ function tileEffect(t,effect){if(!t||!effect||isAshenFire(t))return false;const 
    this contract; their dedicated lifecycles are not ordinary board effects. */
 function modularBoardEligible(t,effect,who){
  if(effect.component==='lockSelectedTiles')return !!t&&ordinaryNewHeroTile(t)&&!alchemistBurns.has(t.r*8+t.c);
+ if(effect.component==='flipSpecials'&&effect.create&&t&&!t.special)return ordinaryNewHeroTile(t);
  if(!t||alchemistBurns.has(t.r*8+t.c)||!CARD_MECHANICS.boardComponentFilter(effect,t,who))return false;
  const special=t.special;
  if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)&&!(effect.component==='dampenSpecials'&&effect.includeLinked&&['attack','defense'].includes(special))))return false;
@@ -1397,7 +1398,9 @@ function planModularBoard(effect,who='player',centers=[],random=Math.random){
  }
  if(effect.component==='createSpecials'&&effect.pattern.center==='random'&&effect.pattern.offsets.length===1&&effect.pattern.offsets[0].x===0&&effect.pattern.offsets[0].y===0){const eligible=tiles.filter(t=>modularBoardEligible(t,effect,who)),chosen=[];while(eligible.length&&chosen.length<effect.pattern.centers)chosen.push(eligible.splice(Math.floor(random()*eligible.length),1)[0]);return chosen;}
  const indices=CARD_MECHANICS.boardComponentIndices(8,8,effect,{centers,random});
- return indices.map(index=>tiles[index]).filter(t=>modularBoardEligible(t,effect,who));
+ const eligible=indices.map(index=>tiles[index]).filter(t=>modularBoardEligible(t,effect,who));
+ if(effect.component==='flipSpecials'&&effect.create){let remaining=effect.create.count;return eligible.filter(t=>t.special||remaining-->0);}
+ return eligible;
 }
 async function applyModularBoard(effect,who='player',centers=[],random=Math.random){
  const planned=planModularBoard(effect,who,centers,random);
@@ -1425,7 +1428,9 @@ async function applyModularBoard(effect,who='player',centers=[],random=Math.rand
    case 'createSpecials':
     ok=tileEffect(t,{type:'create',special:effect.special,owner,strength:effect.strength});
     if(ok&&effect.fortified)tileEffect(t,{type:'fortify'});break;
-   case 'flipSpecials':t.specialOwner=owner;paint(t);ok=true;break;
+   case 'flipSpecials':
+    if(!t.special&&effect.create)ok=tileEffect(t,{type:'create',special:effect.filter.special,owner,strength:effect.create.strength});
+    else{t.specialOwner=owner;paint(t);ok=true;}break;
   }
   if(ok)changed++;
  }

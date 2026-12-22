@@ -168,7 +168,7 @@
       case 'amplifySpecials':return board('Strengthen',' by '+e.amount);
       case 'dampenSpecials':return board('Weaken',' by '+e.amount+(e.includeLinked?' (including enemy-linked tiles)':''));
       case 'createSpecials':return board('Convert',' into '+owner(e.owner)+' '+(e.fortified?'fortified ':'')+e.special+' tiles '+(e.special==='energy'?'(3 energy per match)':'(strength '+e.strength+')'));
-      case 'flipSpecials':return board('Convert',' to '+owner(e.owner)+' ownership (Attack and Defense only)');
+      case 'flipSpecials':return board('Convert',' to '+owner(e.owner)+' ownership (Attack and Defense only)')+(e.create?' Also create up to '+e.create.count+' friendly '+e.filter.special+' tiles (strength '+e.create.strength+') on eligible ordinary tiles in the same pattern, even if no enemy specials are present.':'');
       case 'damage':return 'Deal '+e.amount+' damage to '+target(e.target)+defense(e.bypassDefense)+'.';
       case 'rearDamage':return 'Strike the rearmost living enemy for '+e.amounts.map((amount,i)=>amount+' at rank '+(i+1)).join(', ')+' damage'+defense(e.bypassDefense)+'.';
       case 'rankedDamage':return 'Deal '+e.amounts.map((amount,i)=>amount+' to enemy rank '+(i+1)).join(', ')+' in damage'+defense(e.bypassDefense)+'.';
@@ -176,7 +176,7 @@
       case 'revive':return 'Revive '+(e.target==='selectedAlly'?'a chosen fallen ally':target(e.target))+' with up to '+e.amount+' HP.';
       case 'stun':return 'Stun '+target(e.target)+(e.target==='selectedEnemy'?' (rank 1–'+e.maxRank+')':'')+' for '+plural(e.rounds,'enemy turn')+'.';
       case 'generateEnergy':return 'Gain '+e.perPool+' energy in '+pools()+(e.poolCount>1?' (each)':'')+'.';
-      case 'transferEnergy':return 'Steal up to '+e.perPool+' energy from each of the enemy’s '+pools().replace(/^the /,'')+' into matching friendly pools.';
+      case 'transferEnergy':return 'Steal '+(e.percent!==undefined?e.percent+'% of the energy':'up to '+e.perPool+' energy')+' from each of the enemy’s '+pools().replace(/^the /,'')+' into matching friendly pools.';
       case 'convertEnergy':return 'Spend an additional '+e.spend+' '+e.fromColor+' energy to gain '+e.gain+' '+e.toColor+' energy.';
       case 'resourceDrain':return 'Drain '+(e.mode==='percent'?e.amount+'%': 'up to '+e.amount+' energy')+' from each of the enemy’s '+pools().replace(/^the /,'')+' (maximum '+e.cap+' total).'+(e.reward?' Based on actual energy drained, '+reward(e.reward,true)+'.':'');
       case 'resourceImpact':return 'Count energy in '+(e.poolOwner==='ally'?'your ':'the enemy’s ')+pools().replace(/^the /,'')+' without spending it. Then '+reward(e.reward,true)+'.';
