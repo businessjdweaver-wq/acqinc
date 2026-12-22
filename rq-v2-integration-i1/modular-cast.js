@@ -9,8 +9,8 @@
   board:Object.freeze(['destroyTiles','transformTiles','seedColor','lockSelectedTiles','lockTiles','unlockTiles','fortifyTiles','amplifySpecials','dampenSpecials','createSpecials','flipSpecials']),
   impact:Object.freeze(['damage','rankedDamage','rearDamage','heal','revive']),
   resource:Object.freeze(['generateEnergy','transferEnergy','convertEnergy','resourceDrain','resourceImpact']),
-  status:Object.freeze(['stun','formationMove','extendCountdown','counterspell','trap','flight']),
-  persistent:Object.freeze(['mitigate','intercept','evasion','summon','shareDamage','countdown','tileNetwork','refillBias'])
+  status:Object.freeze(['stun','formationMove','extendCountdown','counterspell','trap','flight','swapTiles','matchStrike']),
+  persistent:Object.freeze(['mitigate','intercept','evasion','invisibility','summon','shareDamage','countdown','tileNetwork','refillBias'])
  });
  const colors=Object.freeze(['red','yellow','blue','purple','green','ivory']);
  const validators={board:'validateBoardComponent',impact:'validateImpactComponent',resource:'validateResourceComponent',status:'validateStatusComponent',persistent:'validatePersistentComponent'};

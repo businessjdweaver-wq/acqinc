@@ -370,6 +370,8 @@ function validateStatusComponent(e){
  const color=v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ENERGY_COLOR_IDS,v);
  const placement=v=>['selected','random'].includes(v);
  switch(e?.component){
+  case 'swapTiles':require(exact(e,['component','maxDistance','geometry'])&&int(e.maxDistance,1,7)&&['any','orthogonal'].includes(e.geometry),'Invalid tile swap');break;
+  case 'matchStrike':require(exact(e,['component','perMatch','cap'])&&int(e.perMatch,1,100)&&int(e.cap,e.perMatch,300),'Invalid match strike');break;
   case 'flight':require(exact(e,['component','duration'])&&int(e.duration,1,5),'Invalid flight duration');break;
   case 'stun':require(exact(e,['component','target','rounds','maxRank'])&&['frontEnemy','selectedEnemy'].includes(e.target)&&int(e.rounds,1,5)&&int(e.maxRank,1,3),'Invalid stun component');break;
   case 'formationMove':{
@@ -413,6 +415,7 @@ function validatePersistentComponent(e){
  switch(e.component){
   case 'mitigate':require(exact(e,[...common,'target','amount','hits','singleOnly'])&&target(e.target)&&integer(e.amount,1,100)&&integer(e.hits,1,3)&&typeof e.singleOnly==='boolean','Invalid ward');break;
   case 'intercept':require(exact(e,[...common,'amount'])&&integer(e.amount,0,100),'Invalid interception');break;
+  case 'invisibility':require(exact(e,[...common,'target','chance'])&&target(e.target)&&integer(e.chance,1,100),'Invalid invisibility');break;
   case 'evasion':require(exact(e,[...common,'target',...('healAmount' in e?['healAmount']:[])])&&target(e.target)&&(!('healAmount' in e)||integer(e.healAmount,1,100)),'Invalid evasion');break;
   case 'summon':require(exact(e,[...common,'hp','retaliate',...('appearance' in e?['appearance']:[]),...('fortified' in e?['fortified']:[])])&&integer(e.hp,1,300)&&integer(e.retaliate,0,100)&&(!('appearance' in e)||['phantom','construct'].includes(e.appearance))&&(!('fortified' in e)||typeof e.fortified==='boolean'),'Invalid phantom summon');break;
   case 'shareDamage':require(exact(e,[...common,'reduction'])&&integer(e.reduction,0,50),'Invalid damage sharing');break;

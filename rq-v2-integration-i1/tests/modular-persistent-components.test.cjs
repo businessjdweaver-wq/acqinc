@@ -57,6 +57,17 @@ test('evasion optional heal targets the protected ally, clamps HP and works at f
  assert.deepEqual(s.incoming(2,20),[1,20]);
  assert.equal(s.apply(e,c,0,{selectedAlly:2}).changed,1);assert.equal(c.threeStarStatus.target,2);assert.equal(s.heals.length,1);
 });
+test('invisibility repeatedly evades without rank movement; locks, fixed hits, loss and expiry use existing lifecycle',()=>{
+ const s=setup(),[a,b]=s.tiles,e=effect('invisibility',{target:'self',chance:50,duration:2});
+ assert.throws(()=>card.validatePersistentComponent({...e,chance:101}),/Invalid invisibility/);
+ assert.equal(s.apply(e,a,0).changed,1);
+ assert.deepEqual(s.incoming(0,20),[0,0]);assert.deepEqual(s.incoming(0,20,true),[0,0]);
+ assert.deepEqual(s.incoming(0,20,false,true),[0,20]);assert.equal(a.threeStarStatus.remaining,2);
+ s.ctx.Math.random=()=>0.9;assert.deepEqual(s.incoming(0,20),[0,20]);
+ s.ctx.Math.random=()=>0.1;a.locked=true;assert.deepEqual(s.incoming(0,20),[0,20]);s.ctx.tickThreeStarCountdowns();assert.equal(a.threeStarStatus.remaining,2);
+ a.locked=false;s.ctx.tickThreeStarCountdowns();assert.deepEqual(s.incoming(0,20),[0,0]);s.ctx.tickThreeStarCountdowns();assert.equal(a.threeStarStatus,undefined);
+ assert.equal(s.apply(e,b,0).changed,1);s.party[0].hp=0;s.ctx.pruneModularPersistent();assert.equal(b.threeStarStatus,undefined);
+});
 test('phantom pools independent, absorb once per hit, retaliate only when struck',()=>{
  const s=setup(),[a,b]=s.tiles,e=effect('summon',{hp:20,retaliate:6});
  s.apply(e,a);s.apply(e,b,1);
