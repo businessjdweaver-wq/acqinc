@@ -146,7 +146,7 @@ function validateBoardComponent(effect){
   return effect;
  }
  require(effect&&Object.prototype.hasOwnProperty.call(BOARD_COMPONENTS,effect.component),'Unsupported board component');
- require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component],...(effect.component==='unlockTiles'&&'energyReward' in effect?['energyReward']:[]),...(['dampenSpecials','lockTiles'].includes(effect.component)&&'includeLinked' in effect?['includeLinked']:[]),...(effect.component==='destroyTiles'&&'includeEnemyInvisibility' in effect?['includeEnemyInvisibility']:[]),...(effect.component==='flipSpecials'&&'create' in effect?['create']:[]),...(effect.component==='amplifySpecials'&&'charm' in effect?['charm']:[])]),'Invalid board component fields');
+ require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component],...(effect.component==='unlockTiles'&&'energyReward' in effect?['energyReward']:[]),...(['dampenSpecials','lockTiles','destroyTiles'].includes(effect.component)&&'includeLinked' in effect?['includeLinked']:[]),...(['destroyTiles','lockTiles'].includes(effect.component)&&'includeEnemyCountdown' in effect?['includeEnemyCountdown']:[]),...(effect.component==='destroyTiles'&&'includeEnemyInvisibility' in effect?['includeEnemyInvisibility']:[]),...(effect.component==='flipSpecials'&&'create' in effect?['create']:[]),...(effect.component==='amplifySpecials'&&'charm' in effect?['charm']:[])]),'Invalid board component fields');
  if('energyReward' in effect){const r=effect.energyReward;require(exact(r,['color','perTile'])&&enumOf(r.color,BOARD_COLORS)&&int(r.perTile,1,5),'Invalid unlock energy reward');}
  const p=effect.pattern,f=effect.filter;
  require(exact(p,['center','offsets','centers'])&&enumOf(p.center,['selected','random'])&&int(p.centers,1,8)&&Array.isArray(p.offsets)&&int(p.offsets.length,1,81),'Invalid pattern');
@@ -156,7 +156,7 @@ function validateBoardComponent(effect){
  if('color' in effect)require(enumOf(effect.color,BOARD_COLORS),'Unsupported color');
  if('special' in effect)require(enumOf(effect.special,BOARD_SPECIALS),'Unsupported special');
  if('owner' in effect)require(enumOf(effect.owner,['ally','enemy']),'Invalid owner');
- for(const k of ['collectResources','resolveMatches','fortified','includeLinked','includeEnemyInvisibility'])if(k in effect)require(bool(effect[k]),'Invalid '+k);
+ for(const k of ['collectResources','resolveMatches','fortified','includeLinked','includeEnemyInvisibility','includeEnemyCountdown'])if(k in effect)require(bool(effect[k]),'Invalid '+k);
  for(const k of ['strength','amount'])if(k in effect)require(int(effect[k],1,100),'Invalid '+k);
  if('create' in effect){const c=effect.create;require(exact(c,['count','strength'])&&int(c.count,1,16)&&int(c.strength,1,100)&&effect.owner==='ally'&&f.owner==='enemy'&&['attack','defense'].includes(f.special),'Invalid optional claim creation');}
  if('charm' in effect)require(exact(effect.charm,['count'])&&int(effect.charm.count,1,16)&&f.owner==='ally'&&['attack','defense'].includes(f.special)&&!f.includeLocked,'Invalid charm option');
@@ -421,6 +421,7 @@ function validatePersistentComponent(e){
   case 'shareDamage':require(exact(e,[...common,'reduction'])&&integer(e.reduction,0,50),'Invalid damage sharing');break;
   case 'countdown':require(exact(e,[...common,'timing','reward'])&&['expiry','eachTurn'].includes(e.timing)&&reward(e.reward),'Invalid timed effect');break;
   case 'tileNetwork':require(exact(e,[...common,'count','reward'])&&integer(e.count,2,5)&&reward(e.reward),'Invalid network');break;
+  case 'transformation':require(exact(e,[...common,'color','damagePercent','scalePercent'])&&color(e.color)&&integer(e.damagePercent,1,100)&&integer(e.scalePercent,50,200),'Invalid transformation');break;
   case 'refillBias':require(exact(e,[...common,'color','chance'])&&color(e.color)&&integer(e.chance,1,50),'Invalid refill bias');break;
   default:throw Error('Unsupported persistent component');
  }

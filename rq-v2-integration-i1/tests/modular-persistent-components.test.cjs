@@ -126,3 +126,21 @@ test('fortified construct has distinct appearance and clears its fortification o
  }
  assert.throws(()=>card.validatePersistentComponent({...e,appearance:'unknown'}));
 });
+
+test('transformation anchor controls personal damage, duration, locks and removal',()=>{
+ const s=setup(),[a,b]=s.tiles,e=effect('transformation',{duration:2,color:'red',damagePercent:50,scalePercent:150});
+ b.v=1;
+ assert.equal(s.apply(e,b).changed,0);
+ assert.equal(s.apply(e,a).changed,1);
+ assert.equal(s.ctx.transformedStrength(s.party[0],10),15);
+ assert.equal(s.ctx.transformedStrength(s.party[1],10),10);
+ assert.equal(s.ctx.activeTransformation(s.party[0]).scalePercent,150);
+ assert.equal(s.apply(e,s.tiles[2]).changed,0);
+ a.locked=true;s.ctx.tickThreeStarCountdowns();
+ assert.equal(a.threeStarStatus.remaining,2);
+ assert.equal(s.ctx.transformedStrength(s.party[0],10),10);
+ a.locked=false;s.ctx.tickThreeStarCountdowns();assert.equal(s.ctx.transformedStrength(s.party[0],10),15);
+ s.ctx.tickThreeStarCountdowns();assert.equal(s.ctx.activeTransformation(s.party[0]),null);
+ s.apply(e,a);s.tiles[0]={v:0};assert.equal(s.ctx.activeTransformation(s.party[0]),null);
+ s.apply(e,s.tiles[2]);s.party[0].hp=0;s.ctx.pruneModularPersistent();assert.equal(s.ctx.activeTransformation(s.party[0]),null);
+});

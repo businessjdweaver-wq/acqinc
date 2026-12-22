@@ -37,7 +37,7 @@ class DraftContract(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
         ids = {x["properties"]["component"]["const"] for x in SCHEMA["$defs"]["effect"]["oneOf"]}
         self.assertEqual(ids, set(REGISTRY["components"]))
-        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "sandbox-import-implemented-browser-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D", "2E1", "2E2", "sandbox-rank-fallback", "sandbox-flight"}})
+        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "sandbox-import-implemented-browser-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D", "2E1", "2E2", "sandbox-rank-fallback", "sandbox-flight", "sandbox-transformation"}})
         self.assertTrue(all(x["runtimeStatus"] in {"planned", "sandbox-import-implemented-browser-pending"} for x in REGISTRY["components"].values()))
         self.assertEqual(SCHEMA["$defs"]["passive"]["properties"]["component"]["const"], next(iter(REGISTRY["passiveComponents"])))
         validate_draft(SAMPLE)

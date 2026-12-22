@@ -159,11 +159,11 @@
     const footprint=()=> ' in a '+e.pattern.offsets.length+'-tile pattern around '+plural(e.pattern.centers,e.pattern.center==='selected'?'chosen center':'random center');
     const board=(verb,detail='')=>verb+' '+tile()+footprint()+detail+'.';
     switch(e.component){
-      case 'destroyTiles':return board('Destroy',(e.includeEnemyInvisibility?', including enemy invisibility anchors':'')+(e.collectResources?', collecting resources':', without collecting resources from the destroyed tiles')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
+      case 'destroyTiles':return board('Destroy',(e.includeEnemyInvisibility?', including enemy invisibility anchors':'')+(e.includeEnemyCountdown?', including eligible enemy countdowns':'')+(e.includeLinked?', including linked enemy Attack and Defense tiles':'')+(e.collectResources?', collecting resources':', without collecting resources from the destroyed tiles')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
       case 'seedColor':return 'Automatically turn up to '+e.count+' eligible ordinary tiles '+e.color+' without forming any matches. Favors future matching opportunities; no immediate energy or damage.';
       case 'transformTiles':return board('Turn',' '+e.color+(e.filter.includeLocked||e.filter.includeFortified?'; conversion preserves existing locks and fortifications':'')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
       case 'lockSelectedTiles':return 'Lock up to '+e.count+' chosen eligible ordinary tiles indefinitely, until unlocked or destroyed.';
-      case 'lockTiles':return board('Lock',e.includeLinked?' (including enemy-linked Attack and Defense tiles)':'');
+      case 'lockTiles':return board('Lock',(e.includeLinked?' (including enemy-linked Attack and Defense tiles)':'')+(e.includeEnemyCountdown?'; pause eligible enemy countdowns':''));
       case 'unlockTiles':return board('Unlock',e.energyReward?'; gain '+e.energyReward.perTile+' '+e.energyReward.color+' energy per tile actually unlocked':'');
       case 'fortifyTiles':return board('Fortify');
       case 'amplifySpecials':return board('Strengthen',' by '+e.amount)+(e.charm?' Also charm up to '+e.charm.count+' eligible unlocked, unfortified enemy '+e.filter.special+' tiles in the same pattern into friendly ownership at their original strength. Either effect suffices.':'');
@@ -196,6 +196,7 @@
       case 'shareDamage':return 'Place a link on '+place+duration+'. Reduce incoming damage by '+e.reduction+'% and distribute the rest among conscious allies.';
       case 'countdown':return 'Place a countdown on '+place+'. '+(e.timing==='expiry'?'After '+plural(e.duration,'enemy turn'):'Each enemy turn for '+plural(e.duration,'turn'))+', '+reward(e.reward)+'.';
       case 'tileNetwork':return 'Place '+e.count+' '+(e.placement==='selected'?'chosen':'random')+' ordinary-tile anchors'+duration+'. Each enemy turn, '+reward(e.reward)+' at full strength, reduced in proportion to surviving unlocked anchors.';
+      case 'transformation':return 'Choose '+e.color+' ordinary tile as a transformation anchor for '+plural(e.duration,'enemy turn')+'. Grow to '+e.scalePercent+'% size and increase personal match damage by '+e.damagePercent+'%. Matching or removing the anchor ends the form; locks suppress it.';
       case 'refillBias':return 'Place an anchor on '+place+duration+'. New tiles have a '+e.chance+'% chance to refill as '+e.color+'.';
       default:throw Error('Unsupported modular power preview: '+e.component);
     }
@@ -208,7 +209,7 @@
     });
     const alternate=level.airborneEffects;
     if(alternate&&airborne===true)return ['Airborne bonus active:',...alternate.map(describeModularEffect),...passives].join(' ');
-    return [...level.effects.map(describeModularEffect),...(alternate?['While airborne:',...alternate.map(describeModularEffect)]:[]),...passives].join(' ');
+    return [...level.effects.map(describeModularEffect),...(level.transformedPower?['While transformed: '+level.transformedPower.name+' · '+level.transformedPower.cost+' energy.',...level.transformedPower.effects.map(describeModularEffect)]:[]),...(alternate?['While airborne:',...alternate.map(describeModularEffect)]:[]),...passives].join(' ');
   }
   function modularPatternPreview(power,mastery){
     const patterns=power[5].modularLevels[mastery-1].effects.filter(e=>e.pattern);
