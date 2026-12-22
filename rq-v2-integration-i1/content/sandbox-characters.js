@@ -174,6 +174,7 @@
       case 'rankedDamage':return 'Deal '+e.amounts.map((amount,i)=>amount+' to enemy rank '+(i+1)).join(', ')+' in damage'+defense(e.bypassDefense)+'.';
       case 'heal':return 'Restore up to '+e.amount+' HP to '+target(e.target)+'.'+(e.retribution?' Deal '+e.retribution.percent+'% of actual HP restored (rounded down) as damage to a chosen enemy'+defense(e.retribution.bypassDefense)+'.':'');
       case 'revive':return 'Revive '+(e.target==='selectedAlly'?'a chosen fallen ally':target(e.target))+' with up to '+e.amount+' HP.';
+      case 'flight':return 'Take flight for '+plural(e.duration,'enemy turn')+'. Ordinary enemy match attacks bypass this hero; powers, projectiles, traps and area damage still hit.';
       case 'stun':return 'Stun '+target(e.target)+(e.target==='selectedEnemy'?' (rank 1–'+e.maxRank+')':'')+' for '+plural(e.rounds,'enemy turn')+'.';
       case 'generateEnergy':return 'Gain '+e.perPool+' energy in '+pools()+(e.poolCount>1?' (each)':'')+'.';
       case 'transferEnergy':return 'Steal '+(e.percent!==undefined?e.percent+'% of the energy':'up to '+e.perPool+' energy')+' from each of the enemy’s '+pools().replace(/^the /,'')+' into matching friendly pools.';
@@ -195,13 +196,15 @@
       default:throw Error('Unsupported modular power preview: '+e.component);
     }
   }
-  function describeModular(power,mastery){
+  function describeModular(power,mastery,airborne=null){
     const level=power[5].modularLevels[mastery-1];
     const passives=(level.passives||[]).map(p=>{
       if(p.component==='criticalGuard')return 'Passive · While this hero is conscious and equipped with this power, living allies below '+p.thresholdPercent+'% HP take up to '+p.amount+' less damage from each enemy hit. Strongest guard applies; no energy spent.';
       throw Error('Unsupported modular passive: '+p.component);
     });
-    return [...level.effects.map(describeModularEffect),...passives].join(' ');
+    const alternate=level.airborneEffects;
+    if(alternate&&airborne===true)return ['Airborne bonus active:',...alternate.map(describeModularEffect),...passives].join(' ');
+    return [...level.effects.map(describeModularEffect),...(alternate?['While airborne:',...alternate.map(describeModularEffect)]:[]),...passives].join(' ');
   }
   function modularPatternPreview(power,mastery){
     const patterns=power[5].modularLevels[mastery-1].effects.filter(e=>e.pattern);
