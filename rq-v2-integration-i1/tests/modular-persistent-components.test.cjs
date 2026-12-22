@@ -12,7 +12,7 @@ function setup(){
  const ctx=vm.createContext({party,enemies,tiles,side:'player',ended:false,puzzleMode:false,storeMode:false,round:1,heroOrder:[0,1,2],
  CARD_MECHANICS:card,RQGrimmHester:grimm,Math:math,labels:['red','yellow','blue','purple','green','gray','ivory'],
  targetable:a=>!!a&&a.hp>0&&!a.away,partyUsesThreeStar:()=>true,ordinaryNewHeroTile:t=>ordinary(t,7),
- threeStarEffects:{interceptRound:new Map()},paint(){},render(){},say(){},float(){},combatSpriteTarget(){},
+ threeStarEffects:{interceptRound:new Map()},paint(){},render(){},say(){},float(){},combatSpriteTarget(){},flashModularWard(){},
  crypto:{randomUUID:()=>String(++seq)},livingEnemyLineup:()=>[2,1,0].filter(i=>enemies[i].hp>0),
  damageEnemy:(amount,i)=>hits.push([amount,i]),healHero:(actor,amount)=>{actor.hp=Math.min(actor.max,actor.hp+amount);heals.push(amount);},heal(){},
  heroCountdown:()=>undefined,modularCriticalGuard:(_i,damage)=>damage,emitCombatEvent(){},applyPartyHpLoss:(i,damage)=>party[i].hp-=damage,saveHealth(){},finish(){}});
@@ -47,6 +47,26 @@ test('interception and evasion use selected party slots and one-shot consumption
  assert.deepEqual(s.incoming(2,20),[0,13]);assert.equal(a.threeStarStatus,undefined);
  s.apply(effect('evasion',{target:'selectedAlly'}),b,0,{selectedAlly:2});
  assert.deepEqual(s.incoming(2,20),[1,20]);assert.equal(b.threeStarStatus,undefined);
+});
+test('evasion optional heal targets the protected ally, clamps HP and works at full HP',()=>{
+ const s=setup(),[a,b,c]=s.tiles,e=effect('evasion',{target:'selectedAlly',healAmount:25});
+ assert.throws(()=>card.validatePersistentComponent({...e,healAmount:101}),/Invalid evasion/);
+ assert.equal(s.apply(e,a,0,{selectedAlly:2}).changed,1);
+ assert.equal(s.party[2].hp,100);assert.equal(s.party[0].hp,80);assert.equal(a.threeStarStatus.target,2);
+ assert.equal(s.apply(e,b,0,{selectedAlly:1}).changed,0);assert.equal(s.party[1].hp,80);
+ assert.deepEqual(s.incoming(2,20),[1,20]);
+ assert.equal(s.apply(e,c,0,{selectedAlly:2}).changed,1);assert.equal(c.threeStarStatus.target,2);assert.equal(s.heals.length,1);
+});
+test('invisibility repeatedly evades without rank movement; locks, fixed hits, loss and expiry use existing lifecycle',()=>{
+ const s=setup(),[a,b]=s.tiles,e=effect('invisibility',{target:'self',chance:50,duration:2});
+ assert.throws(()=>card.validatePersistentComponent({...e,chance:101}),/Invalid invisibility/);
+ assert.equal(s.apply(e,a,0).changed,1);
+ assert.deepEqual(s.incoming(0,20),[0,0]);assert.deepEqual(s.incoming(0,20,true),[0,0]);
+ assert.deepEqual(s.incoming(0,20,false,true),[0,20]);assert.equal(a.threeStarStatus.remaining,2);
+ s.ctx.Math.random=()=>0.9;assert.deepEqual(s.incoming(0,20),[0,20]);
+ s.ctx.Math.random=()=>0.1;a.locked=true;assert.deepEqual(s.incoming(0,20),[0,20]);s.ctx.tickThreeStarCountdowns();assert.equal(a.threeStarStatus.remaining,2);
+ a.locked=false;s.ctx.tickThreeStarCountdowns();assert.deepEqual(s.incoming(0,20),[0,0]);s.ctx.tickThreeStarCountdowns();assert.equal(a.threeStarStatus,undefined);
+ assert.equal(s.apply(e,b,0).changed,1);s.party[0].hp=0;s.ctx.pruneModularPersistent();assert.equal(b.threeStarStatus,undefined);
 });
 test('phantom pools independent, absorb once per hit, retaliate only when struck',()=>{
  const s=setup(),[a,b]=s.tiles,e=effect('summon',{hp:20,retaliate:6});

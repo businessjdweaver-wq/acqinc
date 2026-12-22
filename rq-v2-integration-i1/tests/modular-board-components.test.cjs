@@ -66,6 +66,12 @@ test('destroy collects only removed tiles; fortify absorbs first hit; cascade po
  assert.equal(s.tiles[0].effectFortified,false);assert.equal(s.tiles[1],null);
  assert.deepEqual(s.calls,[['charge',2,1,'player'],['settle','player',false]]);
 });
+test('protected generic color conversion preserves lock, fortification and special ownership',async()=>{
+ const s=setup();Object.assign(s.tiles[0],{locked:true,effectFortified:true,special:'attack',specialOwner:'enemy',specialStrength:3});
+ const e=specimen('transformTiles',{color:'purple',resolveMatches:true},{includeLocked:true,includeFortified:true});
+ assert.equal((await s.run(e)).changed,1);const t=s.tiles[0];assert.equal(t.v,3);assert.equal(t.locked,true);assert.equal(t.effectFortified,true);assert.equal(t.specialOwner,'enemy');assert.equal(t.specialStrength,3);
+ assert.deepEqual(s.calls,[['resolve','player']]);assert.equal(s.events.length,0);
+});
 test('transform honors color and cascade setting; no-op does not resolve',async()=>{
  const s=setup();
  assert.equal((await s.run(specimen('transformTiles',{color:'ivory',resolveMatches:false}))).changed,1);

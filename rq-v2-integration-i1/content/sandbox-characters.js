@@ -161,7 +161,7 @@
     switch(e.component){
       case 'destroyTiles':return board('Destroy',(e.collectResources?', collecting resources':', without collecting resources from the destroyed tiles')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
       case 'seedColor':return 'Automatically turn up to '+e.count+' eligible ordinary tiles '+e.color+' without forming any matches. Favors future matching opportunities; no immediate energy or damage.';
-      case 'transformTiles':return board('Turn',' '+e.color+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
+      case 'transformTiles':return board('Turn',' '+e.color+(e.filter.includeLocked||e.filter.includeFortified?'; conversion preserves existing locks and fortifications':'')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
       case 'lockSelectedTiles':return 'Lock up to '+e.count+' chosen eligible ordinary tiles indefinitely, until unlocked or destroyed.';
       case 'lockTiles':return board('Lock');
       case 'unlockTiles':return board('Unlock',e.energyReward?'; gain '+e.energyReward.perTile+' '+e.energyReward.color+' energy per tile actually unlocked':'');
@@ -175,6 +175,8 @@
       case 'rankedDamage':return 'Deal '+e.amounts.map((amount,i)=>amount+' to enemy rank '+(i+1)).join(', ')+' in damage'+defense(e.bypassDefense)+'.';
       case 'heal':return 'Restore up to '+e.amount+' HP to '+target(e.target)+'.'+(e.retribution?' Deal '+e.retribution.percent+'% of actual HP restored (rounded down) as damage to a chosen enemy'+defense(e.retribution.bypassDefense)+'.':'');
       case 'revive':return 'Revive '+(e.target==='selectedAlly'?'a chosen fallen ally':target(e.target))+' with up to '+e.amount+' HP.';
+      case 'swapTiles':return 'Choose two eligible unlocked, unfortified tiles '+(e.geometry==='orthogonal'?'in the same row or column ':'')+'up to '+e.maxDistance+' spaces apart. Exchange them and resolve matches without consuming the normal move.';
+      case 'matchStrike':return 'Prepare radiant damage: on your next successful regular move, deal '+e.perMatch+' damage per match group, including cascades, to the front enemy (maximum '+e.cap+' before defense). Power-generated matches do not count.';
       case 'flight':return 'Take flight for '+plural(e.duration,'enemy turn')+'. Ordinary enemy match attacks bypass this hero; powers, projectiles, traps and area damage still hit.';
       case 'stun':return 'Stun '+target(e.target)+(e.target==='selectedEnemy'?' (rank 1–'+e.maxRank+')':'')+' for '+plural(e.rounds,'enemy turn')+'.';
       case 'generateEnergy':return 'Gain '+e.perPool+' energy in '+pools()+(e.poolCount>1?' (each)':'')+'.';
@@ -188,7 +190,8 @@
       case 'trap':return 'Set up to '+plural(e.count||1,'concealed trap')+' on '+(e.placement==='selected'?'chosen eligible tiles':'random eligible tiles')+duration+'. When each is matched by an enemy, '+(e.effect.kind==='damageAndDrain'?'deal '+e.effect.damage+' damage and drain up to '+e.effect.drain+' energy from its fullest color pool':e.effect.kind==='damage'?'deal '+e.effect.amount+' damage':'drain up to '+e.effect.amount+' '+e.effect.color+' enemy energy')+'. Maximum '+plural(e.maxActive,'active trap')+'.';
       case 'mitigate':return 'Place a ward on '+place+duration+'. Absorb up to '+e.amount+' damage per '+(e.singleOnly?'single-target ':'')+'hit on '+target(e.target)+' for '+plural(e.hits,'hit')+'.';
       case 'intercept':return 'Place an interception anchor on '+place+duration+'. Redirect the next single-target hit on a chosen other ally to yourself, blocking up to '+e.amount+' damage.';
-      case 'evasion':return 'Place an evasion anchor on '+place+duration+'. Redirect one single-target hit on '+target(e.target)+' to another eligible ally.';
+      case 'invisibility':return 'Place a spectral veil on '+place+duration+'. '+target(e.target)+' has a '+e.chance+'% chance to evade each incoming non-fixed enemy attack without changing rank. Matching or removing the veil ends invisibility.';
+      case 'evasion':return (e.healAmount?'Restore up to '+e.healAmount+' HP to '+target(e.target)+'. ':'')+'Place an evasion anchor on '+place+duration+'. Redirect one single-target hit on '+target(e.target)+' to another eligible ally.';
       case 'summon':return 'Place a '+(e.fortified?'fortified ':'')+(e.appearance==='construct'?'construct defender':'phantom barrier')+' on '+place+' with '+e.hp+' HP'+duration+'. Absorbs incoming damage'+(e.retaliate?' and retaliates for '+e.retaliate+' damage when hit':'')+'.';
       case 'shareDamage':return 'Place a link on '+place+duration+'. Reduce incoming damage by '+e.reduction+'% and distribute the rest among conscious allies.';
       case 'countdown':return 'Place a countdown on '+place+'. '+(e.timing==='expiry'?'After '+plural(e.duration,'enemy turn'):'Each enemy turn for '+plural(e.duration,'turn'))+', '+reward(e.reward)+'.';
