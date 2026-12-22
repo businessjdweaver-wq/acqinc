@@ -1,6 +1,6 @@
 # Instant character generator — three-star sandbox draft v1 (issue #95)
 
-Build I1.16.496. This is a local sandbox workflow, not an adventure roster upload or promotion of two-star characters.
+Build I1.16.497. This is a local sandbox workflow, not an adventure roster upload or promotion of two-star characters.
 
 ## Workflow
 1. In Instant chat supply this guide, [schema](../schemas/instant-character.schema.json), [component registry](power-components.json), and [sample character](../examples/instant-characters/modular-smoke.draft.json). Retrieve the current versions from the approved release branch; do not infer fields from names alone.
@@ -18,7 +18,7 @@ Build I1.16.496. This is a local sandbox workflow, not an adventure roster uploa
 - Impact (4): damage, rankedDamage, heal, revive.
 - Resources (5): generateEnergy, transferEnergy (exactly one of `perPool` 1–30 or `percent` 1–100, rounded down), convertEnergy, resourceDrain, resourceImpact (optional `reward: {kind: "createSpecials", special, pointsPerTile, maxTiles, strength}`; creates up to 8 unfortified friendly specials, scaled by post-cost resource snapshot).
 - Status and rank (6): stun, formationMove, extendCountdown, counterspell, trap (duration 1–6 enemy turns; count up to maxActive, which is at most 3), flight (caster-only duration 1–5 enemy turns; ordinary enemy match attacks skip airborne allies).
-- Persistent (8): mitigate, intercept, evasion, summon (optional appearance phantom/construct and fortified boolean), shareDamage, countdown, tileNetwork, refillBias.
+- Persistent (8): mitigate, intercept, evasion (optional `healAmount` 1–100: heal the same protected ally on placement; full HP still allows the veil), summon (optional appearance phantom/construct and fortified boolean), shareDamage, countdown, tileNetwork, refillBias.
 
 - Optional mastery `airborneEffects`: 1–4 complete alternative effects, replacing the normal effects while the caster is airborne; same mastery cost. Flight is not consumed by casting. Unknown damage types are not treated as melee.
 - Optional passive: add one entry to a mastery level’s `passives` array: `{"component":"criticalGuard","thresholdPercent":25,"amount":10}`. It runs separately from the active cast while the hero is conscious, present and equipped. Only non-fixed enemy damage is reduced; strongest eligible guard wins.

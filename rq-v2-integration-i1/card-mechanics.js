@@ -413,7 +413,7 @@ function validatePersistentComponent(e){
  switch(e.component){
   case 'mitigate':require(exact(e,[...common,'target','amount','hits','singleOnly'])&&target(e.target)&&integer(e.amount,1,100)&&integer(e.hits,1,3)&&typeof e.singleOnly==='boolean','Invalid ward');break;
   case 'intercept':require(exact(e,[...common,'amount'])&&integer(e.amount,0,100),'Invalid interception');break;
-  case 'evasion':require(exact(e,[...common,'target'])&&target(e.target),'Invalid evasion');break;
+  case 'evasion':require(exact(e,[...common,'target',...('healAmount' in e?['healAmount']:[])])&&target(e.target)&&(!('healAmount' in e)||integer(e.healAmount,1,100)),'Invalid evasion');break;
   case 'summon':require(exact(e,[...common,'hp','retaliate',...('appearance' in e?['appearance']:[]),...('fortified' in e?['fortified']:[])])&&integer(e.hp,1,300)&&integer(e.retaliate,0,100)&&(!('appearance' in e)||['phantom','construct'].includes(e.appearance))&&(!('fortified' in e)||typeof e.fortified==='boolean'),'Invalid phantom summon');break;
   case 'shareDamage':require(exact(e,[...common,'reduction'])&&integer(e.reduction,0,50),'Invalid damage sharing');break;
   case 'countdown':require(exact(e,[...common,'timing','reward'])&&['expiry','eachTurn'].includes(e.timing)&&reward(e.reward),'Invalid timed effect');break;
