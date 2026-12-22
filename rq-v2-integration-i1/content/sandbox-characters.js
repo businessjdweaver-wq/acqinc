@@ -136,7 +136,7 @@
     const reward=(r,variable)=>{
       if(r.kind==='createSpecials')return 'create 1 friendly '+r.special+' tile per '+r.pointsPerTile+' energy (up to '+r.maxTiles+', strength '+r.strength+') on random eligible ordinary tiles';
       const unit=r.kind==='damage'?' damage':' HP';
-      const value=variable?r.perPoint+unit+' per energy point (maximum '+r.cap+')':r.amount+unit;
+      const value=variable?(r.baseAmount?r.baseAmount+unit+' plus ':'')+r.perPoint+unit+' per energy point (maximum '+r.cap+')':r.amount+unit;
       return (r.kind==='damage'?'deal ':'restore ')+value+' to '+target(r.target)+defense(r.bypassDefense);
     };
     const pools=()=>{
@@ -159,11 +159,11 @@
     const footprint=()=> ' in a '+e.pattern.offsets.length+'-tile pattern around '+plural(e.pattern.centers,e.pattern.center==='selected'?'chosen center':'random center');
     const board=(verb,detail='')=>verb+' '+tile()+footprint()+detail+'.';
     switch(e.component){
-      case 'destroyTiles':return board('Destroy',(e.collectResources?', collecting resources':', without collecting resources from the destroyed tiles')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
+      case 'destroyTiles':return board('Destroy',(e.includeEnemyInvisibility?', including enemy invisibility anchors':'')+(e.collectResources?', collecting resources':', without collecting resources from the destroyed tiles')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
       case 'seedColor':return 'Automatically turn up to '+e.count+' eligible ordinary tiles '+e.color+' without forming any matches. Favors future matching opportunities; no immediate energy or damage.';
       case 'transformTiles':return board('Turn',' '+e.color+(e.filter.includeLocked||e.filter.includeFortified?'; conversion preserves existing locks and fortifications':'')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
       case 'lockSelectedTiles':return 'Lock up to '+e.count+' chosen eligible ordinary tiles indefinitely, until unlocked or destroyed.';
-      case 'lockTiles':return board('Lock');
+      case 'lockTiles':return board('Lock',e.includeLinked?' (including enemy-linked Attack and Defense tiles)':'');
       case 'unlockTiles':return board('Unlock',e.energyReward?'; gain '+e.energyReward.perTile+' '+e.energyReward.color+' energy per tile actually unlocked':'');
       case 'fortifyTiles':return board('Fortify');
       case 'amplifySpecials':return board('Strengthen',' by '+e.amount)+(e.charm?' Also charm up to '+e.charm.count+' eligible unlocked, unfortified enemy '+e.filter.special+' tiles in the same pattern into friendly ownership at their original strength. Either effect suffices.':'');
@@ -182,7 +182,7 @@
       case 'generateEnergy':return 'Gain '+e.perPool+' energy in '+pools()+(e.poolCount>1?' (each)':'')+'.';
       case 'transferEnergy':return 'Steal '+(e.percent!==undefined?e.percent+'% of the energy':'up to '+e.perPool+' energy')+' from each of the enemy’s '+pools().replace(/^the /,'')+' into matching friendly pools.';
       case 'convertEnergy':return 'Spend an additional '+e.spend+' '+e.fromColor+' energy to gain '+e.gain+' '+e.toColor+' energy.';
-      case 'resourceDrain':return 'Drain '+(e.mode==='percent'?e.amount+'%': 'up to '+e.amount+' energy')+' from each of the enemy’s '+pools().replace(/^the /,'')+' (maximum '+e.cap+' total).'+(e.reward?' Based on actual energy drained, '+reward(e.reward,true)+'.':'');
+      case 'resourceDrain':return 'Drain '+(e.mode==='percent'?e.amount+'%': 'up to '+e.amount+' energy')+' from each of the enemy’s '+pools().replace(/^the /,'')+' (maximum '+e.cap+' total'+(e.minPerPool?', minimum '+e.minPerPool+' per nonempty pool':'')+').'+(e.reward?' Based on actual energy drained, '+reward(e.reward,true)+'.':'');
       case 'resourceImpact':return 'Count energy in '+(e.poolOwner==='ally'?'your ':'the enemy’s ')+pools().replace(/^the /,'')+(e.reward.kind==='createSpecials'?' after paying the activation cost, without spending any further energy. Then ':' without spending it. Then ')+reward(e.reward,true)+'.';
       case 'formationMove':return 'Swap '+target(e.target)+' with the living character in '+(e.rank==='chosen'?'a chosen rank':'rank '+e.rank)+'.'+(e.healAmount?' Restore up to '+e.healAmount+' HP to the moved ally.':'')+(e.fallbackStunRounds?' If no legal swap exists, stun the intended enemy for '+e.fallbackStunRounds+' enemy turn(s) instead.':'');
       case 'extendCountdown':return 'Extend a hostile countdown by up to '+plural(e.ticks,'tick')+' (maximum '+e.maxRemaining+' remaining).';

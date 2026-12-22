@@ -61,3 +61,9 @@ Undertow and Mind Lance use these sandbox extensions. Production roster unchange
 A mastery may include one optional `passives` entry alongside its paid `effects`: `{"component":"criticalGuard","thresholdPercent":25,"amount":10}`. An equipped, conscious, present caster reduces non-fixed enemy hits to any living ally (including self) strictly below the configured percent of max HP before that hit. The largest eligible reduction applies once; it cannot exceed incoming damage. No energy is spent and no active targeting is needed. The paid effects retain their original prerequisites.
 
 Use `filter.special:"attackOrDefense"` for one pattern that affects both types without including Energy. For strength-only `dampenSpecials`, optional `includeLinked:true` includes ordinary linked Attack/Defense tiles while preserving their links, ownership, and fortification. Other protected objectives, countdowns and persistent anchors remain excluded.
+
+## Targeted board and resource extensions (sandbox I1.16.502)
+
+- `destroyTiles.includeEnemyInvisibility`: optional hostile invisibility anchor destruction, with normal locking and fortification protection. Removing the anchor dispels its invisibility; unrelated persistent and objective markers remain excluded.
+- `lockTiles.includeLinked`: optional linked Attack/Defense targets, preserving ownership and linkage.
+- `resourceDrain.minPerPool`: optional positive integer (1–30) for percentage drains only, limited by available non-gray energy and the existing total cap. `reward.baseAmount` is optional for drain healing; it is added to the actual-drain reward within the existing heal cap, and still requires a wounded living target when no resource is available.
