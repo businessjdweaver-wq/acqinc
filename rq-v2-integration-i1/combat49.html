@@ -2591,7 +2591,15 @@ function markCombatSprites(){
   el.append(label);
  }
 }
-function modularWardLabel(i){const wards=modularPersistentTiles('mitigate',i).map(t=>t.threeStarStatus);return wards.map(w=>w.name+' · '+w.amount+' protection per hit · '+w.hits+' hits · '+w.remaining+' turns').join('; ');}
+function flashModularWard(i,blocked){if(blocked<=0)return;const el=combatSpriteTarget('hero',i);if(!el)return;float(el,'🛡 −'+blocked,'#9ed4ff');if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches){const flash=document.createElement('span');flash.textContent='🛡';flash.setAttribute('aria-hidden','true');flash.style.cssText='position:absolute;inset:0;display:grid;place-items:center;color:#b9e6ff;font-size:clamp(28px,6vw,56px);filter:drop-shadow(0 0 10px #60a5fa);z-index:20;pointer-events:none';el.append(flash);flash.animate?.([{opacity:0},{opacity:1},{opacity:0}],{duration:550});setTimeout(()=>flash.remove(),550);}}
+function inspectModularWard(i){const label=modularWardLabel(i);if(!label)return false;$('specialTileModalTitle').textContent='🛡 '+party[i].name;$('specialTileModalBody').textContent=label+'. Matching or removing the source tile ends protection.';const modal=$('specialTileModal');modal.classList.remove('hidden');modal.style.display='flex';return true;}
+let modularWardHold=null,modularWardSuppressClick=false;
+function cancelModularWardHold(){if(modularWardHold)clearTimeout(modularWardHold.timer);modularWardHold=null;}
+document.addEventListener('pointerdown',e=>{cancelModularWardHold();if(e.isPrimary===false||e.button!==0)return;const el=e.target.closest?.('[data-sprite-hero],[data-art-hero],[data-member]');if(!el)return;const i=Number(el.dataset.spriteHero??el.dataset.artHero??el.dataset.member);if(!modularWardLabel(i))return;modularWardHold={id:e.pointerId,x:e.clientX,y:e.clientY,timer:setTimeout(()=>{modularWardHold=null;if(inspectModularWard(i)){modularWardSuppressClick=true;setTimeout(()=>modularWardSuppressClick=false,800);}},550)};});
+document.addEventListener('pointermove',e=>{if(modularWardHold&&e.pointerId===modularWardHold.id&&Math.hypot(e.clientX-modularWardHold.x,e.clientY-modularWardHold.y)>10)cancelModularWardHold();});
+for(const event of ['pointerup','pointercancel','scroll'])document.addEventListener(event,cancelModularWardHold,true);
+document.addEventListener('click',e=>{if(modularWardSuppressClick&&e.target.closest?.('[data-sprite-hero],[data-art-hero],[data-member]')){e.preventDefault();e.stopImmediatePropagation();modularWardSuppressClick=false;}},true);
+function modularWardLabel(i){const wards=modularPersistentTiles('mitigate',i).map(t=>t.threeStarStatus);return wards.map(w=>w.name+' ('+(party[w.owner]?.name||'Ally')+') · '+w.amount+' protection per hit · '+w.hits+' hits · '+w.remaining+' turns').join('; ');}
 function syncModularWardVisuals(stage){for(const el of stage.querySelectorAll('[data-sprite-hero]')){const label=modularWardLabel(Number(el.dataset.spriteHero));const img=el.querySelector('img');if(img){if(label)img.style.setProperty('filter','drop-shadow(0 0 5px #60a5fa) drop-shadow(0 0 8px #60a5fa)');else if(img.dataset.modularWard)img.style.removeProperty('filter');img.dataset.modularWard=label;}let badge=el.querySelector('.modular-ward-badge');if(!label){badge?.remove();continue;}if(!badge){badge=document.createElement('div');badge.className='modular-ward-badge';badge.style.cssText='position:absolute;top:5%;right:8%;z-index:12;color:#fff;background:#245b9b;border:1px solid #9ed4ff;border-radius:8px;padding:2px 4px;font-size:12px;pointer-events:none';el.append(badge);}badge.textContent='🛡 '+modularPersistentTiles('mitigate',Number(el.dataset.spriteHero)).reduce((n,t)=>n+t.threeStarStatus.hits,0);badge.title=label;}}
 function renderPixelSpriteStage(){
  const stage=document.getElementById('spriteStage'),toggle=document.getElementById('pixelSpriteToggle');
@@ -5985,7 +5993,7 @@ function modularIncoming(index,amount,isArea){
  }
  const ward=modularPersistentTiles('mitigate',index).find(t=>!t.threeStarStatus.singleOnly||!isArea);
  if(ward&&amount>0){
-  const status=ward.threeStarStatus;amount=Math.max(0,amount-status.amount);
+  const status=ward.threeStarStatus,blocked=Math.min(amount,status.amount);amount=Math.max(0,amount-status.amount);flashModularWard(index,blocked);
   if(--status.hits<=0)removeThreeStarStatus(ward);else paint(ward);
  }
  // One independent phantom absorbs per hit; remaining phantoms retain their
