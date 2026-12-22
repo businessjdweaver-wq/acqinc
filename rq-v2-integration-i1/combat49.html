@@ -1394,6 +1394,7 @@ function planModularBoard(effect,who='player',centers=[],random=Math.random){
   return CARD_MECHANICS.seedColorIndices(tiles,8,8,labels.indexOf(effect.color),effect.count,
    t=>ordinaryNewHeroTile(t)&&!alchemistBurns.has(t.r*8+t.c),board=>runs(board).length>0).map(index=>tiles[index]);
  }
+ if(effect.component==='createSpecials'&&effect.pattern.center==='random'&&effect.pattern.offsets.length===1&&effect.pattern.offsets[0].x===0&&effect.pattern.offsets[0].y===0){const eligible=tiles.filter(t=>modularBoardEligible(t,effect,who)),chosen=[];while(eligible.length&&chosen.length<effect.pattern.centers)chosen.push(eligible.splice(Math.floor(random()*eligible.length),1)[0]);return chosen;}
  const indices=CARD_MECHANICS.boardComponentIndices(8,8,effect,{centers,random});
  return indices.map(index=>tiles[index]).filter(t=>modularBoardEligible(t,effect,who));
 }
@@ -6249,9 +6250,12 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
   const selected=[];for(let n=0;n<count;n++){const t=await chooseThreeStarTile('Choose tile '+(n+1)+' of '+count+' to lock',t=>modularBoardEligible(t,effect,'player')&&!selected.includes(t),selected);if(!t)return null;selected.push(t);centers.push({x:t.c,y:t.r});}
  }
  if(f==='board'&&effect.pattern?.center==='selected'){
-  const t=await chooseThreeStarTile('Choose pattern center for effect '+ordinal,t=>!!t&&planModularBoard(effect,'player',[{x:t.c,y:t.r}],rng()).length>0);
-  if(!t)return null;
-  centers.push({x:t.c,y:t.r});selection.centerTile=t;
+  const selected=[],single={...effect,pattern:{...effect.pattern,centers:1}};
+  for(let n=0;n<effect.pattern.centers;n++){
+   const t=await chooseThreeStarTile('Choose cluster '+(n+1)+' of '+effect.pattern.centers+' for '+power[0],t=>!!t&&!selected.includes(t)&&planModularBoard(single,'player',[{x:t.c,y:t.r}],rng()).some(q=>!selected.some(c=>planModularBoard(single,'player',[{x:c.c,y:c.r}],rng()).includes(q))),selected);
+   if(!t)return null;selected.push(t);centers.push({x:t.c,y:t.r});
+  }
+  selection.centerTile=selected[0];selection.centerTiles=selected;
  }
  if(effect.component==='extendCountdown'||effect.placement==='selected'){
   const count=effect.component==='tileNetwork'?effect.count:effect.component==='trap'?modularTrapPlacementCount(effect,i):1,selected=[];
@@ -6269,7 +6273,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
  function plan(paid){
   if(party[i]!==actor||selection.selectedEnemy!==undefined&&enemies[selection.selectedEnemy]!==chosenEnemy||
       selection.selectedAlly!==undefined&&party[selection.selectedAlly]!==chosenAlly||
-      selection.centerTile&&tiles[centers[0].y*8+centers[0].x]!==selection.centerTile)return null;
+      selection.centerTiles?.some((t,n)=>tiles[centers[n].y*8+centers[n].x]!==t))return null;
   if(f==='board')return planModularBoard(effect,'player',centers,rng());
   if(f==='impact')return planModularImpact(effect,i,selection);
   if(f==='resource'){
