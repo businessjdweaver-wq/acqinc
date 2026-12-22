@@ -29,7 +29,7 @@
   function threeStarEnemyPower(power) {
     if (!power) return power;
     const damageKeys = ['damage','impactDamage','retaliation','heal','baseDamage','bonusDamage','finish','startDamage'];
-    const correction = value => Math.round(value * 1.5);
+    const correction = value => Math.round(value * 1.875);
     const copy = { ...power };
     for (const key of damageKeys) if (typeof copy[key] === 'number') copy[key] = correction(copy[key]);
     if (['damage','heal','damage-all','heal-all','countdown','ranked-strike','shove-strike','radiant-strike','psychic-blade','siphon','salvage-special','corvin-traps','chowmp','constellation'].includes(copy.effect) &&
@@ -84,10 +84,10 @@
         if (!source) continue;
         enemyParties.set(id, {
           ...source,id,name:presetTitles[index],foes:source.foes.map(foe => ({
-            ...foe,max:Math.round(foe.max*1.45),sandboxPower:threeStarEnemyPower(foe.sandboxPower),
+            ...foe,max:Math.round(foe.max*2.5),sandboxPower:threeStarEnemyPower(foe.sandboxPower),
             sandboxPowers:[...foe.sandboxPowers?.map(threeStarEnemyPower)||[],
-              ...(index===0&&foe===source.foes[0]?[{name:'Siege Charge',effect:'countdown',color:4,cost:6,duration:2,amount:55}]:[]),
-              ...(index===2&&foe===source.foes[1]?[{name:'Thunderclap',effect:'damage-all',color:1,cost:6,amount:27}]:[])]
+              ...(index===0&&foe===source.foes[0]?[{name:'Siege Charge',effect:'countdown',color:4,cost:6,duration:2,amount:69}]:[]),
+              ...(index===2&&foe===source.foes[1]?[{name:'Thunderclap',effect:'damage-all',color:1,cost:6,amount:34}]:[])]
           }))
         });
       }
