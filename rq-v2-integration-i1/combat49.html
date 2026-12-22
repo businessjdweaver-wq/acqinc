@@ -1284,7 +1284,7 @@ function legacyTileMutationAnimation(t){
  node.animate(frames,{duration:300*speed,easing:'ease-out'});
 }
 function modularStatusGlyph(status){
- return status.appearance==='construct'?'🤖':status.component==='refillBias'&&status.color==='red'?'🔥':'⏳';
+ return status.appearance==='construct'?'🤖':status.component==='refillBias'&&status.color==='red'?'🔥':({mitigate:'🛡️',intercept:'🦁',evasion:'💨',summon:'👻',shareDamage:'🔗',countdown:'⏳',tileNetwork:'🕸️',refillBias:'💧',trap:'🪤',counterspell:'✦'})[status.component||status.kind?.replace('modular-','')]||'⏳';
 }
 function paint(t){
  legacyTileMutationAnimation(t);
@@ -2591,6 +2591,8 @@ function markCombatSprites(){
   el.append(label);
  }
 }
+function modularWardLabel(i){const wards=modularPersistentTiles('mitigate',i).map(t=>t.threeStarStatus);return wards.map(w=>w.name+' · '+w.amount+' protection per hit · '+w.hits+' hits · '+w.remaining+' turns').join('; ');}
+function syncModularWardVisuals(stage){for(const el of stage.querySelectorAll('[data-sprite-hero]')){const label=modularWardLabel(Number(el.dataset.spriteHero));const img=el.querySelector('img');if(img){if(label)img.style.setProperty('filter','drop-shadow(0 0 5px #60a5fa) drop-shadow(0 0 8px #60a5fa)');else if(img.dataset.modularWard)img.style.removeProperty('filter');img.dataset.modularWard=label;}let badge=el.querySelector('.modular-ward-badge');if(!label){badge?.remove();continue;}if(!badge){badge=document.createElement('div');badge.className='modular-ward-badge';badge.style.cssText='position:absolute;top:5%;right:8%;z-index:12;color:#fff;background:#245b9b;border:1px solid #9ed4ff;border-radius:8px;padding:2px 4px;font-size:12px;pointer-events:none';el.append(badge);}badge.textContent='🛡 '+modularPersistentTiles('mitigate',Number(el.dataset.spriteHero)).reduce((n,t)=>n+t.threeStarStatus.hits,0);badge.title=label;}}
 function renderPixelSpriteStage(){
  const stage=document.getElementById('spriteStage'),toggle=document.getElementById('pixelSpriteToggle');
  if(!stage||!toggle)return;
@@ -2604,7 +2606,7 @@ function renderPixelSpriteStage(){
  if(!characters.length){stage.hidden=true;return;}
  stage.hidden=false;
  const signature=characters.map(({hero,i,labOnly})=>hero.name+':'+i+':'+(hero.hp<=0)+':'+(labOnly?i===2:frontHero()===i)).join('|')+';'+(defeatedEnemyVisualHold?.lineup?.slice().reverse()||enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i]))).map(i=>i+':'+enemies[i].name).join('|');
- if(signature===lastSpriteSignature){requestAnimationFrame(()=>{layoutPixelSpriteStage();merrixPlantVisuals();for(const el of stage.querySelectorAll('[data-sprite-enemy]'))el.classList.toggle('merrix-confused-facing',merrixConfusion?.attacker===Number(el.dataset.spriteEnemy));});return;}
+ if(signature===lastSpriteSignature){syncModularWardVisuals(stage);requestAnimationFrame(()=>{layoutPixelSpriteStage();merrixPlantVisuals();for(const el of stage.querySelectorAll('[data-sprite-enemy]'))el.classList.toggle('merrix-confused-facing',merrixConfusion?.attacker===Number(el.dataset.spriteEnemy));});return;}
  lastSpriteSignature=signature;
  const merchantEnemyMap={'Asking Price':'merchant-asking-price.png',"Merchant's Objections":'merchant-merchants-objections.png','Hidden Costs':'merchant-hidden-costs.png'};
  const granaryEnemyMap={'Rat Swarm':'clean/granary_rat_swarm.png','Gnawed Sacks':'clean/granary_gnawed_sacks.png','Rat Nest':'clean/granary_rat_nest.png'};
@@ -2631,6 +2633,7 @@ function renderPixelSpriteStage(){
  // Place newly built sprites now, then refine after image loads and resizes.
  layoutPixelSpriteStage();
  watchPixelSpriteLayout(stage);
+ syncModularWardVisuals(stage);
  if(spriteLab.enabled)spriteLabRefresh();
 }
 function render(){
@@ -2670,7 +2673,7 @@ function render(){
  const visualHeroOrder=heroOrder.filter(i=>!targetable(party[i])).concat(heroOrder.filter(i=>targetable(party[i])));
  const statusFor=(p,enemy)=>monsterStatusLedger?.entries().filter(e=>e.target===p||
   (enemy&&e.owner===p&&(e.kind.includes(':')||e.kind==='countdown'||e.kind==='tile-lock')))??[];
- const statusHtml=(p,enemy)=>statusFor(p,enemy).map(e=>'<small class="monster-status">'+e.kind.replaceAll(':',' ').replaceAll('-',' ')+' · '+e.remaining+'</small>').join('');
+ const statusHtml=(p,enemy)=>statusFor(p,enemy).map(e=>'<small class="monster-status">'+e.kind.replaceAll(':',' ').replaceAll('-',' ')+' · '+e.remaining+'</small>').join('')+(!enemy?modularPersistentTiles('mitigate',party.indexOf(p)).map(t=>'<small class="monster-status" style="color:#a9d7ff" title="'+modularWardLabel(party.indexOf(p)).replaceAll('"','&quot;')+'">🛡 '+t.threeStarStatus.hits+'</small>').join(''):'');
  const healthUnit=(p,front,enemy)=>'<div class="combat-health-unit '+(front?'front ':'')+(!targetable(p)?'inactive':'')+'" title="'+p.name+'"><div class="health-name">'+p.name+'</div><div class="hp"><div style="width:'+Math.max(0,100*p.hp/p.max)+'%;background:'+(enemy?'#d75d67':'#53b486')+'"></div></div><b>'+Math.max(0,p.hp)+'</b>'+statusHtml(p,enemy)+'</div>';
  $('combatHealthRow').innerHTML='<div class="combat-health-team">'+visualHeroOrder.map(i=>healthUnit(party[i],frontHero()===i,false)).join('')+'</div><div class="combat-health-team enemy">'+(puzzleMode?'':enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i])).slice().reverse().map(i=>healthUnit(enemies[i],i===frontEnemy(),true)).join(''))+'</div>';
  const artUnit=(p,front,enemy,index)=>{const turns=enemy?(druidStuns.get(index)||0):0,stunned=enemy&&(turns>0||druidStunLastTurn.has(index));const badge=stunned?'<span aria-label="Stunned '+(turns>0?turns+' rounds remaining':'during last enemy turn')+'" style="position:absolute;top:-9px;right:-5px;z-index:8;display:inline-flex;align-items:center;gap:2px;border:1px solid #d7b9ff;border-radius:12px;padding:2px 5px;background:#392950;color:white;font-size:clamp(11px,2.8vw,15px);font-weight:900;line-height:1.1;white-space:nowrap;box-shadow:0 1px 4px #0009">💤 '+(turns>0?turns:'✓')+'</span>':'';return '<div data-art-'+(enemy?'enemy':'hero')+'="'+index+'" class="combat-art-unit '+(front?'front ':'')+(!targetable(p)?'inactive':'')+'" style="position:relative" title="'+p.name+'"><div>'+ (enemy?(p.icon||'◆'):heroIconHtml(p,52))+'</div>'+badge+'<span class="art-name">'+p.name+'</span></div>';};
