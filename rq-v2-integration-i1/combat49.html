@@ -885,7 +885,7 @@ function renderEnemyProfile(enemy,index){
   'radiant-strike':()=> 'Deals '+p.amount+' radiant damage to the frontline, bypassing Defense tiles.',
   'refill-aura':()=> 'Places or refreshes a '+p.duration+'-turn countdown with a '+p.chance+'% chance to refill ordinary tiles blue.',
   'watcher-tile':()=> 'Creates a Watcher tile that counters the first committed hero power each player round.',
-  'amplify-board-special':()=> 'Increases one special tile’s strength by '+p.amount+'.',
+  'amplify-board-special':()=> 'Increases one eligible enemy-owned special tile’s strength by '+p.amount+'. Unavailable if no eligible enemy special tile exists.',
   'salvage-special':()=> 'Consumes a special tile and deals '+p.baseDamage+' damage plus '+p.damagePerStrength+' per point of its strength.',
   'woven-life':()=> 'Places a countdown that reduces damage by '+p.reduction+'% and shares it across living monsters for '+p.duration+' rounds.',
   leafspeech:()=> 'Turns '+p.percent+'% of eligible tiles up to '+p.range+' spaces above the target green (maximum '+p.cap+'), preserves special tile properties, and resolves matches.',
@@ -3419,7 +3419,7 @@ function selectMonsterAdvanced(kind,a,p,ledger){
   case 'radiant-strike':return front;
   case 'refill-aura':return tiles.find(t=>t?.auraSentinel?.team==='enemy')||randomEligibleMonsterTile(t=>monsterTileEligible(t,'ordinary'));
   case 'watcher-tile':return !tiles.some(t=>t?.special==='watcher'&&t.specialOwner==='enemy')&&randomEligibleMonsterTile(t=>monsterTileEligible(t,'ordinary'));
-  case 'amplify-board-special':return randomEligibleMonsterTile(t=>t?.specialOwner==='enemy'&&t.special)||randomEligibleMonsterTile(t=>t?.special);
+  case 'amplify-board-special':return randomEligibleMonsterTile(t=>monsterTileEligible(t,'enemy-special'));
   case 'salvage-special':return front&&(
    tiles.find(t=>t?.specialOwner==='player'&&t.special&&!t.towerBrazier)||
    tiles.find(t=>t?.special&&!t.towerBrazier));
@@ -3550,10 +3550,9 @@ async function applyMonsterAdvanced(kind,a,p,t,ledger,stunHero){
    t.v=2;t.special='watcher';t.specialOwner='enemy';t.specialStrength=1;
    t.watcherReady=true;delete t.counterRound;assignEnemyTileLink(t,enemies.indexOf(a));break;
   case 'amplify-board-special':
-   await applyCardPattern({
-    effect:'amplify',amount:p.amount,cells:[{x:0,y:0}],count:1,
-    centerMode:'selected',center:{x:t.c,y:t.r}
-   },'enemy');
+   if(!tiles.includes(t)||!monsterTileEligible(t,'enemy-special'))break;
+   await animatePowerTile(t,powerEmote(p.name));
+   if(!ended&&tiles.includes(t)&&monsterTileEligible(t,'enemy-special'))tileEffect(t,{type:'amplify',amount:p.amount});
    break;
   case 'salvage-special':{
    await animatePowerTile(t,powerEmote(p.name));
