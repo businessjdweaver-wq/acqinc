@@ -1587,7 +1587,7 @@ async function applyModularStatus(effect,actorIndex,selection={},random=Math.ran
   const order=plan.hostile?enemyOrder:heroOrder,roster=plan.hostile?enemies:party;
   const lineup=order.slice().reverse().filter(id=>roster[id]&&targetable(roster[id]));
   if(lineup[effect.rank-1]!==plan.id)changed=0;
-  if(changed){say(plan.actor.name+' moves from rank '+plan.fromRank+' to rank '+plan.toRank+'; '+plan.destination.name+' moves to rank '+plan.fromRank+'.');await animateModularFormation(plan,formationBefore);}
+  if(changed){say(plan.actor.name+' moves from rank '+plan.fromRank+' to rank '+plan.toRank+'; '+plan.destination.name+' moves to rank '+plan.fromRank+'.');if(effect.healAmount&&targetable(plan.actor))healHero(plan.actor,effect.healAmount);await animateModularFormation(plan,formationBefore);}
  }
  return {changed,added};
 }
@@ -6240,18 +6240,19 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
   const rankLabel=rank=>'Rank '+rank+(rank===1?' (front)':'');
   const selected=target==='selectedEnemy'||target==='selectedAlly';
   const candidates=selected?lineup:[target==='frontEnemy'?lineup[0]:i];
-  const options=candidates.flatMap(id=>{
+  const options=candidates.flatMap(id=>(effect.rank==='chosen'?[1,2,3]:[effect.rank]).flatMap(rank=>{
    if(id===undefined)return [];
-   const plan=planModularStatus(effect,i,hostile?{selectedEnemy:id}:{selectedAlly:id});
+   const plan=planModularStatus({...effect,rank},i,hostile?{selectedEnemy:id}:{selectedAlly:id});
    if(!plan)return [];
    if(plan.fallbackStunRounds)return [{value:String(id),fallback:true,preview:()=>formationPreview(lineup,roster,hostile,plan),label:name(plan.id)+' · '+rankLabel(plan.fromRank)+'\nStun for '+plan.fallbackStunRounds+' enemy turn(s) — no legal swap'}];
-   return [{value:String(id),preview:()=>formationPreview(lineup,roster,hostile,plan),label:name(plan.id)+' · '+rankLabel(plan.fromRank)+' → '+rankLabel(plan.toRank)+'\nSwap with '+name(plan.other)+' · '+rankLabel(plan.toRank)+' → '+rankLabel(plan.fromRank)}];
-  });
+   return [{value:effect.rank==='chosen'?id+':'+rank:String(id),preview:()=>formationPreview(lineup,roster,hostile,plan),label:name(plan.id)+' · '+rankLabel(plan.fromRank)+' → '+rankLabel(plan.toRank)+'\nSwap with '+name(plan.other)+' · '+rankLabel(plan.toRank)+' → '+rankLabel(plan.fromRank)}];
+  }));
   if(!options.length)return null;
   const description=options.every(o=>o.fallback)?'No legal formation swap. Choose a stun target instead.':selected?'Tap a formation to swap.':'Confirm formation swap.';
   const answer=await malvekChoice(power[0],description,options,{intro:formationPreview(lineup,roster,hostile)});
   if(answer===null)return null;
-  if(selected)selection[hostile?'selectedEnemy':'selectedAlly']=Number(answer);
+  if(effect.rank==='chosen'){const [id,rank]=String(answer).split(':').map(Number);selection.selectedAlly=id;effect={...effect,rank};}
+  else if(selected)selection[hostile?'selectedEnemy':'selectedAlly']=Number(answer);
  }
  if((target==='selectedEnemy'||effect.retribution?.target==='selectedEnemy')&&effect.component!=='formationMove'){
   selection.selectedEnemy=await choose(enemies,(a,id)=>targetable(a)&&(effect.component!=='stun'||livingEnemyLineup().indexOf(id)<effect.maxRank),effect.component==='stun'?'Choose an enemy to stun for '+effect.rounds+' enemy turn(s).':'Choose an enemy for '+power[0]+'.');
