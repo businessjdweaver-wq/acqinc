@@ -2,7 +2,7 @@
 (function(root){
   'use strict';
   const markers = Object.freeze([
-    'special','threeStarStatus','power','locked','effectFortified','fortifyLayers','fortified','monsterTemporaryLock','torGrip',
+    'special','monsterCountdownName','threeStarStatus','power','locked','effectFortified','fortifyLayers','fortified','monsterTemporaryLock','torGrip',
     'trap','hiddenTrap','minionCountdown','returnShield','patronDebt','bleedOut','grimmTrail','wovenLife',
     'corvinEcho','vegaConstellation','sporeSlumber','sporeBloom','auraSentinel',
     'merrixProtection','merrixFlavor','merrixPlantEcho','enemyMycelium','enemyButterfly',

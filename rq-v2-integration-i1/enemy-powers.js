@@ -168,6 +168,7 @@
       const i=entries.indexOf(entry);if(i<0)return;
       entries.splice(i,1);entry.cleanup?.(reason,entry);
     }
+    const paused=e=>e.target?.locked&&['countdown','refill-aura'].includes(e.kind);
     function reduceDuration(entry){
       if(--entry.remaining<=0)remove(entry,'expired');
       else if(entries.includes(entry))entry.onChange?.(entry.remaining);
@@ -184,12 +185,12 @@
       },
       active(kind,target){prune();return entries.filter(e=>e.kind===kind&&(target===undefined||e.target===target)).map(e=>({...e}));},
       consume(kind,target){prune();const e=entries.find(e=>e.kind===kind&&(target===undefined||e.target===target));if(!e)return null;remove(e,'consumed');return {...e};},
-      tick(){prune();for(const e of [...entries])if(e.phase==='enemy'&&!e.onTick&&--e.remaining<=0)remove(e,'expired');},
+      tick(){prune();for(const e of [...entries])if(e.phase==='enemy'&&!e.onTick&&!paused(e)&&--e.remaining<=0)remove(e,'expired');},
       async advance(phase='enemy',ended=()=>false){
         for(const e of [...entries]){
           if(ended())break;
           prune();
-          if(!entries.includes(e)||e.phase!==phase)continue;
+          if(!entries.includes(e)||e.phase!==phase||paused(e))continue;
           await e.onTick?.(e.remaining);
           reduceDuration(e);
         }

@@ -9,7 +9,7 @@ function setup(){
  const tiles=Array.from({length:64},(_,i)=>({r:i>>3,c:i%8,v:0,el:{classList:{add(){},remove(){}}}}));
  const hits=[],callouts=[],logs=[];
  let seq=0;
- const ctx=vm.createContext({party,enemies,tiles,enemyOrder:[0,1,2],heroOrder:[0,1,2],druidStuns:new Map(),side:'player',ended:false,puzzleMode:false,storeMode:false,
+ const ctx=vm.createContext({captureModularFormation(){},animateModularFormation(){},float(){},party,enemies,tiles,enemyOrder:[0,1,2],heroOrder:[0,1,2],druidStuns:new Map(),side:'player',ended:false,puzzleMode:false,storeMode:false,
   CARD_MECHANICS:card,labels:['red','yellow','blue','purple','green','gray','ivory'],ORDINARY_COLOR_COUNT:7,SUPPORT_COLOR:5,
   enemyEnergy:[4,4,4,4,4,4,4],energy:[0,0,0,0,0,0,0],monsterStatusLedger:enemyPowers.createStatusLedger(),
   targetable:a=>a.hp>0&&!a.away,ordinaryNewHeroTile:t=>ordinary(t,7),heroStunned:a=>!!a.stunned,

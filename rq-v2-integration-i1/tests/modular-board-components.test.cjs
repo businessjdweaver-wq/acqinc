@@ -15,9 +15,9 @@ function setup(){
   resolve:async(...args)=>calls.push(['resolve',...args]),charge:(...args)=>calls.push(['charge',...args])};
  state.ordinaryNewHeroTile=t=>ordinary(t,7)&&!state.alchemistBurns.has(t.r*8+t.c);
  const vmState=vm.createContext(state);
- vm.runInContext(slice('function tileEffect(t,effect)','/* Phase 2B generic pattern adapter')+
+ vm.runInContext(slice('function modularCountdown(t)','function modularTrapPlacementCount')+slice('function tileEffect(t,effect)','/* Phase 2B generic pattern adapter')+
  slice('function modularEnemyInvisibilityAnchor','/* Card Studio pattern/trap adapter')+slice('function runs(board=tiles)','function matchInfo()'),vmState);
- return {...state,events,calls,animations,matches:()=>vmState.runs(),run:(e,who='player',centers=[{x:0,y:0}],rng)=>vmState.applyModularBoard(e,who,centers,rng),plan:(e,who='player',centers=[{x:0,y:0}])=>vmState.planModularBoard(e,who,centers)};
+ return {...state,events,calls,animations,installLedger:ledger=>{vmState.monsterStatusLedger=ledger;vmState.storeMode=false;},tileEffect:vmState.tileEffect,matches:()=>vmState.runs(),run:(e,who='player',centers=[{x:0,y:0}],rng)=>vmState.applyModularBoard(e,who,centers,rng),plan:(e,who='player',centers=[{x:0,y:0}])=>vmState.planModularBoard(e,who,centers)};
 }
 const specimen=(component,extra={},filter={},pattern={})=>({component,pattern:{center:'selected',offsets:[{x:0,y:0}],centers:1,...pattern},filter:{tileKind:'anyEligible',owner:'any',special:'any',includeLocked:false,includeFortified:false,...filter},...extra});
 const plain=v=>JSON.parse(JSON.stringify(v));
@@ -185,4 +185,26 @@ test('Stonebinding and Corrosive Reagent opt into enemy-linked targets across ma
  const s=setup(),e=specimen('lockTiles',{includeLinked:true},{includeFortified:true});
  Object.assign(s.tiles[0],{special:'attack',specialOwner:'enemy',linkedEnemy:0,specialStrength:3});
  assert.equal((await s.run(e)).changed,1);assert.equal(s.tiles[0].locked,true);assert.equal(s.tiles[0].linkedEnemy,0);
+});
+
+test('Stonebinding pauses a stripped enemy countdown until Hale releases it',async()=>{
+ const s=setup(),ledger=require('../enemy-powers.js').createStatusLedger(),owner=s.enemies[0];
+ owner.hp=10;
+ const t=s.tiles[0];Object.assign(t,{monsterCountdownName:'Charge',effectFortified:true});
+ ledger.add({owner,target:t,kind:'countdown',duration:3});
+ s.installLedger(ledger);
+ const roster=require('../content/three-star-redesign-drafts.json');
+ const rune=roster.find(c=>c.spriteKey==='soma').powers.find(p=>p.id==='stonebinding-rune').levels[0].effects[0];
+ assert.ok(!s.plan(rune).includes(t));
+ await ledger.advance();assert.equal(ledger.active('countdown',t)[0].remaining,2);
+ t.effectFortified=false;
+ assert.ok(s.plan(rune).includes(t));await s.run(rune);
+ assert.equal(t.lockStyle,'stone');assert.equal(t.locked,true);
+ await ledger.advance();assert.equal(ledger.active('countdown',t)[0].remaining,2);
+ assert.equal(s.tileEffect(t,{type:'fortify'}),false);
+ const unlock=roster.find(c=>c.spriteKey==='hale').powers.flatMap(p=>p.levels[3].effects).find(e=>e.component==='unlockTiles');
+ await s.run(unlock);assert.equal(t.locked,false);
+ await ledger.advance();assert.equal(ledger.active('countdown',t)[0].remaining,1);
+ assert.equal(s.tileEffect(t,{type:'fortify'}),true);
+ assert.equal(s.tileEffect(t,{type:'lock'}),false);
 });

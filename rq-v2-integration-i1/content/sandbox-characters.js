@@ -162,8 +162,8 @@
       case 'destroyTiles':return board('Destroy',(e.includeEnemyInvisibility?', including enemy invisibility anchors':'')+(e.includeEnemyCountdown?', including eligible enemy countdowns':'')+(e.includeLinked?', including linked enemy Attack and Defense tiles':'')+(e.collectResources?', collecting resources':', without collecting resources from the destroyed tiles')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
       case 'seedColor':return 'Automatically turn up to '+e.count+' eligible ordinary tiles '+e.color+' without forming any matches. Favors future matching opportunities; no immediate energy or damage.';
       case 'transformTiles':return board('Turn',' '+e.color+(e.filter.includeLocked||e.filter.includeFortified?'; conversion preserves existing locks and fortifications':'')+(e.resolveMatches?'; resolve resulting matches':'; no match cascades'));
-      case 'lockSelectedTiles':return 'Lock up to '+e.count+' chosen eligible ordinary tiles indefinitely, until unlocked or destroyed.';
-      case 'lockTiles':return board('Lock',(e.includeLinked?' (including enemy-linked Attack and Defense tiles)':'')+(e.includeEnemyCountdown?'; pause eligible enemy countdowns':''));
+      case 'lockSelectedTiles':return 'Bind up to '+e.count+' chosen ordinary tiles with '+(e.lockStyle==='chains'?'sacred chains':'locks')+'. A match or destruction breaks the lock and leaves the tile in play.';
+      case 'lockTiles':return board(e.lockStyle==='stone'?'Seal in stone':'Lock',(e.includeLinked?' including linked enemy Attack and Defense tiles':'')+(e.includeEnemyCountdown?' and enemy countdowns':'')+'. Locked tiles stay in place and their effects pause until unlocked or hit');
       case 'unlockTiles':return board('Unlock',e.energyReward?'; gain '+e.energyReward.perTile+' '+e.energyReward.color+' energy per tile actually unlocked':'');
       case 'fortifyTiles':return board('Fortify');
       case 'amplifySpecials':return board('Strengthen',' by '+e.amount)+(e.charm?' Also charm up to '+e.charm.count+' eligible unlocked, unfortified enemy '+e.filter.special+' tiles in the same pattern into friendly ownership at their original strength. Either effect suffices.':'');
@@ -290,4 +290,3 @@
 
   root.RQSandboxCharacters = Object.freeze({ load, pattern, describe, seededRandom, resolveMonsterPower, resolveMonsterParty, threeStarHeroes, describeThreeStar, describeModular, modularPatternPreview, checkDraftSprite, threeStarPresets });
 })(window);
-

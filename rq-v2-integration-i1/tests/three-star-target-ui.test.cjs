@@ -33,6 +33,6 @@ test('monster countdown uses its live ledger owner, remaining and damage, not an
  const {c,tiles,$}=fixture();
  const t=tiles[5];t.el.dataset.monsterCountdown='2';t.monsterCountdownName='Siege Charge';
  c.monsterStatusLedger={active:()=>[{owner:{name:'Ironback Beetle'},amount:55,remaining:2}]};
- vm.runInContext(block('function isInspectableSpecial(t){','function dismissSpecialTileModal()')+block('function openSpecialTileModal(t){','const encounterInstructions='),c);c.isAshenFire=()=>false;
- c.openSpecialTileModal(t);assert.match($('specialTileModalTitle').textContent,/Siege Charge · Ironback Beetle/);assert.match($('specialTileModalBody').textContent,/2 enemy turn.*55 incoming damage.*does not pause/);
+ vm.runInContext(block('function breakableLock(t)','function unlockTiles(list)')+block('function isInspectableSpecial(t){','function dismissSpecialTileModal()')+block('function openSpecialTileModal(t){','const encounterInstructions='),c);c.isAshenFire=()=>false;
+ c.openSpecialTileModal(t);assert.match($('specialTileModalTitle').textContent,/Siege Charge · Ironback Beetle/);assert.match($('specialTileModalBody').textContent,/2 enemy turn.*55 incoming damage.*lock pauses/);
 });
