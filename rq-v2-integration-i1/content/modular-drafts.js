@@ -7,10 +7,10 @@
  const KEY='rqv2.threeStarSandbox.modularDrafts.v1',MAX=40,MAX_TEXT=512000;
  function context(heroes,legacyIds,records){
   const reserved=new Set([...legacyIds,...records.keys(),...heroes.keys()].map(String));
-  const sprites=new Map();
+  const sprites=new Map(),icons=new Map();
   for(const [id,hero] of heroes)if(hero.starTier===3&&hero.spriteKey===id&&
-   /^assets\/sprites\/three-star\/rqv2-[a-z0-9-]+-idle\.png$/.test(hero.sandboxSprite||''))sprites.set(id,hero.sandboxSprite);
-  return {reserved,sprites};
+   /^assets\/sprites\/three-star\/rqv2-[a-z0-9-]+-idle\.png$/.test(hero.sandboxSprite||'')){sprites.set(id,hero.sandboxSprite);icons.set(id,hero.icon);}
+  return {reserved,sprites,icons};
  }
  function parse(text){
   if(typeof text!=='string'||text.length>MAX_TEXT)throw Error('JSON exceeds the 512,000 character limit.');
@@ -46,7 +46,7 @@
  }
  function template(row,ctx,colors){
   return {id:row.id,name:'Draft · '+row.name,rosterTitle:row.subclass,cardTitle:row.subclass,
-   icon:'🧪',background:row.species,feature:row.subclass,creatureSize:'medium',max:row.baseHp,
+   icon:ctx.icons?.get(row.spriteKey)||'🧪',background:row.species,feature:row.subclass,creatureSize:'medium',max:row.baseHp,
    level:200,starTier:3,sandboxSprite:ctx.sprites.get(row.spriteKey),spriteKey:row.spriteKey,
    powers:row.powers.map(p=>[p.name,colors.indexOf(p.color),p.levels[0].cost,'Modular draft power','modular-three-star',
     {costs:p.levels.map(l=>l.cost),modularLevels:JSON.parse(JSON.stringify(p.levels))}])};
