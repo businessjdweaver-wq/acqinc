@@ -1376,7 +1376,10 @@ function tileEffect(t,effect){if(!t||!effect||isAshenFire(t))return false;const 
 function modularBoardEligible(t,effect,who){
  if(effect.component==='lockSelectedTiles')return !!t&&ordinaryNewHeroTile(t)&&!alchemistBurns.has(t.r*8+t.c);
  if(effect.component==='flipSpecials'&&effect.create&&t&&!t.special)return ordinaryNewHeroTile(t);
- if(!t||alchemistBurns.has(t.r*8+t.c)||!CARD_MECHANICS.boardComponentFilter(effect,t,who))return false;
+ if(!t||alchemistBurns.has(t.r*8+t.c))return false;
+ const charmTarget=effect.component==='amplifySpecials'&&effect.charm&&t.specialOwner===(who==='player'?'enemy':'player');
+ const filterEffect=charmTarget?{...effect,filter:{...effect.filter,owner:'enemy',includeLocked:false,includeFortified:false}}:effect;
+ if(!CARD_MECHANICS.boardComponentFilter(filterEffect,t,who))return false;
  const special=t.special;
  if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)&&!(effect.component==='dampenSpecials'&&effect.includeLinked&&['attack','defense'].includes(special))))return false;
  // Use the same ordinary-tile protection inventory, except for the three
@@ -1411,12 +1414,14 @@ function planModularBoard(effect,who='player',centers=[],random=Math.random){
  const indices=CARD_MECHANICS.boardComponentIndices(8,8,effect,{centers,random});
  const eligible=indices.map(index=>tiles[index]).filter(t=>modularBoardEligible(t,effect,who));
  if(effect.component==='flipSpecials'&&effect.create){let remaining=effect.create.count;return eligible.filter(t=>t.special||remaining-->0);}
+ if(effect.component==='amplifySpecials'&&effect.charm){let remaining=effect.charm.count;return eligible.filter(t=>t.specialOwner===who||remaining-->0);}
  return eligible;
 }
 async function applyModularBoard(effect,who='player',centers=[],random=Math.random){
  const planned=planModularBoard(effect,who,centers,random);
  if(!planned.length)return {changed:0,resources:{}};
- const resources={};let changed=0,removed=0;
+ const resources={};let changed=0,removed=0,charmed=0;
+ const beforeOwners=effect.charm?new Map(planned.map(t=>[t,t.specialOwner])):null;
  await animateModularBoardTiles(planned,effect);
  const owner=effect.owner==='ally'?who:who==='player'?'enemy':'player';
  for(const t of planned){
@@ -1434,7 +1439,10 @@ async function applyModularBoard(effect,who='player',centers=[],random=Math.rand
    case 'lockTiles':ok=tileEffect(t,{type:'lock'});break;
    case 'unlockTiles':ok=tileEffect(t,{type:'unlock'});break;
    case 'fortifyTiles':ok=tileEffect(t,{type:'fortify'});break;
-   case 'amplifySpecials':ok=tileEffect(t,{type:'amplify',amount:effect.amount});break;
+   case 'amplifySpecials':
+    if(beforeOwners&&beforeOwners.get(t)!==t.specialOwner)break;
+    if(effect.charm&&t.specialOwner!==who){t.specialOwner=who;paint(t);ok=true;charmed++;}
+    else ok=tileEffect(t,{type:'amplify',amount:effect.amount});break;
    case 'dampenSpecials':ok=tileEffect(t,{type:'dampen',amount:effect.amount});break;
    case 'createSpecials':
     ok=tileEffect(t,{type:'create',special:effect.special,owner,strength:effect.strength});
@@ -1449,6 +1457,7 @@ async function applyModularBoard(effect,who='player',centers=[],random=Math.rand
  for(const [color,amount] of Object.entries(resources))charge(Number(color),amount,who);
  if(removed)await settlePatternBoard(who,effect.resolveMatches);
  else if(changed&&effect.component==='transformTiles'&&effect.resolveMatches)await resolve(who);
+ if(charmed)say(charmed+' enemy special tile(s) charmed; original strength retained.');
  return {changed,resources};
 }
 /* Card Studio pattern/trap adapter: callable by future card power definitions.
@@ -2879,7 +2888,9 @@ function planModularResource(effect,actorIndex,selection={},allyPool=energy,allo
  }
  if(effect.reward){
   const impact=CARD_MECHANICS.resourceReward(effect.reward,plan.points);
-  if(!impact||!planModularImpact(impact,actorIndex,selection).length)return null;
+  if(!impact)return null;
+  if(impact.component==='createSpecials'){if(!planModularBoard(impact,'player',[],RQModularCast.replayRandom(selection.resourceSeed||0)).length)return null;}
+  else if(!planModularImpact(impact,actorIndex,selection).length)return null;
  }
  if(!plan.debits.length&&!plan.credits.length&&!plan.points&&!(allowEmptyDrain&&effect.component==='resourceDrain'&&!effect.reward))return null;
  return plan;
@@ -2908,7 +2919,8 @@ async function applyModularResource(effect,actorIndex,selection={},powerName='Re
  result.points=effect.component==='resourceImpact'?plan.points:result.removed;
  if(effect.reward&&result.points>0){
   const impact=CARD_MECHANICS.resourceReward(effect.reward,result.points);
-  if(impact)result.impact=await applyModularImpact(impact,actorIndex,selection);
+  if(impact?.component==='createSpecials'){const boardResult=await applyModularBoard(impact,'player',[],RQModularCast.replayRandom(selection.resourceSeed||0));result.changed=boardResult.changed;say(powerName+': '+result.points+' stored energy → '+result.changed+' '+impact.special+' tile(s).');}
+  else if(impact)result.impact=await applyModularImpact(impact,actorIndex,selection);
  }
  render();
  if(result.removed>0){
@@ -6183,15 +6195,21 @@ function threeStarRetaliate(index){
 function modularCastFingerprint(family,plan,effect,selection){
  if(!plan||(Array.isArray(plan)&&!plan.length&&effect.component!=='lockSelectedTiles'))return null;
  const refs=[],key=[];
- if(family==='board'){refs.push(...plan);key.push(...plan.map(t=>t.r*8+t.c));}
+ if(family==='board'){refs.push(...plan);key.push(...plan.map(t=>effect.charm?[t.r*8+t.c,t.specialOwner,t.specialStrength]:t.r*8+t.c));}
  else if(family==='impact'){refs.push(...plan.map(p=>p.actor));key.push(...plan.map(p=>[p.id,p.amount]));if(effect.retribution){refs.push(enemies[selection.selectedEnemy]);key.push(selection.selectedEnemy);}}
  else if(family==='resource'){
   key.push(plan);
   if(effect.reward){
    const impact=CARD_MECHANICS.resourceReward(effect.reward,plan.points);
-   const targets=impact?planModularImpact(impact,selection.actorIndex,selection):[];
-   if(!targets.length)return null;
-   refs.push(...targets.map(t=>t.actor));key.push(...targets.map(t=>[t.id,t.amount]));
+   if(impact?.component==='createSpecials'){
+    const targets=planModularBoard(impact,'player',[],RQModularCast.replayRandom(selection.resourceSeed||0));
+    if(!targets.length)return null;
+    refs.push(...targets);key.push(...targets.map(t=>t.r*8+t.c));
+   }else{
+    const targets=impact?planModularImpact(impact,selection.actorIndex,selection):[];
+    if(!targets.length)return null;
+    refs.push(...targets.map(t=>t.actor));key.push(...targets.map(t=>[t.id,t.amount]));
+   }
   }
  }else if(family==='status'){
   if(plan.tile)refs.push(plan.tile);
@@ -6262,7 +6280,7 @@ function formationPairChoice(title,lineup,roster,hostile,plans,effect){
 }
 async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=false,allowEmptyDrain=false){
  const f=RQModularCast.family(effect),selection={actorIndex:i},centers=[];
- const seed=Math.floor(Math.random()*4294967296);
+ const seed=Math.floor(Math.random()*4294967296);selection.resourceSeed=seed;
  const rng=()=>RQModularCast.replayRandom(seed);
  const target=effect.target||effect.reward?.target;
  const choose=async(roster,eligible,description,healing=false)=>{
