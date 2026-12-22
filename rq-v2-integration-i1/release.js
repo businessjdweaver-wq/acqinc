@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
 
-  const version = 'I1.16.493';
+  const version = 'I1.16.494';
 
   function url(path) {
     const target = new URL(path, document.baseURI);

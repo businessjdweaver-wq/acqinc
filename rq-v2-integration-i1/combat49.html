@@ -6188,45 +6188,53 @@ function formationPreviewSprite(hostile,id,actor){
  const source=document.querySelector('#spriteStage [data-sprite-'+kind+'="'+id+'"] img:not(.merrix-plant-overlay)')||document.querySelector('#combatArtStage [data-art-'+kind+'="'+id+'"] img');
  return source?.currentSrc||source?.src||(actor.sandboxSprite?RQRelease.url(actor.sandboxSprite):null);
 }
-function formationPreviewArrows(from,to,count,hostile){
- const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
- svg.setAttribute('viewBox','0 0 300 27');svg.setAttribute('aria-hidden','true');svg.style.cssText='display:block;width:100%;height:24px';
- const x=rank=>(hostile?rank-.5:count-rank+.5)*300/count;
- for(const [a,b,color] of [[from,to,'#ffdc79'],[to,from,'#9bdfff']]){
-  const x1=x(a),x2=x(b),y1=2,y2=23,dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len;
-  const line=document.createElementNS(ns,'line');for(const [key,val] of Object.entries({x1,y1,x2:x2-ux*6,y2:y2-uy*6,stroke:color,'stroke-width':2.5,'stroke-linecap':'round'}))line.setAttribute(key,String(val));
-  const arrow=document.createElementNS(ns,'polygon'),bx=x2-ux*8,by=y2-uy*8;arrow.setAttribute('points',x2+','+y2+' '+(bx-uy*4)+','+(by+ux*4)+' '+(bx+uy*4)+','+(by-ux*4));arrow.setAttribute('fill',color);svg.append(line,arrow);
- }
- return svg;
-}
-function formationPreview(lineup,roster,hostile,plan=null){
- const panel=document.createElement('span');panel.className='rq-formation-preview';
- const caption=document.createElement('span');caption.className='rq-formation-caption';
- caption.textContent=plan?(plan.fallbackStunRounds?'Stun for '+plan.fallbackStunRounds+' enemy turn(s)':'Swap ranks '+plan.fromRank+' ↔ '+plan.toRank):(hostile?'Current formation · Front → Rear':'Current formation · Rear → Front');
- panel.append(caption);
- const after=lineup.slice();
- if(plan&&!plan.fallbackStunRounds){
-  const a=after.indexOf(plan.id),b=after.indexOf(plan.other);[after[a],after[b]]=[after[b],after[a]];
-  panel.append(formationPreviewArrows(plan.fromRank,plan.toRank,lineup.length,hostile));
- }
- if(!hostile)after.reverse();
- const row=document.createElement('span');row.className='rq-formation-slots';row.style.gridTemplateColumns='repeat('+after.length+',minmax(0,1fr))';
- after.forEach((id,index)=>{
-  const actor=roster[id],rank=hostile?index+1:after.length-index,oldRank=lineup.indexOf(id)+1,fullName=actor.name.replace(/^(Redesign|Draft) · /,'');
-  const slot=document.createElement('span');slot.className='rq-formation-slot';slot.title=fullName+' · Rank '+rank;
-  if(plan?.fallbackStunRounds&&id===plan.id)slot.dataset.movement='stun';
-  else if(plan&&id===plan.id)slot.dataset.movement='chosen';
-  else if(plan&&id===plan.other)slot.dataset.movement='partner';
-  const art=document.createElement('span');art.className='rq-formation-art';const src=formationPreviewSprite(hostile,id,actor);
-  const fallback=()=>{art.textContent=actor.icon||(hostile?'⚔️':'◆');};
-  if(src){const img=document.createElement('img');img.alt='';img.src=src;img.onerror=fallback;art.append(img);}else fallback();
-  const label=document.createElement('span');label.className='rq-formation-rank';label.textContent='Rank '+rank+(rank===1?' · Front':'');
-  const name=document.createElement('span');name.className='rq-formation-name';name.textContent=hostile?fullName:fullName.split(' ')[0];
-  slot.append(label,art,name);
-  if(slot.dataset.movement){const arrow=document.createElement('span');arrow.className='rq-formation-arrow';
-   arrow.textContent=plan.fallbackStunRounds?'💤 Stun':oldRank+' → '+rank;slot.append(arrow);}
-  row.append(slot);
- });panel.append(row);return panel;
+// Legal plans remain directional; the player selects portraits, not plan diagrams.
+function formationPairChoice(title,lineup,roster,hostile,plans,effect){
+ return new Promise(resolve=>{
+  const swaps=plans.filter(p=>!p.fallbackStunRounds),fallback=!swaps.length;
+  const legal=fallback?plans:swaps;
+  const panel=document.createElement('div');panel.className='modal';panel.style.zIndex='10001';
+  panel.innerHTML='<div class="dialog" role="dialog" aria-modal="true"><h3></h3><p aria-live="polite"></p><div class="rq-formation-preview"><span class="rq-formation-caption"></span><div class="rq-formation-slots"></div></div><button class="btn" type="button" style="margin-top:14px">Cancel</button></div>';
+  const dialog=panel.querySelector('.dialog'),description=panel.querySelector('p'),row=panel.querySelector('.rq-formation-slots');
+  dialog.style.cssText='max-height:85dvh;overflow:auto';panel.querySelector('h3').textContent=title;
+  panel.querySelector('.rq-formation-caption').textContent=hostile?'Current formation · Front → Rear':'Current formation · Rear → Front';
+  const displayed=hostile?lineup:lineup.slice().reverse(),slots=new Map();
+  row.style.gridTemplateColumns='repeat('+displayed.length+',minmax(0,1fr))';
+  let first=null,finished=false;
+  const done=value=>{if(finished)return;finished=true;panel.remove();resolve(value);};
+  const partners=id=>legal.filter(p=>p.id===id||p.other===id);
+  const match=(a,b)=>legal.find(p=>p.id===a&&p.other===b)||legal.find(p=>p.id===b&&p.other===a);
+  function update(){
+   description.textContent=fallback?'No legal swap. Choose an enemy to stun for '+effect.fallbackStunRounds+' turn(s).':first===null?(effect.rank==='chosen'&&effect.healAmount?'Choose the ally to move and heal, then their swap partner.':'Choose two characters to swap.'):'Choose an available swap partner for '+roster[first].name.replace(/^(Redesign|Draft) · /,'')+'.';
+   if(!fallback&&first===null&&effect.rank!=='chosen')description.textContent+=' Rank '+effect.rank+' must be involved.';
+   for(const [id,button] of slots){
+    button.setAttribute('aria-pressed',String(first===id));
+    button.disabled=fallback?!legal.some(p=>p.id===id):first===null?!partners(id).length:id===first||!match(first,id);
+   }
+  }
+  for(const id of displayed){
+   const actor=roster[id],rank=lineup.indexOf(id)+1,fullName=actor.name.replace(/^(Redesign|Draft) · /,'');
+   const slot=document.createElement('button');slot.type='button';slot.className='rq-formation-slot';
+   const hpText=Math.max(0,actor.hp)+' / '+actor.max+' HP';
+   slot.title=fullName+' · Rank '+rank+' · '+hpText;slot.setAttribute('aria-label',slot.title);
+   const art=document.createElement('span');art.className='rq-formation-art';const src=formationPreviewSprite(hostile,id,actor);
+   const missing=()=>{art.textContent=actor.icon||(hostile?'⚔️':'◆');};
+   if(src){const img=document.createElement('img');img.alt='';img.src=src;img.onerror=missing;art.append(img);}else missing();
+   const label=document.createElement('span');label.className='rq-formation-rank';label.textContent='Rank '+rank+(rank===1?' · Front':'');
+   const name=document.createElement('span');name.className='rq-formation-name';name.textContent=fullName;
+   const hp=document.createElement('span');hp.className='rq-formation-hp';hp.textContent=hpText;
+   slot.append(label,art,name,hp);slots.set(id,slot);row.append(slot);
+   slot.onclick=()=>{
+    if(slot.disabled)return;
+    if(fallback){done(legal.find(p=>p.id===id));return;}
+    if(first===null){first=id;update();[...slots.values()].find(b=>!b.disabled)?.focus();return;}
+    const plan=match(first,id);if(plan)done(plan);
+   };
+  }
+  panel.querySelector('.dialog > button').onclick=()=>done(null);
+  panel.addEventListener('keydown',e=>{if(e.key==='Escape')done(null);});
+  update();document.body.appendChild(panel);[...slots.values()].find(b=>!b.disabled)?.focus();
+ });
 }
 async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=false,allowEmptyDrain=false){
  const f=RQModularCast.family(effect),selection={actorIndex:i},centers=[];
@@ -6242,25 +6250,20 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
  if(effect.component==='formationMove'){
   const hostile=target==='frontEnemy'||target==='selectedEnemy',roster=hostile?enemies:party,order=hostile?enemyOrder:heroOrder;
   const lineup=order.slice().reverse().filter(id=>roster[id]&&targetable(roster[id]));
-  const name=id=>roster[id].name.replace(/^Redesign · /,'');
-  const rankLabel=rank=>'Rank '+rank+(rank===1?' (front)':'');
   const selected=target==='selectedEnemy'||target==='selectedAlly';
-  const candidates=selected?lineup:[target==='frontEnemy'?lineup[0]:i];
-  const options=candidates.flatMap(id=>(effect.rank==='chosen'?[1,2,3]:[effect.rank]).flatMap(rank=>{
-   if(id===undefined)return [];
-   const plan=planModularStatus({...effect,rank},i,hostile?{selectedEnemy:id}:{selectedAlly:id});
-   if(!plan)return [];
-   if(plan.fallbackStunRounds)return [{value:String(id),fallback:true,preview:()=>formationPreview(lineup,roster,hostile,plan),label:name(plan.id)+' · '+rankLabel(plan.fromRank)+'\nStun for '+plan.fallbackStunRounds+' enemy turn(s) — no legal swap'}];
-   return [{value:effect.rank==='chosen'?id+':'+rank:String(id),preview:()=>formationPreview(lineup,roster,hostile,plan),label:name(plan.id)+' · '+rankLabel(plan.fromRank)+' → '+rankLabel(plan.toRank)+'\nSwap with '+name(plan.other)+' · '+rankLabel(plan.toRank)+' → '+rankLabel(plan.fromRank)}];
-  }));
-  if(!options.length)return null;
-  const description=options.every(o=>o.fallback)?'No legal formation swap. Choose a stun target instead.':selected?'Tap a formation to swap.':'Confirm formation swap.';
-  const answer=await malvekChoice(power[0],description,options,{intro:formationPreview(lineup,roster,hostile)});
-  if(answer===null)return null;
-  if(effect.rank==='chosen'){const [id,rank]=String(answer).split(':').map(Number);selection.selectedAlly=id;effect={...effect,rank};}
-  else if(selected)selection[hostile?'selectedEnemy':'selectedAlly']=Number(answer);
- }
- if((target==='selectedEnemy'||effect.retribution?.target==='selectedEnemy')&&effect.component!=='formationMove'){
+   const candidates=selected?lineup:[target==='frontEnemy'?lineup[0]:i];
+   const plans=candidates.flatMap(id=>(effect.rank==='chosen'?lineup.map((_,index)=>index+1):[effect.rank]).flatMap(rank=>{
+    if(id===undefined)return [];
+    const plan=planModularStatus({...effect,rank},i,hostile?{selectedEnemy:id}:{selectedAlly:id});
+    return plan?[plan]:[];
+   }));
+   if(!plans.length)return null;
+   const answer=await formationPairChoice(power[0],lineup,roster,hostile,plans,effect);
+   if(answer===null)return null;
+   if(effect.rank==='chosen')effect={...effect,rank:answer.toRank};
+   if(selected)selection[hostile?'selectedEnemy':'selectedAlly']=answer.id;
+  }
+  if((target==='selectedEnemy'||effect.retribution?.target==='selectedEnemy')&&effect.component!=='formationMove'){
   selection.selectedEnemy=await choose(enemies,(a,id)=>targetable(a)&&(effect.component!=='stun'||livingEnemyLineup().indexOf(id)<effect.maxRank),effect.component==='stun'?'Choose an enemy to stun for '+effect.rounds+' enemy turn(s).':'Choose an enemy for '+power[0]+'.');
   if(selection.selectedEnemy===null)return null;
  }
