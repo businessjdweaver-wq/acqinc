@@ -16,7 +16,7 @@ function setup(suppression=0){
   targetable:t=>t.hp>0&&!t.away,livingEnemyLineup:()=>[0],frontEnemy:()=>0,
   damageEnemy:(amount,id,opts)=>{hits.push({amount,id,opts});enemies[0].hp-=amount;},
   document:{querySelectorAll:()=>[],querySelector:()=>null},labels:['red','yellow','blue','purple','green','gray','ivory'],
-  render(){},saveHealth(){},float(){},combatSpriteTarget(){},say:s=>logs.push(s)});
+  render(){},saveHealth(){},float(){},combatSpriteTarget(){},showBlightDrain(){},say:s=>logs.push(s)});
  vm.runInContext(section('function healHero(target,amount){','let inspectedHeroStrength=')+section('function generatedEnergyAmount(n){','async function swap(a,b)'),ctx);
  return {ctx,energy,enemyEnergy,party,enemies,hits,logs,apply:(e,sel={})=>ctx.applyModularResource(e,0,sel),plan:(e,sel={})=>ctx.planModularResource(e,0,sel)};
 }
@@ -87,4 +87,14 @@ test('legacy Hardened Tumblers mastery and actual event listener preserve origin
  vm.runInContext(section("onCombatEvent('tile-unlocked',({count})=>{",'function unlockTiles(list)'),ctx);
  ctx.handler({count:2});
  assert.deepEqual(energy,[2,0,0,0,0,20,0]);assert.deepEqual(enemyEnergy,[2,4,0,0,0,0,1]);assert.deepEqual(anim,[[5,20],[0,2]]);
+});
+
+test('Life Elixir drains at least one from each nonempty selected pool and heals even with no drain',async()=>{
+ const d=require('../content/three-star-redesign-drafts.json'),e=d.flatMap(a=>a.powers).find(p=>p.id==='life-elixir').levels[3].effects[0];
+ const s=setup();s.enemyEnergy.splice(0,7,0,3,3,3,0,18,0);
+ const result=await s.apply(e);assert.equal(result.removed,2);assert.equal(result.impact.healed,35);assert.equal(s.enemyEnergy[5],18);
+ s.enemyEnergy.splice(0,7,0,0,0,0,0,18,0);s.party[0].hp=30;
+ const empty=await s.apply(e);assert.equal(empty.removed,0);assert.equal(empty.impact.healed,25);
+ for(const a of s.party)a.hp=a.max;
+ assert.equal(s.plan(e),null);
 });

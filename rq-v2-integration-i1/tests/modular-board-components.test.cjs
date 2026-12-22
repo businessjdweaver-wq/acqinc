@@ -6,7 +6,7 @@ function slice(a,b){const i=html.indexOf(a),j=html.indexOf(b,i);assert.ok(i>=0&&
 function setup(){
  const tiles=Array.from({length:64},(_,i)=>({id:i+1,r:i>>3,c:i%8,v:0,el:{remove(){}}}));
  const events=[],calls=[],animations=[];
- const state={tiles,CARD_MECHANICS:card,RQOrdinaryTile:ordinary,ORDINARY_COLOR_COUNT:7,labels:['red','yellow','blue','purple','green','gray','ivory'],
+ const state={tiles,enemies:[{enemyVeilExpires:5}],say(){},CARD_MECHANICS:card,RQOrdinaryTile:ordinary,ORDINARY_COLOR_COUNT:7,labels:['red','yellow','blue','purple','green','gray','ivory'],
   alchemistBurns:new Map(),ended:false,groveMode:false,sluiceMode:false,lumbermillMode:false,
   animateModularBoardTiles:async(ts,e)=>animations.push([e.component,ts.map(t=>t.id)]),
   isAshenFire:t=>!!(t?.ashenStationaryFire||t?.ashenMobileFire),paint(){},float(){},
@@ -16,7 +16,7 @@ function setup(){
  state.ordinaryNewHeroTile=t=>ordinary(t,7)&&!state.alchemistBurns.has(t.r*8+t.c);
  const vmState=vm.createContext(state);
  vm.runInContext(slice('function tileEffect(t,effect)','/* Phase 2B generic pattern adapter')+
- slice('function modularBoardEligible','/* Card Studio pattern/trap adapter')+slice('function runs(board=tiles)','function matchInfo()'),vmState);
+ slice('function modularEnemyInvisibilityAnchor','/* Card Studio pattern/trap adapter')+slice('function runs(board=tiles)','function matchInfo()'),vmState);
  return {...state,events,calls,animations,matches:()=>vmState.runs(),run:(e,who='player',centers=[{x:0,y:0}],rng)=>vmState.applyModularBoard(e,who,centers,rng),plan:(e,who='player',centers=[{x:0,y:0}])=>vmState.planModularBoard(e,who,centers)};
 }
 const specimen=(component,extra={},filter={},pattern={})=>({component,pattern:{center:'selected',offsets:[{x:0,y:0}],centers:1,...pattern},filter:{tileKind:'anyEligible',owner:'any',special:'any',includeLocked:false,includeFortified:false,...filter},...extra});
@@ -164,4 +164,25 @@ test('Graveside Judgment weakens both hostile types in one pattern but never Ene
  for(const i of [2,8,9,10])assert.equal(s.tiles[i].specialStrength,6);
  assert.equal(s.tiles[0].linkedEnemy,0);assert.equal(s.tiles[1].effectFortified,true);
  assert.throws(()=>card.validateBoardComponent({...e,includeLinked:'true'}),/includeLinked/);
+});
+
+test('Kiln Breaker dispels enemy veil only on removing the anchor; locked and unrelated markers remain protected',async()=>{
+ const s=setup(),e=specimen('destroyTiles',{collectResources:false,resolveMatches:true,includeEnemyInvisibility:true},{tileKind:'special',owner:'enemy',includeFortified:true});
+ Object.assign(s.tiles[0],{enemyVeilOwner:0,effectFortified:true});
+ Object.assign(s.tiles[1],{enemyVeilOwner:0,locked:true});
+ Object.assign(s.tiles[2],{corvinVeilOwner:0});
+ Object.assign(s.tiles[3],{enemyVeilOwner:0,towerBrazier:true});
+ assert.equal((await s.run(e)).changed,1);assert.equal(s.tiles[0].effectFortified,false);assert.equal(s.enemies[0].enemyVeilExpires,5);
+ for(let x=1;x<=3;x++)assert.equal((await s.run(e,'player',[{x,y:0}])).changed,0);
+ assert.equal((await s.run(e)).changed,1);assert.equal(s.tiles[0],null);assert.equal(s.enemies[0].enemyVeilExpires,undefined);
+});
+test('Stonebinding and Corrosive Reagent opt into enemy-linked targets across mastery levels',async()=>{
+ const d=require('../content/three-star-redesign-drafts.json');
+ for(const id of ['stonebinding-rune','catalytic-distillation']){
+  const p=d.flatMap(a=>a.powers).find(p=>p.id===id);
+  for(const l of p.levels)assert.equal(l.effects[0].includeLinked,true);
+ }
+ const s=setup(),e=specimen('lockTiles',{includeLinked:true},{includeFortified:true});
+ Object.assign(s.tiles[0],{special:'attack',specialOwner:'enemy',linkedEnemy:0,specialStrength:3});
+ assert.equal((await s.run(e)).changed,1);assert.equal(s.tiles[0].locked,true);assert.equal(s.tiles[0].linkedEnemy,0);
 });

@@ -146,7 +146,7 @@ function validateBoardComponent(effect){
   return effect;
  }
  require(effect&&Object.prototype.hasOwnProperty.call(BOARD_COMPONENTS,effect.component),'Unsupported board component');
- require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component],...(effect.component==='unlockTiles'&&'energyReward' in effect?['energyReward']:[]),...(effect.component==='dampenSpecials'&&'includeLinked' in effect?['includeLinked']:[]),...(effect.component==='flipSpecials'&&'create' in effect?['create']:[]),...(effect.component==='amplifySpecials'&&'charm' in effect?['charm']:[])]),'Invalid board component fields');
+ require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component],...(effect.component==='unlockTiles'&&'energyReward' in effect?['energyReward']:[]),...(['dampenSpecials','lockTiles'].includes(effect.component)&&'includeLinked' in effect?['includeLinked']:[]),...(effect.component==='destroyTiles'&&'includeEnemyInvisibility' in effect?['includeEnemyInvisibility']:[]),...(effect.component==='flipSpecials'&&'create' in effect?['create']:[]),...(effect.component==='amplifySpecials'&&'charm' in effect?['charm']:[])]),'Invalid board component fields');
  if('energyReward' in effect){const r=effect.energyReward;require(exact(r,['color','perTile'])&&enumOf(r.color,BOARD_COLORS)&&int(r.perTile,1,5),'Invalid unlock energy reward');}
  const p=effect.pattern,f=effect.filter;
  require(exact(p,['center','offsets','centers'])&&enumOf(p.center,['selected','random'])&&int(p.centers,1,8)&&Array.isArray(p.offsets)&&int(p.offsets.length,1,81),'Invalid pattern');
@@ -156,7 +156,7 @@ function validateBoardComponent(effect){
  if('color' in effect)require(enumOf(effect.color,BOARD_COLORS),'Unsupported color');
  if('special' in effect)require(enumOf(effect.special,BOARD_SPECIALS),'Unsupported special');
  if('owner' in effect)require(enumOf(effect.owner,['ally','enemy']),'Invalid owner');
- for(const k of ['collectResources','resolveMatches','fortified','includeLinked'])if(k in effect)require(bool(effect[k]),'Invalid '+k);
+ for(const k of ['collectResources','resolveMatches','fortified','includeLinked','includeEnemyInvisibility'])if(k in effect)require(bool(effect[k]),'Invalid '+k);
  for(const k of ['strength','amount'])if(k in effect)require(int(effect[k],1,100),'Invalid '+k);
  if('create' in effect){const c=effect.create;require(exact(c,['count','strength'])&&int(c.count,1,16)&&int(c.strength,1,100)&&effect.owner==='ally'&&f.owner==='enemy'&&['attack','defense'].includes(f.special),'Invalid optional claim creation');}
  if('charm' in effect)require(exact(effect.charm,['count'])&&int(effect.charm.count,1,16)&&f.owner==='ally'&&['attack','defense'].includes(f.special)&&!f.includeLocked,'Invalid charm option');
@@ -307,7 +307,7 @@ function validateResourceComponent(e){
  const common=['component','selection','colors','poolCount'];
  function reward(r){
   if(r?.kind==='createSpecials'){require(e.component==='resourceImpact'&&exact(r,['kind','special','pointsPerTile','maxTiles','strength'])&&BOARD_SPECIALS.includes(r.special)&&int(r.pointsPerTile,1,30)&&int(r.maxTiles,1,8)&&int(r.strength,1,100),'Invalid resource creation reward');return;}
-  require(exact(r,['kind','target','perPoint','cap',...(r?.kind==='damage'?['bypassDefense']:[])])&&['damage','heal'].includes(r.kind)&&int(r.perPoint,1,30)&&int(r.cap,1,1000),'Invalid resource impact');
+  require(exact(r,['kind','target','perPoint','cap',...(r?.kind==='damage'?['bypassDefense']:[]),...(e.component==='resourceDrain'&&r?.kind==='heal'&&'baseAmount' in r?['baseAmount']:[])])&&['damage','heal'].includes(r.kind)&&int(r.perPoint,1,30)&&int(r.cap,1,1000)&&(!('baseAmount' in r)||int(r.baseAmount,1,r.cap)),'Invalid resource impact');
   if(r.kind==='damage')require(['frontEnemy','selectedEnemy','allEnemies'].includes(r.target)&&typeof r.bypassDefense==='boolean','Invalid resource damage target');
   else require(['self','selectedAlly','mostWoundedAlly','allLivingAllies'].includes(r.target),'Invalid resource heal target');
  }
@@ -320,7 +320,7 @@ function validateResourceComponent(e){
   case 'generateEnergy':
    require(exact(e,[...common,'perPool'])&&int(e.perPool,1,30),'Invalid energy per pool');break;
   case 'resourceDrain':
-   require(exact(e,[...common,'mode','amount','cap',...(Object.prototype.hasOwnProperty.call(e,'reward')?['reward']:[])])&&['fixed','percent'].includes(e.mode)&&int(e.amount,1,e.mode==='percent'?100:30)&&int(e.cap,1,180),'Invalid resource drain');
+   require(exact(e,[...common,'mode','amount','cap',...(Object.prototype.hasOwnProperty.call(e,'reward')?['reward']:[]),...('minPerPool' in e?['minPerPool']:[])])&&['fixed','percent'].includes(e.mode)&&(!('minPerPool' in e)||e.mode==='percent'&&int(e.minPerPool,1,30))&&int(e.amount,1,e.mode==='percent'?100:30)&&int(e.cap,1,180),'Invalid resource drain');
    if(Object.prototype.hasOwnProperty.call(e,'reward'))reward(e.reward);break;
   case 'resourceImpact':
    require(exact(e,[...common,'poolOwner','reward'])&&['ally','enemy'].includes(e.poolOwner),'Invalid resource owner');
@@ -341,14 +341,14 @@ function planResourceComponent(e,ally,enemy){
  const source=e.component==='generateEnergy'||e.component==='resourceImpact'&&e.poolOwner==='ally'?ally:enemy;
  const positiveOnly=e.component!=='generateEnergy';
  let ids=rankResourcePools(source,e.colors.map(c=>ENERGY_COLOR_IDS[c]),e.selection,{positiveOnly});
- if(e.component==='resourceDrain'&&e.mode==='percent'||e.component==='transferEnergy'&&e.percent!==undefined)ids=ids.filter(i=>Math.floor(source[i]*(e.percent??e.amount)/100)>0);
+ if(e.component==='resourceDrain'&&e.mode==='percent'||e.component==='transferEnergy'&&e.percent!==undefined)ids=ids.filter(i=>Math.max(e.minPerPool??0,Math.floor(source[i]*(e.percent??e.amount)/100))>0);
  ids=ids.slice(0,e.poolCount);
  const plan={debits:[],credits:[],points:0};
  let remaining=e.component==='resourceDrain'?e.cap:Infinity;
  for(const color of ids){
   if(e.component==='generateEnergy'){plan.credits.push({color,amount:e.perPool});continue;}
   if(e.component==='resourceImpact'){plan.points+=source[color];continue;}
-  const asked=e.component==='transferEnergy'?(e.percent===undefined?e.perPool:Math.floor(source[color]*e.percent/100)):e.mode==='percent'?Math.floor(source[color]*e.amount/100):e.amount;
+  const asked=e.component==='transferEnergy'?(e.percent===undefined?e.perPool:Math.floor(source[color]*e.percent/100)):e.mode==='percent'?Math.max(e.minPerPool??0,Math.floor(source[color]*e.amount/100)):e.amount;
   const amount=Math.min(source[color],asked,remaining);
   if(amount<=0)continue;
   plan.debits.push({team:'enemy',color,amount});plan.points+=amount;remaining-=amount;
@@ -358,7 +358,7 @@ function planResourceComponent(e,ally,enemy){
 }
 function resourceReward(reward,points){
  if(reward.kind==='createSpecials'){const count=Math.min(reward.maxTiles,Math.floor(points/reward.pointsPerTile));return count>0?{component:'createSpecials',pattern:{center:'random',offsets:[{x:0,y:0}],centers:count},filter:{tileKind:'ordinary',owner:'any',special:'any',includeLocked:false,includeFortified:false},special:reward.special,owner:'ally',strength:reward.strength,fortified:false}:null;}
- const amount=Math.min(reward.cap,Math.floor(points*reward.perPoint));
+ const amount=Math.min(reward.cap,(reward.baseAmount??0)+Math.floor(points*reward.perPoint));
  if(amount<=0)return null;
  return {component:reward.kind,target:reward.target,amount,...(reward.kind==='damage'?{bypassDefense:reward.bypassDefense}:{})};
 }

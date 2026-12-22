@@ -1394,15 +1394,27 @@ function tileEffect(t,effect){if(!t||!effect||isAshenFire(t))return false;const 
 }
 /* Phase 2B generic pattern adapter. Keep objective/persistent tiles out of
    this contract; their dedicated lifecycles are not ordinary board effects. */
+// Enemy invisibility anchors are a narrow opt-in, never a generic objective exception.
+function modularEnemyInvisibilityAnchor(t){
+ return !!t&&(Number.isInteger(t.enemyVeilOwner)||(t.merrixProtection?.team==='enemy'&&t.merrixProtection.kind==='invisibility'));
+}
 function modularBoardEligible(t,effect,who){
  if(effect.component==='lockSelectedTiles')return !!t&&ordinaryNewHeroTile(t)&&!alchemistBurns.has(t.r*8+t.c);
  if(effect.component==='flipSpecials'&&effect.create&&t&&!t.special)return ordinaryNewHeroTile(t);
  if(!t||alchemistBurns.has(t.r*8+t.c))return false;
+ if(who==='player'&&effect.component==='destroyTiles'&&effect.includeEnemyInvisibility&&modularEnemyInvisibilityAnchor(t)){
+  const f=effect.filter;
+  if(t.locked||t.effectFortified&&!f.includeFortified||f.tileKind==='ordinary'||f.owner==='ally'||f.special!=='any'||t.special)return false;
+  const underlying={...t,locked:false,effectFortified:false};
+  delete underlying.enemyVeilOwner;
+  if(underlying.merrixProtection?.team==='enemy'&&underlying.merrixProtection.kind==='invisibility')delete underlying.merrixProtection;
+  return RQOrdinaryTile(underlying,ORDINARY_COLOR_COUNT);
+ }
  const charmTarget=effect.component==='amplifySpecials'&&effect.charm&&t.specialOwner===(who==='player'?'enemy':'player');
  const filterEffect=charmTarget?{...effect,filter:{...effect.filter,owner:'enemy',includeLocked:false,includeFortified:false}}:effect;
  if(!CARD_MECHANICS.boardComponentFilter(filterEffect,t,who))return false;
  const special=t.special;
- if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)&&!(effect.component==='dampenSpecials'&&effect.includeLinked&&['attack','defense'].includes(special))))return false;
+ if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)&&!(['dampenSpecials','lockTiles'].includes(effect.component)&&effect.includeLinked&&['attack','defense'].includes(special))))return false;
  // Use the same ordinary-tile protection inventory, except for the three
  // generic modifiers that the component filter explicitly permits.
  if(!RQOrdinaryTile({...t,special:null,locked:false,effectFortified:false},ORDINARY_COLOR_COUNT))return false;
@@ -1451,8 +1463,10 @@ async function applyModularBoard(effect,who='player',centers=[],random=Math.rand
   switch(effect.component){
    case 'destroyTiles':
     if(t.effectFortified){t.effectFortified=false;paint(t);}
-    else{t.el.remove();tiles[t.r*8+t.c]=null;removed++;
-     if(effect.collectResources)resources[t.v]=(resources[t.v]||0)+1;}
+    else{const veil=effect.includeEnemyInvisibility&&modularEnemyInvisibilityAnchor(t);
+     if(veil){if(Number.isInteger(t.enemyVeilOwner)){const actor=enemies[t.enemyVeilOwner];if(actor)delete actor.enemyVeilExpires;}say('Enemy invisibility dispelled.');}
+     t.el.remove();tiles[t.r*8+t.c]=null;removed++;
+     if(effect.collectResources&&Number.isInteger(t.v)&&t.v>=0&&t.v<ORDINARY_COLOR_COUNT)resources[t.v]=(resources[t.v]||0)+1;}
     ok=true;break;
    case 'seedColor':
    case 'transformTiles':ok=tileEffect(t,{type:'transform',color:labels.indexOf(effect.color)});break;
@@ -2922,7 +2936,7 @@ function planModularResource(effect,actorIndex,selection={},allyPool=energy,allo
   if(impact.component==='createSpecials'){if(!planModularBoard(impact,'player',[],RQModularCast.replayRandom(selection.resourceSeed||0)).length)return null;}
   else if(!planModularImpact(impact,actorIndex,selection).length)return null;
  }
- if(!plan.debits.length&&!plan.credits.length&&!plan.points&&!(allowEmptyDrain&&effect.component==='resourceDrain'&&!effect.reward))return null;
+ if(!plan.debits.length&&!plan.credits.length&&!plan.points&&!(allowEmptyDrain&&effect.component==='resourceDrain'&&!effect.reward)&&!(effect.component==='resourceDrain'&&effect.reward?.kind==='heal'&&effect.reward.baseAmount>0))return null;
  return plan;
 }
 async function applyModularResource(effect,actorIndex,selection={},powerName='Resource drain',allowEmptyDrain=false){
@@ -2947,7 +2961,7 @@ async function applyModularResource(effect,actorIndex,selection={},powerName='Re
   result.gained+=energy[credit.color]-before;
  }
  result.points=effect.component==='resourceImpact'?plan.points:result.removed;
- if(effect.reward&&result.points>0){
+ if(effect.reward&&(result.points>0||effect.reward.baseAmount>0)){
   const impact=CARD_MECHANICS.resourceReward(effect.reward,result.points);
   if(impact?.component==='createSpecials'){const boardResult=await applyModularBoard(impact,'player',[],RQModularCast.replayRandom(selection.resourceSeed||0));result.changed=boardResult.changed;say(powerName+': '+result.points+' stored energy → '+result.changed+' '+impact.special+' tile(s).');}
   else if(impact)result.impact=await applyModularImpact(impact,actorIndex,selection);
