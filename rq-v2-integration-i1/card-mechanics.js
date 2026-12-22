@@ -139,14 +139,15 @@ function validateBoardComponent(effect){
  const enumOf=(v,values)=>values.includes(v);
  const bool=v=>typeof v==='boolean';
  if(effect?.component==='lockSelectedTiles'){
-  require(exact(effect,['component','count'])&&int(effect.count,1,8),'Invalid selected lock count');return effect;
+  require(exact(effect,['component','count',...('lockStyle' in effect?['lockStyle']:[])])&&int(effect.count,1,8)&&(!('lockStyle' in effect)||enumOf(effect.lockStyle,['default','stone','chains','stasis'])),'Invalid selected lock count or style');return effect;
  }
  if(effect?.component==='seedColor'){
   require(exact(effect,['component','color','count'])&&enumOf(effect.color,BOARD_COLORS)&&int(effect.count,1,16),'Invalid match-safe color seed');
   return effect;
  }
  require(effect&&Object.prototype.hasOwnProperty.call(BOARD_COMPONENTS,effect.component),'Unsupported board component');
- require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component],...(effect.component==='unlockTiles'&&'energyReward' in effect?['energyReward']:[]),...(['dampenSpecials','lockTiles','destroyTiles'].includes(effect.component)&&'includeLinked' in effect?['includeLinked']:[]),...(['destroyTiles','lockTiles'].includes(effect.component)&&'includeEnemyCountdown' in effect?['includeEnemyCountdown']:[]),...(effect.component==='destroyTiles'&&'includeEnemyInvisibility' in effect?['includeEnemyInvisibility']:[]),...(effect.component==='flipSpecials'&&'create' in effect?['create']:[]),...(effect.component==='amplifySpecials'&&'charm' in effect?['charm']:[])]),'Invalid board component fields');
+ require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component],...(effect.component==='unlockTiles'&&'energyReward' in effect?['energyReward']:[]),...(['dampenSpecials','lockTiles','destroyTiles'].includes(effect.component)&&'includeLinked' in effect?['includeLinked']:[]),...(['destroyTiles','lockTiles'].includes(effect.component)&&'includeEnemyCountdown' in effect?['includeEnemyCountdown']:[]),...(effect.component==='lockTiles'&&'lockStyle' in effect?['lockStyle']:[]),...(effect.component==='destroyTiles'&&'includeEnemyInvisibility' in effect?['includeEnemyInvisibility']:[]),...(effect.component==='flipSpecials'&&'create' in effect?['create']:[]),...(effect.component==='amplifySpecials'&&'charm' in effect?['charm']:[])]),'Invalid board component fields');
+ if('lockStyle' in effect)require(enumOf(effect.lockStyle,['default','stone','chains','stasis']),'Invalid lock style');
  if('energyReward' in effect){const r=effect.energyReward;require(exact(r,['color','perTile'])&&enumOf(r.color,BOARD_COLORS)&&int(r.perTile,1,5),'Invalid unlock energy reward');}
  const p=effect.pattern,f=effect.filter;
  require(exact(p,['center','offsets','centers'])&&enumOf(p.center,['selected','random'])&&int(p.centers,1,8)&&Array.isArray(p.offsets)&&int(p.offsets.length,1,81),'Invalid pattern');
@@ -455,4 +456,3 @@ function triggerTraps(matchedTiles,actingTeam){
 
 return Object.freeze({CONDITIONS,actor,stats,transform,revert,damage,setCondition,tick,specialTile,reactions,pattern,PATTERNS,patternTargets,applyPattern,validateBoardComponent,boardComponentIndices,boardComponentFilter,seedColorIndices,validateImpactComponent,impactTargets,masteryHealing,rankResourceColor,changeResource,chooseTeamColor,rankResourcePools,unlockTheftAmount,validateResourceComponent,planResourceComponent,resourceReward,validateStatusComponent,formationTarget,countdownAddition,validatePersistentComponent,persistentRewardAmount,makeTrap,visibleTile,triggerTraps});
 });
-
