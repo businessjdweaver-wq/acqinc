@@ -790,7 +790,7 @@ function level(i,j){return skillLevels[i][j];}
 const testModeToggle=$('combatTestMode');if(combatSandbox&&testModeToggle){testModeToggle.checked=true;testModeToggle.disabled=true;}const setDevVisibility=enabled=>{for(const id of ['devSkillTree','devImportRow']){const el=$(id);if(el)el.hidden=!enabled;}};setDevVisibility(combatSandbox);if(testModeToggle)testModeToggle.onchange=()=>{setDevVisibility(testModeToggle.checked);combatTestMode=testModeToggle.checked;powerCopies=combatTestMode?99:0;if(!combatTestMode){party.forEach((p,i)=>{const r=collectionState?.roster?.[selectedCharacterIds[i]];equipped[i]=(r?.powers||[]).filter(j=>Number.isInteger(j)&&j>=0&&j<p.powers.length).slice(0,3);p.powers.forEach((_,j)=>skillLevels[i][j]=Math.max(1,Math.min(4,Number(r?.powerLevels?.[j])||1)));});}drawSkills();render();};
 function isEquipped(i,j){return equipped[i].includes(j);}
 function isPassivePower(i,j){return ['unlock-theft','uncanny-dodge','rage-engine','rook-intercept','kestrel-fleet'].includes(party[i].powers[j][4]);}
-function cost(i,j){const p=party[i].powers[j],n=level(i,j);if(p[5]?.costs)return p[5].costs[n-1];if(p[4]==='rook-shove')return p[5].cost[n-1];if(p[4]==='astral-arms')return [6,5,7,6][Math.max(0,Math.min(3,n-1))];if(p[4]==='aster-watcher')return p[5].cost[n-1];return p[4]==='swap'&&n===4?Math.max(3,p[2]-3):p[2];}
+function cost(i,j){const p=party[i].powers[j],n=level(i,j);const alt=p[5]?.modularLevels?.[n-1]?.transformedPower;if(alt&&activeTransformation(party[i]))return alt.cost;if(p[5]?.costs)return p[5].costs[n-1];if(p[4]==='rook-shove')return p[5].cost[n-1];if(p[4]==='astral-arms')return [6,5,7,6][Math.max(0,Math.min(3,n-1))];if(p[4]==='aster-watcher')return p[5].cost[n-1];return p[4]==='swap'&&n===4?Math.max(3,p[2]-3):p[2];}
 function enforceFleetFoot(){if(!heroOrder?.length||!energy?.length)return;for(let i=0;i<party.length;i++){const j=party[i].powers.findIndex(p=>p[4]==='kestrel-fleet');if(j<0||!isEquipped(i,j)||party[i].hp<=0||heroStunned(party[i]))continue;if(energy[party[i].powers[j][1]]>=(party[i].powers[j][5]?.threshold?.[level(i,j)-1]||Infinity)){heroOrder=heroOrder.filter(id=>id!==i);heroOrder.unshift(i);}}}
 function tileCount(i,j){return level(i,j)+1;}
 function partyPowerAverage(){
@@ -949,13 +949,13 @@ function openHeroPowerLauncher(i){
  document.getElementById('rqPowerLauncher')?.remove();
  const layer=document.createElement('div');layer.id='rqPowerLauncher';layer.className='rq-power-launcher';
  const close=()=>layer.remove();
- layer.innerHTML='<div class="rq-launcher-sheet" role="dialog" aria-modal="true" aria-label="'+p.name+' powers"><div class="rq-launcher-head"><b>'+heroIconHtml(p,32)+' '+p.name+' · Powers</b><button type="button" data-close aria-label="Close">×</button></div><div class="rq-pattern-legend" style="padding:8px 13px 0;color:#cbd6e8;font-size:12px">Pattern key: gold dot = selected tile; red = affected tiles</div><div class="rq-launcher-list">'+p.powers.map((pw,j)=>{if(!isEquipped(i,j))return '';const passive=isPassivePower(i,j),have=energy[pw[1]],needed=cost(i,j),reason=heroStunned(p)?'STUNNED':pw[4]==='kestrel-fleet'?fleetFootUnavailable(i):grimmPowerUnavailable(i,pw[4]),ready=!heroStunned(p)&&targetable(p)&&!passive&&have>=needed&&!reason&&rookPowerHasTarget(pw[4]);return '<button type="button" class="rq-launcher-power '+(ready?'ready':'')+(isAirborne(p)&&pw[5]?.modularLevels?.[level(i,j)-1]?.airborneEffects?' airborne-bonus':'')+'" data-launch="'+j+'" '+(!ready?'disabled':'')+'><span class="rq-launcher-symbol" style="color:'+C[pw[1]]+'">'+G[pw[1]]+'</span><span class="rq-launcher-description"><b>'+pw[0]+' · Lv '+level(i,j)+'</b><small>'+powerDetail(i,j)+'</small>'+powerPatternPreview(i,j)+'<span class="rq-launcher-meter"><span style="background:'+C[pw[1]]+';width:'+Math.min(100,100*have/Math.max(1,needed))+'%"></span></span><small>'+(passive?'PASSIVE':have+' / '+needed+' energy'+(ready?' · TAP TO LAUNCH':reason?' · '+reason:''))+'</small></span></button>'}).join('')+'</div></div>';
+ layer.innerHTML='<div class="rq-launcher-sheet" role="dialog" aria-modal="true" aria-label="'+p.name+' powers"><div class="rq-launcher-head"><b>'+heroIconHtml(p,32)+' '+p.name+' · Powers</b><button type="button" data-close aria-label="Close">×</button></div><div class="rq-pattern-legend" style="padding:8px 13px 0;color:#cbd6e8;font-size:12px">Pattern key: gold dot = selected tile; red = affected tiles</div><div class="rq-launcher-list">'+p.powers.map((pw,j)=>{if(!isEquipped(i,j))return '';const passive=isPassivePower(i,j),have=energy[pw[1]],needed=cost(i,j),reason=heroStunned(p)?'STUNNED':pw[4]==='kestrel-fleet'?fleetFootUnavailable(i):grimmPowerUnavailable(i,pw[4]),ready=!heroStunned(p)&&targetable(p)&&!passive&&have>=needed&&!reason&&rookPowerHasTarget(pw[4]);return '<button type="button" class="rq-launcher-power '+(ready?'ready':'')+(isAirborne(p)&&pw[5]?.modularLevels?.[level(i,j)-1]?.airborneEffects?' airborne-bonus':'')+'" data-launch="'+j+'" '+(!ready?'disabled':'')+'><span class="rq-launcher-symbol" style="color:'+C[pw[1]]+'">'+G[pw[1]]+'</span><span class="rq-launcher-description"><b>'+modularPowerDisplay(i,j)[0]+' · Lv '+level(i,j)+'</b><small>'+powerDetail(i,j)+'</small>'+powerPatternPreview(i,j)+'<span class="rq-launcher-meter"><span style="background:'+C[pw[1]]+';width:'+Math.min(100,100*have/Math.max(1,needed))+'%"></span></span><small>'+(passive?'PASSIVE':have+' / '+needed+' energy'+(ready?' · TAP TO LAUNCH':reason?' · '+reason:''))+'</small></span></button>'}).join('')+'</div></div>';
  appendPowerSubclass(layer.querySelector('.rq-launcher-head b'),p);
  layer.addEventListener('click',e=>{if(e.target===layer||e.target.closest('[data-close]'))close();const b=e.target.closest('[data-launch]');if(b&&!b.disabled){const j=Number(b.dataset.launch);close();chosenHero=i;inspectedPower=null;activateCardPower(i,j);render();}});
  document.body.appendChild(layer);
 }
 function powerPatternPreview(i,j){
- const p=party[i].powers[j],type=p[4],lv=level(i,j);
+ const p=modularPowerDisplay(i,j),type=p[4],lv=level(i,j);
  if(type==='modular-three-star')return RQSandboxCharacters.modularPatternPreview(p,lv);
  if(type.startsWith('spawn-')||type==='single-remove'||type==='friendly-rats'||type==='line'){
   const count=type==='single-remove'?Math.min(lv,3):type==='line'?(lv===4?2:1):lv+1;
@@ -978,7 +978,7 @@ function powerPatternPreview(i,j){
  for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){const hit=c.cells.some(t=>t.x===x&&t.y===y),anchor=x===0&&y===0;html+='<span style="width:17px;height:17px;border-radius:3px;display:grid;place-items:center;background:'+(hit?'#b64c5d':'#344157')+';border:'+(anchor?'2px solid #ffdc79':'1px solid #54647a')+';font-size:11px">'+(anchor?'•':'')+'</span>';}
  return '<span style="display:flex;flex-direction:column;gap:3px"><small>'+label+'</small><span style="display:grid;grid-template-columns:repeat('+(right-left+1)+',17px);gap:2px">'+html+'</span></span>';}).join('')+'</span>';
 }
-function powerDetail(i,j){const p=party[i].powers[j],n=level(i,j),type=p[4];
+function powerDetail(i,j){const p=modularPowerDisplay(i,j),n=level(i,j),type=p[4];
  if(p[4]==='modular-three-star')return RQSandboxCharacters.describeModular(p,n,isAirborne(party[i]));
  if(p[4]==='three-star')return RQSandboxCharacters.describeThreeStar(p,party[i].level,n);
  if(p[5]?.sandboxLevels)return RQSandboxCharacters.describe(p,n);
@@ -1062,7 +1062,7 @@ function powerDetail(i,j){const p=party[i].powers[j],n=level(i,j),type=p[4];
  if(type==='vanish')return `Untargetable for ${n+1} enemy turns.`;
  return p[3];
 }
-function drawSkills(){const profiles=$('backgroundProfiles');if(profiles)profiles.innerHTML=party.map(h=>`<div class="panel" style="margin:8px 0;padding:10px"><b>${h.icon} ${h.name}</b> · <span class="muted">Level 0 ${h.background}</span><div class="small">Trait: ${h.trait} · Bond: ${h.bond} · Flaw: ${h.flaw}</div><div class="small">Feature: ${h.feature}</div></div>`).join('');const root=$('skillTree');if(!root)return;$('powerCopies').textContent=powerCopies+' unassigned copies';root.innerHTML=party.map((h,i)=>`<div class="skill-group"><b>${h.icon} ${h.name}</b>${h.powers.map((p,j)=>`<div class="skill-item"><span>${p[0]} <b>Lv ${level(i,j)}</b><small>${powerDetail(i,j)}</small></span><button class="btn" data-equip="${i}-${j}" ${!combatTestMode||isEquipped(i,j)?'disabled':''}>${isEquipped(i,j)?'Equipped':'Test equip'}</button><button class="btn" data-upgrade="${i}-${j}" ${!combatTestMode||powerCopies<1||level(i,j)>=4?'disabled':''}>+ Test upgrade</button></div>`).join('')}</div>`).join('');root.querySelectorAll('[data-equip]').forEach(b=>b.onclick=()=>{let [i,j]=b.dataset.equip.split('-').map(Number);if(!combatTestMode)return;if(isEquipped(i,j))return;if(equipped[i].length>=3){const old=prompt('Three slots full. Replace slot 1, 2, or 3?', '3');if(!old||!['1','2','3'].includes(old))return;equipped[i][Number(old)-1]=j;}else equipped[i].push(j);drawSkills();});root.querySelectorAll('[data-upgrade]').forEach(b=>b.onclick=()=>{let [i,j]=b.dataset.upgrade.split('-').map(Number);if(!combatTestMode||powerCopies<1||level(i,j)>=4)return;powerCopies--;skillLevels[i][j]++;refreshSandboxDamageStrengths();drawSkills();});}
+function drawSkills(){const profiles=$('backgroundProfiles');if(profiles)profiles.innerHTML=party.map(h=>`<div class="panel" style="margin:8px 0;padding:10px"><b>${h.icon} ${h.name}</b> · <span class="muted">Level 0 ${h.background}</span><div class="small">Trait: ${h.trait} · Bond: ${h.bond} · Flaw: ${h.flaw}</div><div class="small">Feature: ${h.feature}</div></div>`).join('');const root=$('skillTree');if(!root)return;$('powerCopies').textContent=powerCopies+' unassigned copies';root.innerHTML=party.map((h,i)=>`<div class="skill-group"><b>${h.icon} ${h.name}</b>${h.powers.map((p,j)=>`<div class="skill-item"><span>${modularPowerDisplay(i,j)[0]} <b>Lv ${level(i,j)}</b><small>${powerDetail(i,j)}</small></span><button class="btn" data-equip="${i}-${j}" ${!combatTestMode||isEquipped(i,j)?'disabled':''}>${isEquipped(i,j)?'Equipped':'Test equip'}</button><button class="btn" data-upgrade="${i}-${j}" ${!combatTestMode||powerCopies<1||level(i,j)>=4?'disabled':''}>+ Test upgrade</button></div>`).join('')}</div>`).join('');root.querySelectorAll('[data-equip]').forEach(b=>b.onclick=()=>{let [i,j]=b.dataset.equip.split('-').map(Number);if(!combatTestMode)return;if(isEquipped(i,j))return;if(equipped[i].length>=3){const old=prompt('Three slots full. Replace slot 1, 2, or 3?', '3');if(!old||!['1','2','3'].includes(old))return;equipped[i][Number(old)-1]=j;}else equipped[i].push(j);drawSkills();});root.querySelectorAll('[data-upgrade]').forEach(b=>b.onclick=()=>{let [i,j]=b.dataset.upgrade.split('-').map(Number);if(!combatTestMode||powerCopies<1||level(i,j)>=4)return;powerCopies--;skillLevels[i][j]++;refreshSandboxDamageStrengths();drawSkills();});}
 // Derive front-line affinities from each equipped character's power costs.
 // Power colors are authoritative; non-power colors remain deliberately weak.
 function characterStrengths(character){
@@ -1102,12 +1102,12 @@ let heroOrder=[2,1,0],enemyOrder=[],guard=null,enemyTarget=null,selectedCloudFro
 function preferred(who,color){
  if(color===5)return null;
  const roster=who==='player'?party:enemies, strengths=who==='player'?heroStrength:enemyStrength;
- return roster.map((p,i)=>({i,score:strengths[i]?.[color]||0})).filter(x=>targetable(roster[x.i])&&(who!=='player'||!heroStunned(roster[x.i]))).sort((a,b)=>b.score-a.score||a.i-b.i)[0]?.i??null;
+ return roster.map((p,i)=>({i,score:who==='player'?transformedStrength(p,strengths[i]?.[color]||0):strengths[i]?.[color]||0})).filter(x=>targetable(roster[x.i])&&(who!=='player'||!heroStunned(roster[x.i]))).sort((a,b)=>b.score-a.score||a.i-b.i)[0]?.i??null;
 }
 function advanceAttacker(who,color){
  if(color===5||(who==='player'&&heroCountdown('grimmTrail')))return;
  const roster=who==='player'?party:enemies, strengths=who==='player'?heroStrength:enemyStrength, order=who==='player'?heroOrder:enemyOrder;
- const ranked=roster.map((p,i)=>({i,score:strengths[i]?.[color]||0})).filter(x=>targetable(roster[x.i])&&(who!=='player'||!heroStunned(roster[x.i]))).sort((a,b)=>b.score-a.score||a.i-b.i);
+ const ranked=roster.map((p,i)=>({i,score:who==='player'?transformedStrength(p,strengths[i]?.[color]||0):strengths[i]?.[color]||0})).filter(x=>targetable(roster[x.i])&&(who!=='player'||!heroStunned(roster[x.i]))).sort((a,b)=>b.score-a.score||a.i-b.i);
  if(!ranked.length)return;
  const i=ranked[0].i;
  if(order[order.length-1]!==i){order.splice(order.indexOf(i),1);order.push(i);say(roster[i].name+' advances for '+labels[color]+' attack.');}
@@ -1289,6 +1289,7 @@ function legacyTileMutationAnimation(t){
  node.animate(frames,{duration:300*speed,easing:'ease-out'});
 }
 function modularStatusGlyph(status){
+ if(status.component==='transformation')return '🗿';
  if(status.component==='countdown'&&status.reward?.kind==='heal')return '🌱';
  return status.appearance==='construct'?'🤖':status.component==='refillBias'&&status.color==='red'?'🔥':({mitigate:'🛡️',intercept:'🦁',evasion:'💨',summon:'👻',shareDamage:'🔗',countdown:'⏳',tileNetwork:'🕸️',refillBias:'💧',invisibility:'🪶',trap:'🪤',counterspell:'✦'})[status.component||status.kind?.replace('modular-','')]||'⏳';
 }
@@ -1410,11 +1411,23 @@ function modularBoardEligible(t,effect,who){
   if(underlying.merrixProtection?.team==='enemy'&&underlying.merrixProtection.kind==='invisibility')delete underlying.merrixProtection;
   return RQOrdinaryTile(underlying,ORDINARY_COLOR_COUNT);
  }
+ if(who==='player'&&effect.includeEnemyCountdown&&['lockTiles','destroyTiles'].includes(effect.component)){
+  const cd=modularCountdown(t);
+  if(cd){
+   const f=effect.filter;
+   if(t.locked||t.effectFortified&&!f.includeFortified||f.tileKind==='ordinary'||f.owner==='ally'||f.special!=='any'||t.special)return false;
+   if(effect.component==='lockTiles'&&cd.kind==='ledger')return false;
+   const base={...t,locked:false,effectFortified:false};
+   if(cd.kind==='minion')delete base.minionCountdown;
+   if(cd.kind==='legacy')delete base.trap;
+   return RQOrdinaryTile(base,ORDINARY_COLOR_COUNT);
+  }
+ }
  const charmTarget=effect.component==='amplifySpecials'&&effect.charm&&t.specialOwner===(who==='player'?'enemy':'player');
  const filterEffect=charmTarget?{...effect,filter:{...effect.filter,owner:'enemy',includeLocked:false,includeFortified:false}}:effect;
  if(!CARD_MECHANICS.boardComponentFilter(filterEffect,t,who))return false;
  const special=t.special;
- if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)&&!(['dampenSpecials','lockTiles'].includes(effect.component)&&effect.includeLinked&&['attack','defense'].includes(special))))return false;
+ if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)&&!(['dampenSpecials','lockTiles','destroyTiles'].includes(effect.component)&&effect.includeLinked&&['attack','defense'].includes(special))))return false;
  // Use the same ordinary-tile protection inventory, except for the three
  // generic modifiers that the component filter explicitly permits.
  if(!RQOrdinaryTile({...t,special:null,locked:false,effectFortified:false},ORDINARY_COLOR_COUNT))return false;
@@ -1465,6 +1478,7 @@ async function applyModularBoard(effect,who='player',centers=[],random=Math.rand
     if(t.effectFortified){t.effectFortified=false;paint(t);}
     else{const veil=effect.includeEnemyInvisibility&&modularEnemyInvisibilityAnchor(t);
      if(veil){if(Number.isInteger(t.enemyVeilOwner)){const actor=enemies[t.enemyVeilOwner];if(actor)delete actor.enemyVeilExpires;}say('Enemy invisibility dispelled.');}
+     if(effect.includeEnemyCountdown){const cd=modularCountdown(t);if(cd){if(cd.kind==='ledger')monsterStatusLedger.consume('countdown',t);else if(cd.kind==='minion')clearMinionCountdown(t);else{delete t.trap;delete t.trapOwner;delete t.irisExtension;}say('Enemy countdown cancelled.');}}
      t.el.remove();tiles[t.r*8+t.c]=null;removed++;
      if(effect.collectResources&&Number.isInteger(t.v)&&t.v>=0&&t.v<ORDINARY_COLOR_COUNT)resources[t.v]=(resources[t.v]||0)+1;}
     ok=true;break;
@@ -2340,7 +2354,7 @@ function layoutPixelSpriteStage(){
   const enemy=node.classList.contains('sprite-enemy');
   const creature=(enemy?enemies[Number(node.dataset.spriteEnemy)]:party[Number(node.dataset.spriteHero)])||{};
   const name=enemy?creature.name:String(creature.name||'').split(' · ')[0];
-  return RQContentRegistry.creatureSizeMultiplier({...creature,creatureSize:creature.creatureSize||legacyCreatureSizes[name]||'medium'});
+  return RQContentRegistry.creatureSizeMultiplier({...creature,creatureSize:creature.creatureSize||legacyCreatureSizes[name]||'medium'})*(enemy?1:(activeTransformation(creature)?.scalePercent||100)/100);
  };
  const opaqueFraction=img=>{const a=silhouette(img);if(!a)return 1;const first=a.rows.findIndex(row=>row!==null),last=a.rows.findLastIndex(row=>row!==null);return first>=0&&last>=first?(last-first+1)/a.h:1;};
  const sizedEnemies=factions[1].nodes.some(node=>enemies[Number(node.dataset.spriteEnemy)]?.creatureSize||/\/(?:village_crisis|scavengers_in_the_smoke|the_signal_tower|the_ashen_captain)_/.test(node.querySelector('img')?.src||''))||sandboxEnemyParty?.ai==='monster';
@@ -2784,13 +2798,13 @@ function render(){
  const statusFor=(p,enemy)=>monsterStatusLedger?.entries().filter(e=>e.target===p||
   (enemy&&e.owner===p&&(e.kind.includes(':')||e.kind==='countdown'||e.kind==='tile-lock')))??[];
  const statusHtml=(p,enemy)=>statusFor(p,enemy).map(e=>'<small class="monster-status">'+e.kind.replaceAll(':',' ').replaceAll('-',' ')+' · '+e.remaining+'</small>').join('')+(!enemy?modularPersistentTiles('mitigate',party.indexOf(p)).map(t=>'<small class="monster-status" style="color:#a9d7ff" title="'+modularWardLabel(party.indexOf(p)).replaceAll('"','&quot;')+'">🛡 '+t.threeStarStatus.hits+'</small>').join(''):'');
- const healthUnit=(p,front,enemy)=>'<div class="combat-health-unit '+(front?'front ':'')+(!targetable(p)?'inactive':'')+'" title="'+p.name+'"><div class="health-name">'+p.name+'</div><div class="hp"><div style="width:'+Math.max(0,100*p.hp/p.max)+'%;background:'+(enemy?'#d75d67':'#53b486')+'"></div></div><b>'+Math.max(0,p.hp)+'</b>'+statusHtml(p,enemy)+'</div>';
+ const healthUnit=(p,front,enemy)=>'<div class="combat-health-unit '+(front?'front ':'')+(!targetable(p)?'inactive':'')+'" title="'+p.name+'"><div class="health-name">'+p.name+'</div><div class="hp"><div style="width:'+Math.max(0,100*p.hp/p.max)+'%;background:'+(enemy?'#d75d67':'#53b486')+'"></div></div><b>'+Math.max(0,p.hp)+'</b>'+statusHtml(p,enemy)+(!enemy&&activeTransformation(p)?'<small class="monster-status" style="color:#f5cf80">🗿 '+activeTransformation(p).remaining+' · +'+activeTransformation(p).damagePercent+'% DMG</small>':'')+'</div>';
  $('combatHealthRow').innerHTML='<div class="combat-health-team">'+visualHeroOrder.map(i=>healthUnit(party[i],frontHero()===i,false)).join('')+'</div><div class="combat-health-team enemy">'+(puzzleMode?'':enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i])).slice().reverse().map(i=>healthUnit(enemies[i],i===frontEnemy(),true)).join(''))+'</div>';
  const artUnit=(p,front,enemy,index)=>{const turns=enemy?(druidStuns.get(index)||0):0,stunned=enemy&&(turns>0||druidStunLastTurn.has(index));const badge=stunned?'<span aria-label="Stunned '+(turns>0?turns+' rounds remaining':'during last enemy turn')+'" style="position:absolute;top:-9px;right:-5px;z-index:8;display:inline-flex;align-items:center;gap:2px;border:1px solid #d7b9ff;border-radius:12px;padding:2px 5px;background:#392950;color:white;font-size:clamp(11px,2.8vw,15px);font-weight:900;line-height:1.1;white-space:nowrap;box-shadow:0 1px 4px #0009">💤 '+(turns>0?turns:'✓')+'</span>':'';return '<div data-art-'+(enemy?'enemy':'hero')+'="'+index+'" class="combat-art-unit '+(front?'front ':'')+(!targetable(p)?'inactive':'')+'" style="position:relative" title="'+p.name+'"><div>'+ (enemy?(p.icon||'◆'):heroIconHtml(p,52))+'</div>'+badge+'<span class="art-name">'+p.name+'</span></div>';};
  $('combatArtStage').innerHTML='<div class="combat-art-faction">'+visualHeroOrder.map(i=>artUnit(party[i],frontHero()===i,false,i)).join('')+'</div><div class="combat-art-faction enemy">'+(puzzleMode?'<div class="combat-art-unit front"><div>⚑</div><span class="art-name">Challenge</span></div>':enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i])).slice().reverse().map((i,k)=>artUnit(enemies[i],k===0,true,i)).join(''))+'</div>';
  markCombatSprites();
  $('round').textContent=sluiceMode?'Gate integrity: '+sluiceIntegrity+'/100':lumbermillMode?'🏚️ Mill integrity: '+lumberIntegrity+' / 100':'Round '+round;$('turnsRemaining').textContent=towerMode?(towerExtinguished?'Beacon extinguished · Signal stopped at '+towerSignal+'/8':'Signal '+towerSignal+'/8'+(towerFired?' · Sent':enemies[2]?.hp>0?' · Keeper active':' · Stopped')):sluiceMode?'Pressure '+sluicePressure+'/100 · Move '+(sluiceTurn+1):lumbermillMode?'Fire advances every 3 moves · Move '+(lumberTurn+1):groveMode?'Villager rescue · Move '+(groveTurn+1):puzzleMode?'Moves left: '+Math.max(0,turnLimit-turnsUsed):'';$('phase').textContent=ended?(enemyHP===0?'VICTORY':'DEFEAT'):side==='player'?'YOUR TURN':'ENEMY TURN';$('status').textContent=enemyTarget?'Choose enemy target':target?'Target selection':busy?'Resolving…':side==='player'?'Choose a match':'Enemy thinking…';$('state').textContent=ended?'FINISHED':busy?'ANIMATING':'READY';$('gray').textContent=energy[5];$('supportbar').style.width=Math.min(100,energy[5]/4*100)+'%';$('supportbar').classList.toggle('readyfill',energy[5]>=4);
- $('party').innerHTML=party.map((p,i)=>{let front=frontHero()===i;return `<div class="member hero-card ${front?'front':''} ${!targetable(p)?'inactive':''} ${chosenHero===i?'chosen':''}" data-member="${i}"><div class="hero-line"><b class="small">${heroIconHtml(p,17)} ${p.name} · ${'★'.repeat(p.starTier ?? (Number(p.archetype)>=6?2:1))}</b><button type="button" class="strength-toggle" data-strength-toggle="${i}" aria-expanded="${inspectedHeroStrength===i}" aria-label="${inspectedHeroStrength===i?'Hide':'Show'} damage per tile for ${p.name}">${inspectedHeroStrength===i?'▴':'▾'} Dmg</button></div>${inspectedHeroStrength===i?'<div class="strength-details" style="display:flex;flex-wrap:wrap;gap:5px;padding:5px 0">'+[0,1,2,3,4,6].map(c=>'<span style="border:1px solid #73869e;border-radius:4px;padding:2px 4px"><span style="color:'+C[c]+'">◆</span> '+labels[c]+': '+((heroStrength[i]?.[c]||0)/5).toFixed(1)+' dmg/tile</span>').join('')+'</div>':''}<div class="hp"><div style="width:${p.hp/p.max*100}%"></div></div><div class="small">${p.hp}/${p.max} stamina</div><div class="card-power-bars">${p.powers.map((pw,j)=>isEquipped(i,j)?`<button class="mini-power ${isPassivePower(i,j)?'passive-power':energy[pw[1]]>=cost(i,j)?'ready':''}" title="${pw[0]} · Lv ${level(i,j)} · ${energy[pw[1]]}/${cost(i,j)} ${labels[pw[1]]}" aria-label="${pw[0]} power, ${energy[pw[1]]} of ${cost(i,j)} energy" style="--power-color:${C[pw[1]]}" data-p="${i}-${j}" ${(pw[4]==='malvek-bargain'&&malvekBargainUsed)?'disabled aria-disabled="true"':''}>${isPassivePower(i,j)?'<span class="passive-mark">PASSIVE</span>':`<span class="track"><span class="fill" style="background:${C[pw[1]]};width:${Math.min(100,energy[pw[1]]/cost(i,j)*100)}%"></span></span>`}</button>`:'').join('')}</div>${inspectedPower?.i===i?`<div class="card-power-overlay"><b>${p.powers[inspectedPower.j][0]} · Lv ${level(i,inspectedPower.j)}</b><span>${powerDetail(i,inspectedPower.j)}</span><span>${isPassivePower(i,inspectedPower.j)?'PASSIVE · Automatically triggers when conditions are met':'Cost '+cost(i,inspectedPower.j)+' '+labels[p.powers[inspectedPower.j][1]]+' · Have '+energy[p.powers[inspectedPower.j][1]]}</span><div class="power-overlay-actions">${isPassivePower(i,inspectedPower.j)?'':`<button data-activate="${i}-${inspectedPower.j}" ${heroStunned(p)||busy||ended||energy[p.powers[inspectedPower.j][1]]<cost(i,inspectedPower.j)?'disabled':''}>Use power</button>`}<button data-close-power>Cancel</button></div></div>`:''}</div>`;}).join('');
+ $('party').innerHTML=party.map((p,i)=>{let front=frontHero()===i;return `<div class="member hero-card ${front?'front':''} ${!targetable(p)?'inactive':''} ${chosenHero===i?'chosen':''}" data-member="${i}"><div class="hero-line"><b class="small">${heroIconHtml(p,17)} ${p.name} · ${'★'.repeat(p.starTier ?? (Number(p.archetype)>=6?2:1))}</b><button type="button" class="strength-toggle" data-strength-toggle="${i}" aria-expanded="${inspectedHeroStrength===i}" aria-label="${inspectedHeroStrength===i?'Hide':'Show'} damage per tile for ${p.name}">${inspectedHeroStrength===i?'▴':'▾'} Dmg</button></div>${inspectedHeroStrength===i?'<div class="strength-details" style="display:flex;flex-wrap:wrap;gap:5px;padding:5px 0">'+[0,1,2,3,4,6].map(c=>'<span style="border:1px solid #73869e;border-radius:4px;padding:2px 4px"><span style="color:'+C[c]+'">◆</span> '+labels[c]+': '+(transformedStrength(p,heroStrength[i]?.[c]||0)/5).toFixed(1)+' dmg/tile</span>').join('')+'</div>':''}<div class="hp"><div style="width:${p.hp/p.max*100}%"></div></div><div class="small">${p.hp}/${p.max} stamina</div><div class="card-power-bars">${p.powers.map((pw,j)=>isEquipped(i,j)?`<button class="mini-power ${isPassivePower(i,j)?'passive-power':energy[pw[1]]>=cost(i,j)?'ready':''}" title="${modularPowerDisplay(i,j)[0]} · Lv ${level(i,j)} · ${energy[pw[1]]}/${cost(i,j)} ${labels[pw[1]]}" aria-label="${modularPowerDisplay(i,j)[0]} power, ${energy[pw[1]]} of ${cost(i,j)} energy" style="--power-color:${C[pw[1]]}" data-p="${i}-${j}" ${(pw[4]==='malvek-bargain'&&malvekBargainUsed)?'disabled aria-disabled="true"':''}>${isPassivePower(i,j)?'<span class="passive-mark">PASSIVE</span>':`<span class="track"><span class="fill" style="background:${C[pw[1]]};width:${Math.min(100,energy[pw[1]]/cost(i,j)*100)}%"></span></span>`}</button>`:'').join('')}</div>${inspectedPower?.i===i?`<div class="card-power-overlay"><b>${modularPowerDisplay(i,inspectedPower.j)[0]} · Lv ${level(i,inspectedPower.j)}</b><span>${powerDetail(i,inspectedPower.j)}</span><span>${isPassivePower(i,inspectedPower.j)?'PASSIVE · Automatically triggers when conditions are met':'Cost '+cost(i,inspectedPower.j)+' '+labels[p.powers[inspectedPower.j][1]]+' · Have '+energy[p.powers[inspectedPower.j][1]]}</span><div class="power-overlay-actions">${isPassivePower(i,inspectedPower.j)?'':`<button data-activate="${i}-${inspectedPower.j}" ${heroStunned(p)||busy||ended||energy[p.powers[inspectedPower.j][1]]<cost(i,inspectedPower.j)?'disabled':''}>Use power</button>`}<button data-close-power>Cancel</button></div></div>`:''}</div>`;}).join('');
  for(const [i,hero] of party.entries()){
   const stun=monsterStatusLedger?.active('hero-stun',hero)[0];
   if(stun)document.querySelector('#party [data-member="'+i+'"] .hero-line b')?.append(' · Stunned ('+stun.remaining+')');
@@ -2802,7 +2816,7 @@ function render(){
  document.querySelectorAll('[data-activate]').forEach(b=>b.onclick=()=>{let [i,j]=b.dataset.activate.split('-').map(Number);inspectedPower=null;activateCardPower(i,j);render();});
  
  const active=party[chosenHero];
- $('activePowers').innerHTML=`<div class="row"><b class="small">${active.icon} ${active.name} · Powers</b><span class="formation-controls"><button data-shift="${chosenHero}:-1">↓</button><button data-shift="${chosenHero}:1">↑</button>${active.away?`<button data-return="${chosenHero}">↩ Return</button>`:''}</span></div><div class="powergrid">${active.powers.map((pw,j)=>isEquipped(chosenHero,j)?`<button class="charge ${isPassivePower(chosenHero,j)?'passive-power':(pw[4]==='malvek-bargain'&&malvekBargainUsed)?'':energy[pw[1]]>=cost(chosenHero,j)?'ready':''}" data-p="${chosenHero}-${j}" ${(pw[4]==='malvek-bargain'&&malvekBargainUsed)?'disabled aria-disabled="true"':''} title="${pw[0]} · Lv ${level(chosenHero,j)}${pw[4]==='malvek-bargain'&&malvekBargainUsed?' · USED THIS TURN':''}"><span style="color:${C[pw[1]]}">${G[pw[1]]}</span>${isPassivePower(chosenHero,j)?'<span class="small">PASSIVE</span>':`<span class="track"><span class="fill" style="display:block;background:${C[pw[1]]};width:${Math.min(100,energy[pw[1]]/cost(chosenHero,j)*100)}%"></span></span><span class="small">${energy[pw[1]]}/${cost(chosenHero,j)}</span>`}</button>`:'').join('')}</div>`;
+ $('activePowers').innerHTML=`<div class="row"><b class="small">${active.icon} ${active.name} · Powers</b><span class="formation-controls"><button data-shift="${chosenHero}:-1">↓</button><button data-shift="${chosenHero}:1">↑</button>${active.away?`<button data-return="${chosenHero}">↩ Return</button>`:''}</span></div><div class="powergrid">${active.powers.map((pw,j)=>isEquipped(chosenHero,j)?`<button class="charge ${isPassivePower(chosenHero,j)?'passive-power':(pw[4]==='malvek-bargain'&&malvekBargainUsed)?'':energy[pw[1]]>=cost(chosenHero,j)?'ready':''}" data-p="${chosenHero}-${j}" ${(pw[4]==='malvek-bargain'&&malvekBargainUsed)?'disabled aria-disabled="true"':''} title="${modularPowerDisplay(chosenHero,j)[0]} · Lv ${level(chosenHero,j)}${pw[4]==='malvek-bargain'&&malvekBargainUsed?' · USED THIS TURN':''}"><span style="color:${C[pw[1]]}">${G[pw[1]]}</span>${isPassivePower(chosenHero,j)?'<span class="small">PASSIVE</span>':`<span class="track"><span class="fill" style="display:block;background:${C[pw[1]]};width:${Math.min(100,energy[pw[1]]/cost(chosenHero,j)*100)}%"></span></span><span class="small">${energy[pw[1]]}/${cost(chosenHero,j)}</span>`}</button>`:'').join('')}</div>`;
 
  appendPowerSubclass($('activePowers').querySelector('.row > b'),active);
  document.querySelectorAll('[data-shift]').forEach(b=>b.onclick=()=>{let [i,dir]=b.dataset.shift.split(':').map(Number);moveHero(i,dir);});
@@ -3039,12 +3053,12 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
   const trail=heroCountdown('grimmTrail')?.grimmTrail;
   const trailScale=RQGrimmHester.matchMultiplier(trail,energy[0]);
   for(const color of [0,1,2,3,4,6])if(perColor[color]){
-   const hero=preferred('player',color),strength=hero===null?(party.some(p=>targetable(p)&&heroStunned(p))?0:10):heroStrength[hero]?.[color]||10;
+   const hero=preferred('player',color),strength=hero===null?(party.some(p=>targetable(p)&&heroStunned(p))?0:10):transformedStrength(party[hero],heroStrength[hero]?.[color]||10);
    const portion=perColor[color]*2*strength/10;weighted+=portion;
    portions.push(labels[color]+' '+perColor[color]+'×2 × '+(strength/10).toFixed(1)+' ('+(hero===null?'no hero':party[hero].name)+')');
   }
   if(perColor[5]){
-   const strongest=party.map((hero,i)=>({i,score:Math.max(...[0,1,2,3,4,6].map(c=>heroStrength[i]?.[c]||0))})).filter(x=>targetable(party[x.i])&&!heroStunned(party[x.i])).sort((a,b)=>b.score-a.score||a.i-b.i)[0];
+   const strongest=party.map((hero,i)=>({i,score:transformedStrength(hero,Math.max(...[0,1,2,3,4,6].map(c=>heroStrength[i]?.[c]||0)))})).filter(x=>targetable(party[x.i])&&!heroStunned(party[x.i])).sort((a,b)=>b.score-a.score||a.i-b.i)[0];
    const strength=strongest?.score||(party.some(p=>targetable(p)&&heroStunned(p))?0:10);
    weighted+=perColor[5]*2*strength/10;
    portions.push('gray '+perColor[5]+'×2 × '+(strength/10).toFixed(1)+' ('+(strongest?party[strongest.i].name:'no hero')+', strongest overall)');
@@ -5348,7 +5362,7 @@ async function tickReturningShields(){
 function inspectTile(t){const box=$('tileInspector');box.classList.remove('hidden');showTileInfo(storeMode?'🪙 Fee · '+t.trap+' turns':'⚠ Countdown Hazard · '+t.trap+' turns',(storeMode?'Shopkeeper fee token. Steals 2 or 3 energy from up to three colors.':'Countdown complication. Deals '+trapDamage(t)+' damage.')+' '+(Number.isInteger(t.linkedEnemy)?'Linked to '+enemies[t.linkedEnemy]?.name+'; disappears on defeat.':'Independent; survives antagonist defeat.'));say(storeMode?'Inspected shopkeeper fee: '+t.trap+' turns; steals up to 9 power energy.':'Inspected countdown: '+t.trap+' turns, '+trapDamage(t)+' damage.');}
 function openModal(title,desc,cost,enabled,action){$('modalActivate').textContent='Activate';$('modalTitle').textContent=title;$('modalDesc').textContent=desc;$('modalCost').textContent=cost;$('modalActivate').disabled=!enabled;$('modal').classList.remove('hidden');$('modalActivate').onclick=()=>{$('modal').classList.add('hidden');action();};}function astralArmsSwapCount(i,j){return level(i,j)>=3?2:1;}
 function beginAstralArms(i,j){if(busy||ended||side!=='player'||energy[party[i].powers[j][1]]<cost(i,j))return;const count=astralArmsSwapCount(i,j);const debit=cost(i,j);energy[party[i].powers[j][1]]-=debit;target={i,j,picks:[],remaining:count,paid:true,astral:true,started:false,prepaid:debit};say('Astral Arms reserves '+debit+' blue energy immediately; '+energy[party[i].powers[j][1]]+' remains.');$('targetPanel').classList.remove('hidden');$('targetText').textContent='🔵 ASTRAL ARMS · FREE SWAP 1/'+count+' — select two adjacent ordinary tiles. The enemy will NOT act. A normal match follows.';say('Astral Arms targeting: '+count+' free swap(s), then your regular match.');render();}
-function showPower(i,j){if(!isEquipped(i,j))return;let p=party[i].powers[j];openModal(party[i].name+' · '+p[0]+' · Lv '+level(i,j),powerDetail(i,j),`Cost ${cost(i,j)} ${labels[p[1]]} · Available ${energy[p[1]]}`,!heroStunned(party[i])&&energy[p[1]]>=cost(i,j)&&party[i].hp>0&&!party[i].away&&!grimmPowerUnavailable(i,p[4])&&(p[4]!=='kestrel-fleet'||!fleetFootUnavailable(i)),()=>{if(heroStunned(party[i])){say(party[i].name+' is stunned.');return;}if(p[4]==='line'){chooseLine(i,j);}else if(p[4]==='snipe'){selectEnemyTarget(i,j);}else if(p[4]==='swap'||p[4]==='astral-arms'){const astral=p[4]==='astral-arms';if(astral)beginAstralArms(i,j);else{target={i,j,picks:[],remaining:level(i,j)>=3?2:1,paid:false,astral:false};$('targetPanel').classList.remove('hidden');$('targetText').textContent='Tactical Shift: select two tiles. No cost until both are chosen.';}}else if(p[4]==='astral-flurry'||p[4]==='astral-stillness')void usePower(i,j);else activateCardPower(i,j);});appendPowerSubclass($('modalTitle'),party[i]);if(p[4]==='astral-flurry'){const count=astralTurnMatches,damage=count*(2+level(i,j)*2);const panel=document.createElement('div');panel.setAttribute('role','status');panel.style.cssText='margin-top:12px;padding:12px;border:1px solid #62738b;border-radius:8px;background:#17263b;text-align:center';const countLabel=document.createElement('div');countLabel.style.cssText='font-size:12px;color:#aebed3';countLabel.textContent='ALLIED MATCH GROUPS THIS TURN';const number=document.createElement('strong');number.style.cssText='display:block;font-size:30px;line-height:1.3';number.textContent=String(count);const estimate=document.createElement('div');estimate.style.cssText='font-size:13px;color:#aebed3';estimate.textContent=(count?'Current base strike: '+damage+' before defenses':'Current base strike: 0')+' · Final move and cascades will be added.';panel.append(countLabel,number,estimate);$('modalDesc').appendChild(panel);$('modalActivate').disabled=heroStunned(party[i])||!!queuedAstralFlurry||puzzleMode||energy[p[1]]<cost(i,j)||party[i].hp<=0||party[i].away;if(queuedAstralFlurry)estimate.textContent='Astral Flurry already queued. It fires after the final move.';else if(puzzleMode)estimate.textContent='Available in combat encounters only.';}if(p[4]==='unstoppable-charge')showJuggernautPattern(level(i,j),$('modalDesc'));}function sandboxItemEligible(){return party.some(hero=>hero.hp>0&&hero.hp<hero.max);}
+function showPower(i,j){if(!isEquipped(i,j))return;let p=party[i].powers[j];openModal(party[i].name+' · '+modularPowerDisplay(i,j)[0]+' · Lv '+level(i,j),powerDetail(i,j),`Cost ${cost(i,j)} ${labels[p[1]]} · Available ${energy[p[1]]}`,!heroStunned(party[i])&&energy[p[1]]>=cost(i,j)&&party[i].hp>0&&!party[i].away&&!grimmPowerUnavailable(i,p[4])&&(p[4]!=='kestrel-fleet'||!fleetFootUnavailable(i)),()=>{if(heroStunned(party[i])){say(party[i].name+' is stunned.');return;}if(p[4]==='line'){chooseLine(i,j);}else if(p[4]==='snipe'){selectEnemyTarget(i,j);}else if(p[4]==='swap'||p[4]==='astral-arms'){const astral=p[4]==='astral-arms';if(astral)beginAstralArms(i,j);else{target={i,j,picks:[],remaining:level(i,j)>=3?2:1,paid:false,astral:false};$('targetPanel').classList.remove('hidden');$('targetText').textContent='Tactical Shift: select two tiles. No cost until both are chosen.';}}else if(p[4]==='astral-flurry'||p[4]==='astral-stillness')void usePower(i,j);else activateCardPower(i,j);});appendPowerSubclass($('modalTitle'),party[i]);if(p[4]==='astral-flurry'){const count=astralTurnMatches,damage=count*(2+level(i,j)*2);const panel=document.createElement('div');panel.setAttribute('role','status');panel.style.cssText='margin-top:12px;padding:12px;border:1px solid #62738b;border-radius:8px;background:#17263b;text-align:center';const countLabel=document.createElement('div');countLabel.style.cssText='font-size:12px;color:#aebed3';countLabel.textContent='ALLIED MATCH GROUPS THIS TURN';const number=document.createElement('strong');number.style.cssText='display:block;font-size:30px;line-height:1.3';number.textContent=String(count);const estimate=document.createElement('div');estimate.style.cssText='font-size:13px;color:#aebed3';estimate.textContent=(count?'Current base strike: '+damage+' before defenses':'Current base strike: 0')+' · Final move and cascades will be added.';panel.append(countLabel,number,estimate);$('modalDesc').appendChild(panel);$('modalActivate').disabled=heroStunned(party[i])||!!queuedAstralFlurry||puzzleMode||energy[p[1]]<cost(i,j)||party[i].hp<=0||party[i].away;if(queuedAstralFlurry)estimate.textContent='Astral Flurry already queued. It fires after the final move.';else if(puzzleMode)estimate.textContent='Available in combat encounters only.';}if(p[4]==='unstoppable-charge')showJuggernautPattern(level(i,j),$('modalDesc'));}function sandboxItemEligible(){return party.some(hero=>hero.hp>0&&hero.hp<hero.max);}
 function showSupport(slot){
  const s=supports.find(x=>x.id===load[slot]);
  if(!s||supportSlotUsed[slot])return;
@@ -6031,6 +6045,7 @@ function modularPersistentDescription(s){
   case 'shareDamage':return 'Reduces damage by '+s.reduction+'% and distributes the remainder among living allies. ';
   case 'countdown':return (s.timing==='expiry'?'On expiry:':'Each enemy tick:')+reward;
   case 'tileNetwork':return 'Each enemy tick; reward scales with surviving unlocked anchors of '+s.total+'.'+reward;
+  case 'transformation':return 'Enlarged: '+s.scalePercent+'% size; +'+s.damagePercent+'% personal match damage. Form ends when this anchor expires or is removed; a lock suppresses the form. ';
   case 'refillBias':return s.chance+'% chance to refill tiles with '+s.color+'. ';
   default:return '';
  }
@@ -6038,6 +6053,18 @@ function modularPersistentDescription(s){
 function modularPersistentValid(status){
  return !!status?.modularId&&status.remaining>0&&!!party[status.owner]&&targetable(party[status.owner])&&
   (status.target===null||!!party[status.target]&&targetable(party[status.target]));
+}
+function activeTransformation(actor){
+ if(!actor||!targetable(actor))return null;
+ const index=party.indexOf(actor);
+ return index<0?null:modularPersistentTiles('transformation').find(t=>t.threeStarStatus.owner===index)?.threeStarStatus||null;
+}
+function transformedStrength(actor,strength){return strength*(1+(activeTransformation(actor)?.damagePercent||0)/100);}
+function modularPowerDisplay(i,j){
+ const p=party[i].powers[j],n=level(i,j),alt=p[5]?.modularLevels?.[n-1]?.transformedPower;
+ if(!alt||!activeTransformation(party[i]))return p;
+ const levels=p[5].modularLevels.slice();levels[n-1]={cost:alt.cost,effects:alt.effects};
+ return [alt.name,...p.slice(1,5),{...p[5],modularLevels:levels}];
 }
 function modularPersistentTiles(component,target=undefined){
  return tiles.filter(t=>t&&!t.locked&&modularPersistentValid(t.threeStarStatus)&&
@@ -6058,7 +6085,7 @@ function planModularPersistent(effect,actorIndex,selection={},random=Math.random
  if(effect.component==='intercept'||effect.target){
   if(!Number.isInteger(target)||!party[target]||!targetable(party[target])||effect.component==='intercept'&&target===actorIndex)return null;
  }
- const count=effect.component==='tileNetwork'?effect.count:1,candidates=tiles.filter(ordinaryNewHeroTile);
+ const count=effect.component==='tileNetwork'?effect.count:1,candidates=tiles.filter(t=>ordinaryNewHeroTile(t)&&(effect.component!=='transformation'||t.v===labels.indexOf(effect.color)));
  if(candidates.length<count)return null;
  let chosen=[];
  if(effect.placement==='selected'){
@@ -6072,7 +6099,7 @@ function applyModularPersistent(effect,actorIndex,selection={},random=Math.rando
  const plan=planModularPersistent(effect,actorIndex,selection,random);
  if(!plan)return {changed:0};
  const id=crypto.randomUUID();
- const titles={mitigate:'Ward',intercept:'Interception',evasion:'Evasion',invisibility:'Spectral Veil',summon:'Phantom Barrier',shareDamage:'Damage Sharing',countdown:'Timed Effect',tileNetwork:'Linked Network',refillBias:'Refill Bias'};
+ const titles={mitigate:'Ward',intercept:'Interception',evasion:'Evasion',invisibility:'Spectral Veil',summon:'Phantom Barrier',shareDamage:'Damage Sharing',countdown:'Timed Effect',tileNetwork:'Linked Network',refillBias:'Refill Bias',transformation:'Transformation'};
  for(const t of plan.chosen){
   t.threeStarStatus={...JSON.parse(JSON.stringify(effect)),kind:'modular-'+effect.component,modularId:id,
    owner:actorIndex,target:plan.target,name:effect.component==='summon'&&effect.appearance==='construct'?'Construct Defender':titles[effect.component],remaining:effect.duration,total:plan.chosen.length};
@@ -6391,7 +6418,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
   if(!count){say('No room for another trap. No energy spent.');return null;}
   for(let n=0;n<count;n++){
    const t=await chooseThreeStarTile(effect.component==='extendCountdown'?'Choose enemy countdown to extend by up to '+effect.ticks+' turn(s), maximum '+effect.maxRemaining+'.':'Choose tile '+(n+1)+' of '+count+' for '+power[0],t=>!!t&&!selected.includes(t)&&
-    (effect.component==='extendCountdown'?!!planModularStatus(effect,i,{tile:t},rng()):ordinaryNewHeroTile(t)),selected,
+    (effect.component==='extendCountdown'?!!planModularStatus(effect,i,{tile:t},rng()):ordinaryNewHeroTile(t)&&(effect.component!=='transformation'||t.v===labels.indexOf(effect.color))),selected,
     effect.component==='extendCountdown'?'Choose a live enemy countdown below '+effect.maxRemaining+' turns (not a friendly or objective timer). No energy spent.':undefined,
     effect.component==='extendCountdown'?'No eligible enemy countdown below '+effect.maxRemaining+' turns. No energy spent.':undefined);
    if(!t)return null;selected.push(t);
@@ -6437,16 +6464,16 @@ async function runModularThreeStarPower(i,j){
  if(!power||power[4]!=='modular-three-star'||busy||boardPowerTargetActive()||modularCastCoordinator.active||!active())return;
  busy=true;
  try{
-  const airborne=isAirborne(actor),castLevel=RQModularCast.effectiveLevel(power[5].modularLevels[mastery-1],airborne);
+  const baseLevel=power[5].modularLevels[mastery-1],airborne=!!baseLevel.airborneEffects&&isAirborne(actor),transformed=!!baseLevel.transformedPower&&!!activeTransformation(actor),displayPower=transformed?modularPowerDisplay(i,j):power,castLevel=RQModularCast.effectiveLevel(baseLevel,airborne,transformed);
   const result=await modularCastCoordinator.cast(castLevel,{
-   available:()=>active()&&energy[power[1]]>=price&&(!castLevel.airborneEffects||isAirborne(actor)===airborne),
+   available:()=>active()&&energy[power[1]]>=price&&(!castLevel.airborneEffects||isAirborne(actor)===airborne)&&(!castLevel.transformedPower||!!activeTransformation(actor)===transformed),
    // A pure drain accompanying a countdown extension is a bonus, not a second cast prerequisite.
-   prepare:(effect,index)=>prepareModularCastEffect(effect,i,power,price,index+1,castLevel.effects.length>1,effect.component==='resourceDrain'&&!effect.reward&&castLevel.effects.some(e=>e.component==='extendCountdown')),
-   commit:()=>commitHeroEnergy(power,price),
-   canResolve:active
+   prepare:(effect,index)=>prepareModularCastEffect(effect,i,displayPower,price,index+1,castLevel.effects.length>1,effect.component==='resourceDrain'&&!effect.reward&&castLevel.effects.some(e=>e.component==='extendCountdown')),
+   commit:()=>commitHeroEnergy(displayPower,price),
+   canResolve:()=>active()&&(!castLevel.transformedPower||!transformed||!!activeTransformation(actor))
   });
-  if(!result.paid)say(power[0]+': '+(result.error||'cancelled, unavailable or stale selection')+'. No energy spent.');
-  else if(result.status!=='countered')say(power[0]+': '+result.applied+' effect(s) resolved; '+result.skipped+' blocked or invalidated after payment.'+(result.error?' '+result.error:''));
+  if(!result.paid)say(displayPower[0]+': '+(result.error||'cancelled, unavailable or stale selection')+'. No energy spent.');
+  else if(result.status!=='countered')say(displayPower[0]+': '+result.applied+' effect(s) resolved; '+result.skipped+' blocked or invalidated after payment.'+(result.error?' '+result.error:''));
  }finally{
   clearThreeStarPick();$('targetPanel').classList.add('hidden');busy=ended;render();
  }

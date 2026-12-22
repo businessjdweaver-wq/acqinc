@@ -10,7 +10,7 @@
   impact:Object.freeze(['damage','rankedDamage','rearDamage','heal','revive']),
   resource:Object.freeze(['generateEnergy','transferEnergy','convertEnergy','resourceDrain','resourceImpact']),
   status:Object.freeze(['stun','formationMove','extendCountdown','counterspell','trap','flight','swapTiles','matchStrike']),
-  persistent:Object.freeze(['mitigate','intercept','evasion','invisibility','summon','shareDamage','countdown','tileNetwork','refillBias'])
+  persistent:Object.freeze(['mitigate','intercept','evasion','invisibility','summon','shareDamage','countdown','tileNetwork','refillBias','transformation'])
  });
  const colors=Object.freeze(['red','yellow','blue','purple','green','ivory']);
  const validators={board:'validateBoardComponent',impact:'validateImpactComponent',resource:'validateResourceComponent',status:'validateStatusComponent',persistent:'validatePersistentComponent'};
@@ -30,14 +30,18 @@
  const label=(v,max)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[<>&\u0000-\u001f\u007f]/.test(v);
  const require=(ok,msg)=>{if(!ok)throw Error(msg);};
  function validateLevel(level,path='Mastery'){
-  require(exact(level,['cost','effects',...(level&&typeof level==='object'&&'passives' in level?['passives']:[]),...(level&&typeof level==='object'&&'airborneEffects' in level?['airborneEffects']:[])])&&int(level.cost,1,100)&&Array.isArray(level.effects)&&int(level.effects.length,1,4),path+': expected cost 1–100 and 1–4 effects');
+  require(exact(level,['cost','effects',...(level&&typeof level==='object'&&'passives' in level?['passives']:[]),...(level&&typeof level==='object'&&'airborneEffects' in level?['airborneEffects']:[]),...(level&&typeof level==='object'&&'transformedPower' in level?['transformedPower']:[])])&&int(level.cost,1,100)&&Array.isArray(level.effects)&&int(level.effects.length,1,4),path+': expected cost 1–100 and 1–4 effects');
   if('passives' in level){
    require(Array.isArray(level.passives)&&level.passives.length===1,path+': expected one passive component');
    const p=level.passives[0];
    require(exact(p,['component','thresholdPercent','amount'])&&p.component==='criticalGuard'&&int(p.thresholdPercent,1,100)&&int(p.amount,1,100),path+': invalid criticalGuard passive');
   }
   if('airborneEffects' in level)require(Array.isArray(level.airborneEffects)&&int(level.airborneEffects.length,1,4),path+': invalid airborne effects');
-  for(const [label,effects] of [['effect',level.effects],['airborne effect',level.airborneEffects||[]]])effects.forEach((e,i)=>{try{validateEffect(e);}catch(err){throw Error(path+' '+label+' '+(i+1)+': '+err.message);}});
+  if('transformedPower' in level){
+   const alt=level.transformedPower;
+   require(!level.airborneEffects&&exact(alt,['name','cost','effects'])&&label(alt.name,80)&&!/["']/.test(alt.name)&&int(alt.cost,1,100)&&Array.isArray(alt.effects)&&int(alt.effects.length,1,4)&&!alt.effects.some(e=>e?.component==='transformation'),path+': invalid transformed power');
+  }
+  for(const [label,effects] of [['effect',level.effects],['airborne effect',level.airborneEffects||[]],['transformed effect',level.transformedPower?.effects||[]]])effects.forEach((e,i)=>{try{validateEffect(e);}catch(err){throw Error(path+' '+label+' '+(i+1)+': '+err.message);}});
   return level;
  }
  function validateCharacter(record){
@@ -58,7 +62,7 @@
  }
  // The caller supplies a living target and a currently eligible, equipped power.
  // Threshold is evaluated before the hit, not after it; return prevented HP.
- function effectiveLevel(level,airborne){return airborne&&level.airborneEffects?{...level,effects:level.airborneEffects}:level;}
+ function effectiveLevel(level,airborne,transformed=false){if(transformed&&level.transformedPower){const {cost,effects}=level.transformedPower;return {...level,cost,effects};}return airborne&&level.airborneEffects?{...level,effects:level.airborneEffects}:level;}
  function criticalGuardReduction(level,hp,max,damage){
   if(!(hp>0&&max>0&&damage>0))return 0;
   return Math.max(0,...(level?.passives||[]).filter(p=>p.component==='criticalGuard'&&hp*100<max*p.thresholdPercent).map(p=>Math.min(damage,p.amount)));
