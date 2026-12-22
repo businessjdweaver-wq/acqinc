@@ -1,6 +1,6 @@
 # Instant character generator — three-star sandbox draft v1 (issue #95)
 
-Build I1.16.474. This is a local sandbox workflow, not an adventure roster upload or promotion of two-star characters.
+Build I1.16.490. This is a local sandbox workflow, not an adventure roster upload or promotion of two-star characters.
 
 ## Workflow
 1. In Instant chat supply this guide, [schema](../schemas/instant-character.schema.json), [component registry](power-components.json), and [sample character](../examples/instant-characters/modular-smoke.draft.json). Retrieve the current versions from the approved release branch; do not infer fields from names alone.
@@ -19,6 +19,9 @@ Build I1.16.474. This is a local sandbox workflow, not an adventure roster uploa
 - Resources (5): generateEnergy, transferEnergy, convertEnergy, resourceDrain, resourceImpact.
 - Status and rank (5): stun, formationMove, extendCountdown, counterspell, trap.
 - Persistent (8): mitigate, intercept, evasion, summon (optional appearance phantom/construct and fortified boolean), shareDamage, countdown, tileNetwork, refillBias.
+
+- Optional passive: add one entry to a mastery level’s `passives` array: `{"component":"criticalGuard","thresholdPercent":25,"amount":10}`. It runs separately from the active cast while the hero is conscious, present and equipped. Only non-fixed enemy damage is reduced; strongest eligible guard wins.
+- Pattern filters may use `special:"attackOrDefense"` to include both types, not Energy. `dampenSpecials` also accepts optional `includeLinked:true` for linked Attack/Defense tiles; other protected markers remain excluded.
 
 Use the schema for exact parameter types, ranges and option names. No automatic character-level damage multiplier is applied to explicitly defined modular effects; ordinary match strength and HP use existing three-star rules. Defensive barriers aren't autonomous creatures. Network rewards scale by surviving unlocked anchors. Paid actions cannot silently redirect to new targets; later effects may be blocked by earlier changes. Reserved families are not authorable.
 

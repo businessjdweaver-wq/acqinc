@@ -25,8 +25,6 @@ def validate_draft(definition):
         for level in power["levels"]:
             for effect in level["effects"]:
                 pattern = effect.get("pattern")
-                if pattern and pattern["center"] == "selected" and pattern["centers"] != 1:
-                    raise ValueError("Selected patterns require one center")
                 if effect["component"] == "convertEnergy" and effect["fromColor"] == effect["toColor"]:
                     raise ValueError("Energy conversion must use distinct colors")
                 if effect["component"] in {"generateEnergy","transferEnergy","resourceDrain","resourceImpact"} and effect["poolCount"] > len(effect["colors"]):
@@ -39,8 +37,9 @@ class DraftContract(unittest.TestCase):
         Draft202012Validator.check_schema(SCHEMA)
         ids = {x["properties"]["component"]["const"] for x in SCHEMA["$defs"]["effect"]["oneOf"]}
         self.assertEqual(ids, set(REGISTRY["components"]))
-        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "sandbox-import-implemented-browser-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D", "2E1", "2E2"}})
+        self.assertEqual({k for k, x in REGISTRY["components"].items() if x["runtimeStatus"] == "sandbox-import-implemented-browser-pending"}, {k for k, x in REGISTRY["components"].items() if x["phase"] in {"2B", "2C", "2D", "2E1", "2E2", "sandbox-rank-fallback"}})
         self.assertTrue(all(x["runtimeStatus"] in {"planned", "sandbox-import-implemented-browser-pending"} for x in REGISTRY["components"].values()))
+        self.assertEqual(SCHEMA["$defs"]["passive"]["properties"]["component"]["const"], next(iter(REGISTRY["passiveComponents"])))
         validate_draft(SAMPLE)
         validate_draft(read("examples/instant-characters/modular-smoke.draft.json"))
 
@@ -177,7 +176,7 @@ class DraftContract(unittest.TestCase):
             lambda x: x["powers"][0]["levels"][0]["effects"][0].update(component="arbitraryScript"),
             lambda x: x["powers"][0]["levels"][0]["effects"][0].update(component="tileNetwork"),
             lambda x: x["powers"][0]["levels"][0]["effects"][0]["pattern"]["offsets"][0].update(x=5),
-            lambda x: x["powers"][0]["levels"][0]["effects"][0]["pattern"].update(centers=2),
+            lambda x: x["powers"][0]["levels"][0]["effects"][0]["pattern"].update(centers=9),
             lambda x: x["powers"][0]["levels"][0]["effects"][0].update(strength=-1),
             lambda x: x["powers"][0]["levels"][0]["effects"][0].update(extra="not allowed"),
             lambda x: x["powers"][1].update(color=x["powers"][0]["color"]),

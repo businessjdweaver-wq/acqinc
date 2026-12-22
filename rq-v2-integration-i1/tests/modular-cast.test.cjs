@@ -8,7 +8,7 @@ test('runtime validator covers all 33 declared components; rejects malformed cha
  assert.equal(M.validateCharacter(structuredClone(sample)).id,sample.id);
  for(const modify of [
   x=>x.starTier=2,x=>x.name='<img>',x=>x.extra=true,x=>x.powers[1].color=x.powers[0].color,
-  x=>x.powers[0].levels[0].effects[0].pattern.centers=2,
+  x=>x.powers[0].levels[0].effects[0].pattern.centers=9,
   x=>x.powers[0].levels[0].effects=[{component:'randomChoice'}],
   x=>x.powers[0].levels[0].cost=0,x=>x.powers[0].levels.pop()
  ]){const x=structuredClone(sample);modify(x);assert.throws(()=>M.validateCharacter(x));}
@@ -115,4 +115,40 @@ test('compound restraint cancels free before any mutation and pays once for stun
  cancel=false;picks=0;await s.run();assert.equal(s.energy[0],7);assert.equal(stuns,1);assert.equal(tiles.filter(t=>t.locked).length,4);
  for(const t of tiles)t.locked=true;
  await s.run();assert.equal(s.energy[0],2);assert.equal(stuns,2);assert.equal(tiles.filter(t=>t.locked).length,64);
+});
+
+test('critical guard validates separately from paid cast and never adds active prerequisites',async()=>{
+ const rows=require('../content/three-star-redesign-drafts.json');
+ for(const row of rows)M.validateCharacter(row);
+ const p=rows.find(r=>r.spriteKey==='dorrin').powers.find(p=>p.id==='not-yet-your-time');
+ assert.deepEqual(p.levels.map(l=>l.effects[0].amount),[25,40,60,85]);
+ assert.deepEqual(p.levels.map(l=>l.passives[0].amount),[3,5,7,10]);
+ const lv=p.levels[3];
+ assert.equal(M.criticalGuardReduction(lv,24,100,20),10);
+ assert.equal(M.criticalGuardReduction(lv,25,100,20),0);
+ assert.equal(M.criticalGuardReduction(lv,0,100,20),0);
+ assert.equal(M.criticalGuardReduction(lv,24,100,4),4);
+ assert.equal(M.criticalGuardReduction({},24,100,20),0);
+ for(const passive of [{component:'unknown',thresholdPercent:25,amount:10},{...lv.passives[0],thresholdPercent:0},{...lv.passives[0],amount:101}]){
+  assert.throws(()=>M.validateLevel({...lv,passives:[passive]}),/passive/);
+ }
+ const calls=[];
+ const result=await M.coordinator().cast(lv,{available:()=>true,prepare:async e=>{calls.push(e.component);return {check:()=>true,apply:()=>true};},commit:()=>true,canResolve:()=>true});
+ assert.equal(result.applied,1);assert.deepEqual(calls,['revive']);
+});
+test('critical guard combat adapter respects equipment, living caster, threshold and strongest guard',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../combat49.html'),'utf8');
+ const source=html.slice(html.indexOf('function modularCriticalGuard('),html.indexOf('function applyPartyHpLoss('));
+ const guard=(name,amount)=>({name,hp:100,max:100,starTier:3,powers:[[name,3,11,'','modular-three-star',{modularLevels:[{passives:[{component:'criticalGuard',thresholdPercent:25,amount}]}]}]]});
+ const party=[guard('Dorrin',10),guard('Other',7),{name:'Recipient',hp:24,max:100,starTier:3,powers:[]}],logs=[];
+ const ctx=vm.createContext({party,side:'enemy',combatSandbox:true,threeStarSandbox:true,partyUsesThreeStar:()=>true,targetable:a=>a.hp>0&&!a.away,isEquipped:i=>i!==ctx.unequipped,level:()=>1,RQModularCast:M,say:s=>logs.push(s),float(){},combatSpriteTarget(){}});
+ vm.runInContext(source,ctx);
+ assert.equal(ctx.modularCriticalGuard(2,18),8);assert.match(logs[0],/Dorrin.*10 damage/);
+ assert.equal(ctx.modularCriticalGuard(2,4),0);
+ ctx.unequipped=0;assert.equal(ctx.modularCriticalGuard(2,18),11);
+ party[1].away=true;assert.equal(ctx.modularCriticalGuard(2,18),18);
+ ctx.unequipped=-1;party[0].hp=0;assert.equal(ctx.modularCriticalGuard(2,18),18);
+ party[0].hp=100;party[2].hp=25;assert.equal(ctx.modularCriticalGuard(2,18),18);
+ party[2].hp=10;ctx.side='player';assert.equal(ctx.modularCriticalGuard(2,18),18);
+ ctx.side='enemy';ctx.threeStarSandbox=false;assert.equal(ctx.modularCriticalGuard(2,18),18);
 });

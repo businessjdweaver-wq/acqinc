@@ -148,3 +148,14 @@ test('chosen locks do not overwrite protected tiles, award no resources and reje
  assert.deepEqual(s.calls,[]);
  assert.equal((await s.run(e,'player',[{x:3,y:0},{x:3,y:0}])).changed,0);
 });
+
+test('Graveside Judgment weakens both hostile types in one pattern but never Energy or objective tiles',async()=>{
+ const s=setup(),d=require('../content/three-star-redesign-drafts.json').find(r=>r.spriteKey==='dorrin'),e=d.powers.find(p=>p.id==='graveside-judgment').levels[3].effects[0];
+ for(const [i,special,extra] of [[0,'attack',{linkedEnemy:0}],[1,'defense',{effectFortified:true}],[2,'energy',{}],[8,'attack',{specialOwner:'player'}],[9,'defense',{threeStarStatus:{}}],[10,'attack',{locked:true}],[16,'defense',{linkedEnemy:1}]])
+  Object.assign(s.tiles[i],{special,specialOwner:'enemy',specialStrength:6,...extra});
+ assert.deepEqual(plain(await s.run(e,'player',[{x:1,y:1}])),{changed:3,resources:{}});
+ for(const i of [0,1,16])assert.equal(s.tiles[i].specialStrength,2);
+ for(const i of [2,8,9,10])assert.equal(s.tiles[i].specialStrength,6);
+ assert.equal(s.tiles[0].linkedEnemy,0);assert.equal(s.tiles[1].effectFortified,true);
+ assert.throws(()=>card.validateBoardComponent({...e,includeLinked:'true'}),/includeLinked/);
+});
