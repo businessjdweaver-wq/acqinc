@@ -10,7 +10,7 @@ Phase 2A establishes an explicit design boundary, not a new runtime or productio
 
 ## Design rules
 
-One definition has three powers and each power contains exactly four mastery records. Each mastery explicitly declares cost and ordered effects; values are not implicitly multiplied by mastery. Character-level damage/HP scaling policy is a separate runtime concern; retain existing legacy balance. The first schema is intentionally restricted to active powers. Passive triggers, additional persistent lifecycles, compound choices and event result references are reserved until their migration phases; do not generate unsupported objects.
+One definition has three powers and each power contains exactly four mastery records. Each mastery explicitly declares cost and ordered effects; values are not implicitly multiplied by mastery. Character-level damage/HP scaling policy is a separate runtime concern; retain existing legacy balance. Each power retains active casting; mastery records may also include the optional criticalGuard passive described below. Other passive triggers, additional persistent lifecycles, compound choices and event result references are reserved until their migration phases; do not generate unsupported objects.
 
 Pattern coordinates are relative offsets around chosen or random origins. Runtime must clip board edges, deduplicate overlapping affected cells, enforce objective protection and validate targets before spending energy. Selection, filters and resolution are explicit. Scope effects to a source character, power slot, cast and unique runtime instance. Never use display names for logic. No new combat-engine behavior is implied by schema validation. Do not design any effect with side-effectful arbitrary code.
 
@@ -27,7 +27,7 @@ Yarrow's Perfect Harmony uses this component at all four mastery levels. This is
 2. 2C: four direct-impact adapters and three legacy healing data profiles are implemented; see [direct impact adapter](impact-components-phase-2c.md).
 3. 2D: five resource adapters and the Hardened Tumblers mastery profile are implemented; see [resource adapter](resource-components-phase-2d.md).
 4. 2E1: five status and formation adapters implemented, see [status adapter](status-components-phase-2e1.md).
-5. 2E2: eight tile-anchored persistent adapters implemented; see [persistent adapter](persistent-components-phase-2e2.md). Additional passive triggers, sacrifices, debts, movement and conditional logic remain reserved.
+5. 2E2: eight tile-anchored persistent adapters implemented; see [persistent adapter](persistent-components-phase-2e2.md). Additional passive triggers, sacrifices, debts, movement and conditional logic remain reserved, except the optional criticalGuard mastery profile described below.
 6. 2F1: runtime semantic validation and paid combat activation bridge implemented; see [activation coordinator](activation-phase-2f1.md). Imported templates are not yet exposed.
 7. 2F2: local JSON import and picker integration implemented; see [generator guide](instant-character-generator.md). Browser smoke test and production roster adoption remain pending.
 
@@ -55,3 +55,9 @@ Undertow and Mind Lance use these sandbox extensions. Production roster unchange
 
 - `heal.retribution` optionally specifies `target: "selectedEnemy"`, `percent` (1–100), and `bypassDefense`. Damage is rounded down from actual HP restored, never potential healing; a full-health self-heal cannot be cast. Target selection and revalidation occur before payment.
 - `trap.count` optionally specifies 1–3 distinct placements per cast, no more than `maxActive`. Clip to free caster slots and ordinary candidate tiles. `effect.kind: "damageAndDrain"` accepts `damage` (1–100) and `drain` (1–30); on an enemy match, drain the fullest non-gray pool (ties by color ID) and deal damage independently of energy available. Existing one-shot, expiration and allied-match rules remain.
+
+## Dual active/passive powers (sandbox I1.16.490)
+
+A mastery may include one optional `passives` entry alongside its paid `effects`: `{"component":"criticalGuard","thresholdPercent":25,"amount":10}`. An equipped, conscious, present caster reduces non-fixed enemy hits to any living ally (including self) strictly below the configured percent of max HP before that hit. The largest eligible reduction applies once; it cannot exceed incoming damage. No energy is spent and no active targeting is needed. The paid effects retain their original prerequisites.
+
+Use `filter.special:"attackOrDefense"` for one pattern that affects both types without including Energy. For strength-only `dampenSpecials`, optional `includeLinked:true` includes ordinary linked Attack/Defense tiles while preserving their links, ownership, and fortification. Other protected objectives, countdowns and persistent anchors remain excluded.

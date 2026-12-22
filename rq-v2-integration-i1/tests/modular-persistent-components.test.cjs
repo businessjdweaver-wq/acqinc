@@ -15,7 +15,7 @@ function setup(){
  threeStarEffects:{interceptRound:new Map()},paint(){},render(){},say(){},float(){},combatSpriteTarget(){},
  crypto:{randomUUID:()=>String(++seq)},livingEnemyLineup:()=>[2,1,0].filter(i=>enemies[i].hp>0),
  damageEnemy:(amount,i)=>hits.push([amount,i]),healHero:(actor,amount)=>{actor.hp=Math.min(actor.max,actor.hp+amount);heals.push(amount);},heal(){},
- heroCountdown:()=>undefined,emitCombatEvent(){},applyPartyHpLoss:(i,damage)=>party[i].hp-=damage,saveHealth(){},finish(){}});
+ heroCountdown:()=>undefined,modularCriticalGuard:(_i,damage)=>damage,emitCombatEvent(){},applyPartyHpLoss:(i,damage)=>party[i].hp-=damage,saveHealth(){},finish(){}});
  vm.runInContext(section('function modularPersistentValid','function threeStarSurvival')+
  section('function refillColor','function create(v,r,c')+
  'function share(hit,i,n,fixedDamage=false){'+section(" const woven=heroCountdown('wovenLife')"," const interception=areaTarget")+'}',ctx);

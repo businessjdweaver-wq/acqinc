@@ -148,7 +148,7 @@
     const duration=' for '+plural(e.duration,'enemy turn');
     const tile=()=>{
       const f=e.filter;
-      let description=f.tileKind==='ordinary'?'ordinary tiles':f.special!=='any'?f.special+' tiles':f.tileKind==='special'||f.owner!=='any'?'special tiles':'tiles';
+      let description=f.tileKind==='ordinary'?'ordinary tiles':f.special!=='any'?(f.special==='attackOrDefense'?'Attack and Defense':f.special)+' tiles':f.tileKind==='special'||f.owner!=='any'?'special tiles':'tiles';
       if(f.owner!=='any')description=owner(f.owner)+' '+description;
       const flags=[];
       if(!f.includeLocked)flags.push('unlocked');
@@ -166,7 +166,7 @@
       case 'unlockTiles':return board('Unlock',e.energyReward?'; gain '+e.energyReward.perTile+' '+e.energyReward.color+' energy per tile actually unlocked':'');
       case 'fortifyTiles':return board('Fortify');
       case 'amplifySpecials':return board('Strengthen',' by '+e.amount);
-      case 'dampenSpecials':return board('Weaken',' by '+e.amount);
+      case 'dampenSpecials':return board('Weaken',' by '+e.amount+(e.includeLinked?' (including enemy-linked tiles)':''));
       case 'createSpecials':return board('Convert',' into '+owner(e.owner)+' '+(e.fortified?'fortified ':'')+e.special+' tiles '+(e.special==='energy'?'(3 energy per match)':'(strength '+e.strength+')'));
       case 'flipSpecials':return board('Convert',' to '+owner(e.owner)+' ownership (Attack and Defense only)');
       case 'damage':return 'Deal '+e.amount+' damage to '+target(e.target)+defense(e.bypassDefense)+'.';
@@ -196,7 +196,12 @@
     }
   }
   function describeModular(power,mastery){
-    return power[5].modularLevels[mastery-1].effects.map(describeModularEffect).join(' ');
+    const level=power[5].modularLevels[mastery-1];
+    const passives=(level.passives||[]).map(p=>{
+      if(p.component==='criticalGuard')return 'Passive · While this hero is conscious and equipped with this power, living allies below '+p.thresholdPercent+'% HP take up to '+p.amount+' less damage from each enemy hit. Strongest guard applies; no energy spent.';
+      throw Error('Unsupported modular passive: '+p.component);
+    });
+    return [...level.effects.map(describeModularEffect),...passives].join(' ');
   }
   function modularPatternPreview(power,mastery){
     const patterns=power[5].modularLevels[mastery-1].effects.filter(e=>e.pattern);

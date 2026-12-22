@@ -146,17 +146,17 @@ function validateBoardComponent(effect){
   return effect;
  }
  require(effect&&Object.prototype.hasOwnProperty.call(BOARD_COMPONENTS,effect.component),'Unsupported board component');
- require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component],...(effect.component==='unlockTiles'&&'energyReward' in effect?['energyReward']:[])]),'Invalid board component fields');
+ require(exact(effect,['component','pattern','filter',...BOARD_COMPONENTS[effect.component],...(effect.component==='unlockTiles'&&'energyReward' in effect?['energyReward']:[]),...(effect.component==='dampenSpecials'&&'includeLinked' in effect?['includeLinked']:[])]),'Invalid board component fields');
  if('energyReward' in effect){const r=effect.energyReward;require(exact(r,['color','perTile'])&&enumOf(r.color,BOARD_COLORS)&&int(r.perTile,1,5),'Invalid unlock energy reward');}
  const p=effect.pattern,f=effect.filter;
  require(exact(p,['center','offsets','centers'])&&enumOf(p.center,['selected','random'])&&int(p.centers,1,8)&&Array.isArray(p.offsets)&&int(p.offsets.length,1,81),'Invalid pattern');
  require(p.offsets.every(o=>exact(o,['x','y'])&&int(o.x,-4,4)&&int(o.y,-4,4))&&new Set(p.offsets.map(o=>o.x+','+o.y)).size===p.offsets.length,'Invalid or duplicate pattern offset');
- require(exact(f,['tileKind','owner','special','includeLocked','includeFortified'])&&enumOf(f.tileKind,['ordinary','special','anyEligible'])&&enumOf(f.owner,['ally','enemy','any'])&&enumOf(f.special,[...BOARD_SPECIALS,'any'])&&bool(f.includeLocked)&&bool(f.includeFortified),'Invalid tile filter');
+ require(exact(f,['tileKind','owner','special','includeLocked','includeFortified'])&&enumOf(f.tileKind,['ordinary','special','anyEligible'])&&enumOf(f.owner,['ally','enemy','any'])&&enumOf(f.special,[...BOARD_SPECIALS,'attackOrDefense','any'])&&bool(f.includeLocked)&&bool(f.includeFortified),'Invalid tile filter');
  require(f.tileKind!=='ordinary'||(f.owner==='any'&&f.special==='any'),'Ordinary tiles have no owner or special type');
  if('color' in effect)require(enumOf(effect.color,BOARD_COLORS),'Unsupported color');
  if('special' in effect)require(enumOf(effect.special,BOARD_SPECIALS),'Unsupported special');
  if('owner' in effect)require(enumOf(effect.owner,['ally','enemy']),'Invalid owner');
- for(const k of ['collectResources','resolveMatches','fortified'])if(k in effect)require(bool(effect[k]),'Invalid '+k);
+ for(const k of ['collectResources','resolveMatches','fortified','includeLinked'])if(k in effect)require(bool(effect[k]),'Invalid '+k);
  for(const k of ['strength','amount'])if(k in effect)require(int(effect[k],1,100),'Invalid '+k);
  if(effect.component==='createSpecials')require(f.tileKind!=='special'&&f.owner==='any'&&f.special==='any','Creation requires ordinary targets');
  if(['amplifySpecials','dampenSpecials','flipSpecials'].includes(effect.component))require(f.tileKind!=='ordinary','Special effect requires special targets');
@@ -207,7 +207,7 @@ function boardComponentFilter(effect,tile,team='player'){
  if(tile.locked&&!f.includeLocked||tile.effectFortified&&!f.includeFortified)return false;
  if(f.tileKind==='ordinary'&&tile.special||f.tileKind==='special'&&!tile.special)return false;
  if(f.owner!=='any'&&tile.specialOwner!==(f.owner==='ally'?team:other))return false;
- return f.special==='any'||tile.special===f.special;
+ return f.special==='any'||tile.special===f.special||(f.special==='attackOrDefense'&&['attack','defense'].includes(tile.special));
 }
 /* Phase 2C: direct impact definitions. Values are explicit per mastery,
    not automatically scaled by this low-level component layer. */

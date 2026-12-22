@@ -1365,7 +1365,7 @@ function modularBoardEligible(t,effect,who){
  if(effect.component==='lockSelectedTiles')return !!t&&ordinaryNewHeroTile(t)&&!alchemistBurns.has(t.r*8+t.c);
  if(!t||alchemistBurns.has(t.r*8+t.c)||!CARD_MECHANICS.boardComponentFilter(effect,t,who))return false;
  const special=t.special;
- if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)))return false;
+ if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)&&!(effect.component==='dampenSpecials'&&effect.includeLinked&&['attack','defense'].includes(special))))return false;
  // Use the same ordinary-tile protection inventory, except for the three
  // generic modifiers that the component filter explicitly permits.
  if(!RQOrdinaryTile({...t,special:null,locked:false,effectFortified:false},ORDINARY_COLOR_COUNT))return false;
@@ -1836,6 +1836,22 @@ function rookInterception(target,hit,singleTarget){
 const merrixDodgeCharges=new Map();let merrixReincarnationReady=false;
 let merrixConfusion=null;
 let enemyMerrixConfusion=null;
+// Passive mastery profiles use the same equipment and current HP as paid powers.
+function modularCriticalGuard(index,hit){
+ if(side!=='enemy'||hit<=0||!combatSandbox||!threeStarSandbox||!partyUsesThreeStar())return hit;
+ const recipient=party[index];if(!recipient||!targetable(recipient))return hit;
+ let blocked=0,source=null;
+ party.forEach((hero,i)=>{
+  if(!targetable(hero)||hero.starTier!==3)return;
+  hero.powers.forEach((power,j)=>{
+   if(power[4]!=='modular-three-star'||!isEquipped(i,j))return;
+   const amount=RQModularCast.criticalGuardReduction(power[5].modularLevels[level(i,j)-1],recipient.hp,recipient.max,hit);
+   if(amount>blocked){blocked=amount;source=power[0];}
+  });
+ });
+ if(blocked){say(source+' (passive) prevents '+blocked+' damage to '+recipient.name+'.');float(combatSpriteTarget('hero',index),'GUARD −'+blocked,'#a9dcff');}
+ return hit-blocked;
+}
 function applyPartyHpLoss(i,hit){
  if(monsterPowerTestParties)return;
  party[i].hp=Math.max(0,party[i].hp-hit);if(merrixReincarnationReady&&party[i].hp===0&&hit>0){party[i].hp=1;merrixReincarnationReady=false;say('Reincarnation restores '+party[i].name+' to 1 HP.');}if(hit>0&&side==='enemy'&&party[i].hp>0){const j=party[i].powers.findIndex(p=>p[4]==='rage-engine');if(j>=0&&isEquipped(i,j))ragePendingDamage.set(i,(ragePendingDamage.get(i)||0)+hit);}
@@ -1859,9 +1875,10 @@ function damageParty(n,{singleTarget=false,areaTarget=null,fixedDamage=false,byp
   const conscious=heroOrder.slice().reverse().filter(k=>targetable(party[k]));
   emitCombatEvent('character-targeted',{index:i,damage:n});
   const shares=RQGrimmHester.splitDamage(hit,woven.reduction,conscious);
-  for(const {index,damage} of shares){
-   applyPartyHpLoss(index,damage);
-   if(damage>0)float(combatSpriteTarget('hero',index),'−'+damage,'#ff7777');
+  for(const share of shares){
+   const {index}=share;share.damage=modularCriticalGuard(index,share.damage);
+   applyPartyHpLoss(index,share.damage);
+   if(share.damage>0)float(combatSpriteTarget('hero',index),'−'+share.damage,'#ff7777');
   }
   
   say((woven.modularId?'Damage Sharing':'Woven Life')+' reduces and distributes '+shares.reduce((sum,share)=>sum+share.damage,0)+' damage across '+shares.length+' allies.');
@@ -1869,6 +1886,7 @@ function damageParty(n,{singleTarget=false,areaTarget=null,fixedDamage=false,byp
  }
  const interception=areaTarget===null?rookInterception(i,hit,singleTarget):null;
  if(interception){i=interception.index;hit=interception.hit;}
+ hit=modularCriticalGuard(i,hit);
  hit=threeStarSurvival(i,hit,areaTarget!==null&&!singleTarget);
  emitCombatEvent('character-targeted',{index:i,damage:interception?hit:n});
  applyPartyHpLoss(i,hit);

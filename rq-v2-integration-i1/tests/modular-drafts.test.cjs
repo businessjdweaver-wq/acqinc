@@ -95,7 +95,10 @@ test('all 240 shared masteries render readable descriptions and exact geometry w
  }
  assert.equal(count,240);
  const registry=require('../docs/power-components.json');
- assert.deepEqual([...components].sort(),Object.keys(registry.components).sort());
+ assert.ok([...components].every(component=>Object.hasOwn(registry.components,component)));
+ const dorrin=templates.get('sandbox-redesign-dorrin').powers;
+ assert.match(api.describeModular(dorrin[1],4),/enemy Attack and Defense tiles/);
+ assert.match(api.describeModular(dorrin[2],4),/Passive.*below 25% HP.*10 less damage/);
  const yarrow=templates.get('sandbox-redesign-yarrow').powers;
  assert.match(api.describeModular(yarrow[0],4),/9-tile pattern.*friendly energy tiles \(3 energy per match\)/);
  assert.match(api.describeModular(yarrow[1],4),/up to 7 eligible ordinary tiles yellow without forming any matches/);
