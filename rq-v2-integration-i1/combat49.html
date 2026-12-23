@@ -1371,10 +1371,15 @@ function modularSwapTileEligible(t){
  if(t.special&&(!['attack','defense','energy'].includes(t.special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)))return false;
  return RQOrdinaryTile({...t,special:null},ORDINARY_COLOR_COUNT);
 }
+function modularHopSourceEligible(t){
+ // Rabbit Hop moves combat tile objects, including locks, fortifications and linked specials.
+ // Fixed scenario objectives and location-bound fire are not movable combat tiles.
+ return !!t&&tiles[t.r*8+t.c]===t&&Number.isInteger(t.v)&&t.v>=0&&t.v<ORDINARY_COLOR_COUNT&&!alchemistBurns.has(t.r*8+t.c)&&!t.towerBrazier&&!t.groveRoot&&!t.grovePetrified&&!t.groveVillager&&!t.sluiceGear&&!t.sluiceWaterlock&&!t.lumberFire&&!t.ashenStationaryFire&&!t.lore&&!t.hay;
+}
 function modularSwapPairEligible(a,b,effect){
- if(a===b||!modularSwapTileEligible(a)||!modularSwapTileEligible(b))return false;
- const dx=Math.abs(a.c-b.c),dy=Math.abs(a.r-b.r);
- return Math.max(dx,dy)<=effect.maxDistance&&(effect.geometry!=='orthogonal'||dx===0||dy===0);
+ if(a===b||!(effect.hop?modularHopSourceEligible(a):modularSwapTileEligible(a))||!modularSwapTileEligible(b))return false;
+ const dx=Math.abs(a.c-b.c),dy=Math.abs(a.r-b.r),distance=Math.max(dx,dy);
+ return distance>=(effect.hop?2:1)&&distance<=effect.maxDistance&&(effect.geometry!=='orthogonal'||dx===0||dy===0);
 }
 function flightTurns(actor){return actor&&targetable(actor)?modularFlight.get(actor)||0:0;}
 function isAirborne(actor){return flightTurns(actor)>0;}
@@ -1642,9 +1647,9 @@ async function applyModularStatus(effect,actorIndex,selection={},random=Math.ran
  if(!plan)return {changed:0,added:0};
  let changed=0,added=0,formationBefore=null;
  if(effect.component==='swapTiles'){
-  const [a,b]=plan.chosen;await swap(a,b);changed=1;
-  say('Swapped the chosen tiles. The normal move is still available.');
-  if(!ended)await resolve('player',swapAttackColor(a,b),a,b);
+  const [a,b]=plan.chosen;await swap(a,b,{allowLockedSource:effect.hop===true});changed=1;
+  say(effect.hop?'Rabbit Hop exchanges the chosen tiles. The normal move is still available.':'Swapped the chosen tiles. The normal move is still available.');
+  if(!ended)await resolve('player',swapAttackColor(a,b),a,b,{hopSource:effect.hop?a:null});
  }else if(effect.component==='matchStrike'){
   modularMatchStrike.set(plan.actor,{perMatch:effect.perMatch,cap:effect.cap});changed=1;
   say(plan.actor.name+' prepares radiant damage for the next successful normal move.');
@@ -3007,8 +3012,8 @@ function charge(i,n,who,{refund=false}={}){
   n=generatedEnergyAmount(n);
  }
  if(!n)return;let pool=who==='player'?energy:enemyEnergy;pool[i]+=n;render();if(who==='player'){document.querySelectorAll('[data-p]').forEach(b=>{let [a,j]=b.dataset.p.split('-').map(Number);if(party[a].powers[j][1]===i){b.classList.add('pulse');setTimeout(()=>b.classList.remove('pulse'),700);}});let el=document.querySelector('[data-resource="'+i+'"]');if(el){el.classList.add('pulse');setTimeout(()=>el.classList.remove('pulse'),700);}}say((who==='player'?'You':'Challenge')+' gain '+n+' '+labels[i]+' energy.');}
-async function swap(a,b){if((a?.ashenStationaryFire)||(b?.ashenStationaryFire)||a?.locked||b?.locked||(sluiceMode&&(a?.sluiceGear||b?.sluiceGear)))return;let ia=tiles.indexOf(a),ib=tiles.indexOf(b);[tiles[ia],tiles[ib]]=[b,a];let r=a.r,c=a.c;a.r=b.r;a.c=b.c;b.r=r;b.c=c;place(a);place(b);await wait(350);}
-async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clearMatchFourLines=true}={}){const dreadBudget={remaining:who==='enemy'?40:24};let extra=false,depth=0,createdBonus=null,towerDisruptedThisMove=false;while(!ended&&depth<15){let info=matchInfo();if(!info.all.length)break;if(who==='player')astralTurnMatches+=info.components?.length||1;else enemyAstralMatches+=info.components?.length||1;depth++;if(info.five){extra=true;banner('MATCH FIVE · EXTRA TURN!');}if(depth===1){
+async function swap(a,b,{allowLockedSource=false}={}){if((a?.ashenStationaryFire)||(b?.ashenStationaryFire)||(!allowLockedSource&&a?.locked)||b?.locked||(sluiceMode&&(a?.sluiceGear||b?.sluiceGear)))return;let ia=tiles.indexOf(a),ib=tiles.indexOf(b);[tiles[ia],tiles[ib]]=[b,a];let r=a.r,c=a.c;a.r=b.r;a.c=b.c;b.r=r;b.c=c;place(a);place(b);await wait(350);}
+async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clearMatchFourLines=true,hopSource=null}={}){const dreadBudget={remaining:who==='enemy'?40:24};let extra=false,depth=0,createdBonus=null,towerDisruptedThisMove=false;while(!ended&&depth<15){let info=matchInfo();if(!info.all.length)break;if(who==='player')astralTurnMatches+=info.components?.length||1;else enemyAstralMatches+=info.components?.length||1;depth++;if(info.five){extra=true;banner('MATCH FIVE · EXTRA TURN!');}if(depth===1){
  // The first-selected tile is normally the moved tile. If only the
  // second-selected tile participates in the match, use that instead.
  const triggeringTile=[anchor,otherSwapTile].find(t=>t&&info.all.includes(t));
@@ -3017,7 +3022,10 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
  const qualifiesFour=group&&(group.length>=4);
  if(qualifiesFive)createdBonus={tile:triggeringTile,kind:'wild'};
 }
- const bound=new Set(info.all.filter(breakableLock));
+ // Only the moved tile in the hop's first actual match bypasses lock/armor; unrelated tiles and cascades keep normal rules.
+ const consumedHop=depth===1&&info.all.includes(hopSource)?hopSource:null;
+ if(consumedHop&&createdBonus?.tile===consumedHop)createdBonus=null;
+ const bound=new Set(info.all.filter(t=>t!==consumedHop&&breakableLock(t)));
  let matched=info.all.filter(t=>!bound.has(t));
  for(const t of matched){
  if(t.merrixProtection){delete t.merrixProtection;paint(t);}
@@ -3031,7 +3039,7 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
  say((who==='player'?'Player':'Guardian')+' matches '+matched.length+' tiles'+(depth>1?' · cascade '+depth:'')+(info.five?' · bonus turn!':''));[...matched,...lineClears].forEach(t=>{if(!(t.lore&&t.loreFortified)&&!t.effectFortified)t.el.classList.add('pop');});await wait(300);
  [...matched,...lineClears].forEach(t=>{
   t.el.classList.remove('pop');
-  if(createdBonus&&t===createdBonus.tile&&!(t.lore&&t.loreFortified)&&!t.effectFortified&&!t.groveVillager&&depth===1&&ordinaryNewHeroTile(t.lore?{...t,lore:false}:t)){
+  if(t!==consumedHop&&createdBonus&&t===createdBonus.tile&&!(t.lore&&t.loreFortified)&&!t.effectFortified&&!t.groveVillager&&depth===1&&ordinaryNewHeroTile(t.lore?{...t,lore:false}:t)){
    t.special=createdBonus.kind;t.specialOwner=who;t.bonusNew=true;
    // A lore tile converted into a wild gem is no longer a moving manuscript.
    if(t.lore){t.lore=false;t.loreTimer=0;t.loreLockTimer=0;t.loreUnlocked=false;t.loreFortified=false;t.loreCracked=false;t.loreJustCracked=false;t.loreHits=0;t.locked=false;loreLeft=Math.max(0,loreLeft-1);say('The manuscript transforms into a stationary wild gem.');}
@@ -3040,7 +3048,7 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
    if(depth===1)say('✧ Wild gem formed at the match-five convergence.');
    return;
   }
-  if(t.effectFortified){t.effectFortified=false;paint(t);say('Tile fortification absorbs the first destruction hit.');return;}
+  if(t!==consumedHop&&t.effectFortified){t.effectFortified=false;paint(t);say('Tile fortification absorbs the first destruction hit.');return;}
   if(loreMode&&t.lore&&t.loreJustCracked)return;
   if(loreMode&&t.lore&&t.loreFortified){t.loreFortified=false;t.loreLockTimer=0;t.loreHits=1;t.loreTimer=0;t.loreCracked=true;t.loreJustCracked=true;paint(t);t.el.classList.add('lore-crack');setTimeout(()=>t.el.classList.remove('lore-crack'),700);say('Fortification cracks! The same-colored manuscript remains for a later match.');return;}
   if(puzzleMode&&t.hay){hayLeft--;say('Gathered a haystack! '+hayLeft+' remain.');}
@@ -6421,9 +6429,9 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
   if(selection.selectedAlly===null)return null;
  }
  if(effect.component==='swapTiles'){
-  const first=await chooseThreeStarTile('Choose the first tile to swap.',t=>tiles.some(other=>modularSwapPairEligible(t,other,effect)));
+  const first=await chooseThreeStarTile(effect.hop?'Choose a tile to hop (locked and special tiles allowed).':'Choose the first tile to swap.',t=>tiles.some(other=>modularSwapPairEligible(t,other,effect)));
   if(!first)return null;
-  const second=await chooseThreeStarTile('Choose the second tile within '+effect.maxDistance+' space(s)'+(effect.geometry==='orthogonal'?' in the same row or column.':'.'),t=>modularSwapPairEligible(first,t,effect),[first]);
+  const second=await chooseThreeStarTile((effect.hop?'Choose an unlocked, eligible landing tile 2–':'Choose the second tile within ')+effect.maxDistance+' space(s)'+(effect.geometry==='orthogonal'?' in the same row or column.':'.'),t=>modularSwapPairEligible(first,t,effect),[first]);
   if(!second)return null;
   selection.tiles=[first,second];
  }
