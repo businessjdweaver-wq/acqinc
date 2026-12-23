@@ -1682,10 +1682,10 @@ async function applyModularStatus(effect,actorIndex,selection={},random=Math.ran
   paint(t);changed=1;
  }else if(effect.component==='trap'){
   const e=effect.effect;
-  for(const t of plan.chosen){const trap=placeCardTrap(t,{id:'modular-'+crypto.randomUUID(),owner:'player',triggerTeam:'enemy',
-   effect:e.kind==='damageAndDrain'?{type:'modular-damage-drain',damage:e.damage,drain:e.drain}:e.kind==='damage'?{type:'modular-damage',amount:e.amount}:{type:'modular-drain',color:labels.indexOf(e.color),amount:e.amount},charges:1});
+  for(const t of plan.chosen){const trap=placeCardTrap(t,{id:'modular-'+crypto.randomUUID(),owner:'player',triggerTeam:e.playerMatchDamage?'either':'enemy',
+   effect:e.kind==='damageAndDrain'?{type:'modular-damage-drain',damage:e.damage,drain:e.drain,...(e.playerMatchDamage?{playerMatchDamage:e.playerMatchDamage}:{})}:e.kind==='damage'?{type:'modular-damage',amount:e.amount}:{type:'modular-drain',color:labels.indexOf(e.color),amount:e.amount},charges:1});
    trap.duration=effect.duration;trap.modularOwner=actorIndex;paint(t);changed++;}
-  say(changed+' concealed trap(s) placed for '+effect.duration+' enemy turns.');
+  say(changed+' concealed trap(s) placed'+(effect.duration===null?' until triggered or removed.':' for '+effect.duration+' enemy turns.'));
  }
  render();
  if(effect.component==='formationMove'&&changed&&!plan.fallbackStunRounds){
@@ -1720,10 +1720,15 @@ function resolveHiddenTrapMatches(matched,who,dreadBudget){
  for(const event of events){
   const effect=event.effect||{};
   if(effect.type==='modular-damage-drain'){
-   if(ended||event.owner!=='player'||event.targetTeam!=='enemy')continue;
+   if(ended||event.owner!=='player')continue;
+   if(event.targetTeam==='player'){
+    if(effect.playerMatchDamage){say('Snare activated by allied match: '+effect.playerMatchDamage+' damage, no energy drained.');damageEnemy(effect.playerMatchDamage);render();}
+    continue;
+   }
+   if(event.targetTeam!=='enemy')continue;
    const color=cardResourceColor('enemy','best',[0,1,2,3,4,6]);
    const removed=color===null?0:-CARD_MECHANICS.changeResource(enemyEnergy,color,-effect.drain).delta;
-   say('Snare: '+effect.damage+' damage and '+removed+(removed?' '+labels[color]:'')+' enemy energy drained.');damageEnemy(effect.damage);render();
+   say('Snare: '+effect.damage+' damage and '+removed+(removed?' '+labels[color]:'')+' enemy energy drained.');damageEnemy(effect.damage);render();continue;
   }else if(effect.type==='modular-damage'||effect.type==='modular-drain'){
    if(ended||event.owner!=='player'||event.targetTeam!=='enemy')continue;
    const amount=Math.max(0,Number(effect.amount)||0);
@@ -1792,7 +1797,7 @@ function showBlightDrain(result,enemyCast=false,{title='Withering Blight',summar
  panel.style.cssText='position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:30;pointer-events:none;background:#142033f5;border:1px solid #91a3bc;border-radius:10px;padding:8px 12px;color:white;text-align:center;box-shadow:0 4px 14px #0009;width:max-content;max-width:92%;transition:opacity .3s';
  const heading=document.createElement('b');heading.textContent=(enemyCast?'Enemy ':'')+title;panel.append(heading);
  const row=document.createElement('div');row.style.cssText='display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:6px 0';
- for(const d of result.drains){const item=document.createElement('span');item.style.cssText='display:inline-flex;align-items:center;gap:4px;font-weight:900;font-size:15px';const swatch=document.createElement('span');swatch.style.cssText='width:14px;height:14px;border:1px solid #ffffff88;border-radius:3px;background:'+C[d.color];item.append(swatch,document.createTextNode('−'+d.destroyed+' '+labels[d.color]));row.append(item);}
+ for(const d of result.drains){const item=document.createElement('span');item.style.cssText='display:inline-flex;align-items:center;gap:4px;font-weight:900;font-size:15px';const swatch=document.createElement('span');swatch.style.cssText='width:14px;height:14px;border:1px solid #ffffff88;border-radius:3px;background:'+C[d.color];item.append(swatch,document.createTextNode('−'+d.destroyed+' '+labels[d.color]+(d.before!==undefined?' ('+d.before+' → '+d.after+')':'')));row.append(item);}
  panel.append(row);const total=document.createElement('small');total.textContent=summary??(result.destroyed+' energy drained · '+result.damage+' damage');panel.append(total);zone.append(panel);
  setTimeout(()=>{panel.style.opacity='0';setTimeout(()=>panel.remove(),320);},1800);
 }
@@ -2971,12 +2976,18 @@ function planModularResource(effect,actorIndex,selection={},allyPool=energy,allo
  if(!plan.debits.length&&!plan.credits.length&&!plan.points&&!(allowEmptyDrain&&effect.component==='resourceDrain'&&!effect.reward)&&!(effect.component==='resourceDrain'&&effect.reward?.kind==='heal'&&effect.reward.baseAmount>0))return null;
  return plan;
 }
+function resourceDrainPreview(effect,plan,pool){
+ const rows=plan.debits.filter(d=>d.team==='enemy').map(d=>({color:d.color,before:pool[d.color],after:pool[d.color]-d.amount,amount:d.amount}));
+ const damage=effect.reward?.kind==='damage'?CARD_MECHANICS.resourceReward(effect.reward,plan.points)?.amount||0:0;
+ return {rows,damage,text:rows.map(d=>labels[d.color]+': '+d.before+' → '+d.after+' (−'+d.amount+')').join('\n')+'\nTotal: '+plan.points+' energy drained · '+damage+' raw damage before mitigation.'};
+}
 async function applyModularResource(effect,actorIndex,selection={},powerName='Resource drain',allowEmptyDrain=false){
  const plan=planModularResource(effect,actorIndex,selection,energy,allowEmptyDrain);
  const result={spent:0,removed:0,gained:0,points:0,impact:null};
  if(!plan)return result;
  if(allowEmptyDrain&&effect.component==='resourceDrain'&&!effect.reward&&!plan.debits.length){say(powerName+': no enemy energy available for the bonus drain.');return {...result,optionalNoop:true};}
- const removedByColor=new Map();
+ const removedByColor=new Map(),preview=effect.roundUp&&effect.reward?.kind==='damage'?resourceDrainPreview(effect,plan,enemyEnergy):null;
+ const impactTarget=preview?enemies[selection.selectedEnemy]:null,beforeHp=impactTarget?.hp;
  // Plan and debit synchronously; actual removed quantities, not requested
  // amounts, determine any resource-drain payoff.
  for(const debit of plan.debits){
@@ -3001,9 +3012,10 @@ async function applyModularResource(effect,actorIndex,selection={},powerName='Re
  render();
  if(result.removed>0){
   const drains=[...removedByColor].filter(([,amount])=>amount>0).map(([color,destroyed])=>({color,destroyed}));
-  const summary=result.removed+' enemy energy drained'+(effect.component==='transferEnergy'?' · '+result.gained+' gained':'');
-  showBlightDrain({drains,destroyed:result.removed},false,{title:powerName,summary});
-  say(powerName+': '+summary+' ('+drains.map(d=>d.destroyed+' '+labels[d.color]).join(', ')+').');
+  const actualHP=impactTarget?Math.max(0,beforeHp-impactTarget.hp):null;
+  const summary=result.removed+' enemy energy drained'+(effect.component==='transferEnergy'?' · '+result.gained+' gained':'')+(preview?' · '+preview.damage+' raw damage'+(actualHP!==null?' · '+actualHP+' HP lost':''):'');
+  showBlightDrain({drains:preview?drains.map(d=>({...d,before:preview.rows.find(r=>r.color===d.color)?.before,after:enemyEnergy[d.color]})):drains,destroyed:result.removed},false,{title:powerName,summary});
+  say(powerName+': '+summary+' ('+drains.map(d=>preview?labels[d.color]+' '+preview.rows.find(r=>r.color===d.color)?.before+' → '+enemyEnergy[d.color]:d.destroyed+' '+labels[d.color]).join(', ')+').');
  }
  return result;
 }
@@ -4767,7 +4779,7 @@ function openSpecialTileModal(t){
  else if(t.smoke){const count=tiles.filter(x=>x?.smoke).length;title.textContent='☁ Smoke defense';body.textContent='Selected cloud: 1 defense. Board-wide smoke defense: '+count+' ('+count+' clouds × 1). Smoke disappears when its tile is matched.';}
  else if(t.special){const energyTile=tileMatchEnergy(t)>1,owner=t.specialOwner==='enemy'?'enemy':'player',group=tiles.filter(x=>(energyTile?tileMatchEnergy(x)>1:x?.special===t.special)&&(x.specialOwner==='enemy'?'enemy':'player')===owner),value=tileDisplayStrength(t),total=group.reduce((n,x)=>n+(x.locked?0:tileDisplayStrength(x)),0);title.textContent=(owner==='enemy'?'Enemy ':'Ally ')+(energyTile?'energy':t.special)+' tile';body.textContent=energyTile?'Selected tile: '+value+' '+labels[t.v]+' energy when matched. Board-wide '+(owner==='enemy'?'enemy':'ally')+' energy tile value: '+total+' across '+group.length+' tile(s).':'Selected strength: '+value+'. Board-wide '+t.special+' strength: '+total+' across '+group.length+' tile(s).';}
  else if(t.trap>0){const friendly=t.trapOwner==='player';title.textContent=storeMode?'🪙 Countdown Fee':friendly?'Friendly · Spike Trap':'Enemy · Countdown Complication';body.textContent=storeMode?'Expires in '+t.trap+' turn(s). When it reaches zero, the shopkeeper steals 2 or 3 energy from up to three resource colors. Match the tile to remove it before activation.':friendly?'Friendly spike trap: '+t.trap+' turn(s) remaining. It triggers when an enemy matches the tile; if its countdown expires first, it disappears without triggering.':(t.locked?'Countdown paused while locked. ':'')+t.trap+' enemy turn(s) remaining. At zero, it deals '+trapDamage(t)+' incoming damage (before mitigation) to your front hero'+(t.thornclawFire&&!adventurePreview?' and sets a village building ablaze':'')+'. Match the tile before expiration to prevent activation.';if(Number.isInteger(t.linkedEnemy))body.textContent+=' Linked to '+(enemies[t.linkedEnemy]?.name||'an enemy')+'; removed when that enemy is defeated.';else if(!friendly)body.textContent+=' This hazard is independent of enemy defeat.';}
- else if(t.hiddenTrap?.owner==='player'&&t.hiddenTrap.effect?.type==='modular-damage-drain'){const trap=t.hiddenTrap;title.textContent='Concealed snare';body.textContent=trap.duration+' enemy turns remaining. Enemy match: '+trap.effect.damage+' damage and drain up to '+trap.effect.drain+' energy from the enemy’s fullest non-gray pool. Allied match or expiry removes the trap without triggering.';}
+ else if(t.hiddenTrap?.owner==='player'&&t.hiddenTrap.effect?.type==='modular-damage-drain'){const trap=t.hiddenTrap;title.textContent='Concealed snare';body.textContent=(trap.duration===null?'Persists until triggered or removed. ':trap.duration+' enemy turns remaining. ')+'Enemy match: '+trap.effect.damage+' damage and drain up to '+trap.effect.drain+' energy from the enemy’s fullest non-gray pool. '+(trap.effect.playerMatchDamage?'Allied match: '+trap.effect.playerMatchDamage+' damage, no energy drained.':'Allied match removes the trap without triggering.');}
  else if(t.effectFortified||t.fortified){title.textContent='Fortified tile';body.textContent='Fortification absorbs the first destruction hit. This is not a defense tile and does not provide party-wide damage reduction.';}
  else {const effects=[['corvinEcho','Echo of Terror'],['sporeSlumber','Spore of Slumber'],['sporeBloom','Spore Bloom'],['lumberFire','Fire'],['sluiceGear','Gear'],['sluiceWaterlock','Water lock'],['groveRoot','Root'],['groveVillager','Villager'],['towerBrazier','Brazier'],['trap','Countdown Hazard'],['rat','Rat'],['lore','Lore'],['hay','Hay'],['hiddenTrap','Hidden trap']];const effect=effects.find(([key])=>t[key]);title.textContent=effect?effect[1]:t.locked?'🔒 Locked tile':'Special tile';body.textContent=(effect?'Special tile at row '+(t.r+1)+', column '+(t.c+1)+'.':t.locked?'This tile is fixed in place. '+(t.monsterTemporaryLock?'The enemy lock expires automatically.':'An eligible unlock power can remove the lock.'):'Special tile at row '+(t.r+1)+', column '+(t.c+1)+'.');if(effect&&t.locked)body.textContent+=' This tile is locked.';}
  if(breakableLock(t))body.textContent+=' '+(globalThis.RQLockVisuals?.describe(t)||'Locked. Effects paused.');
@@ -6420,7 +6432,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
    if(selected)selection[hostile?'selectedEnemy':'selectedAlly']=answer.id;
   }
   if((target==='selectedEnemy'||effect.retribution?.target==='selectedEnemy')&&effect.component!=='formationMove'){
-  selection.selectedEnemy=await choose(enemies,(a,id)=>targetable(a)&&(effect.component!=='stun'||livingEnemyLineup().indexOf(id)<effect.maxRank),effect.component==='stun'?'Choose an enemy to stun for '+effect.rounds+' enemy turn(s).':'Choose an enemy for '+power[0]+'.');
+  selection.selectedEnemy=await choose(enemies,(a,id)=>targetable(a)&&(effect.component!=='stun'||livingEnemyLineup().indexOf(id)<effect.maxRank),effect.component==='stun'?'Choose an enemy to stun for '+effect.rounds+' enemy turn(s).':effect.component==='resourceDrain'&&effect.roundUp?'Choose an enemy for '+power[0]+'.\nProjected enemy energy change:\n'+resourceDrainPreview(effect,CARD_MECHANICS.planResourceComponent(effect,energy,enemyEnergy),enemyEnergy).text:'Choose an enemy for '+power[0]+'.');
   if(selection.selectedEnemy===null)return null;
  }
  if((target==='selectedAlly'&&effect.component!=='formationMove')||effect.component==='intercept'){
