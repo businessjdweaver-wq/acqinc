@@ -19,7 +19,7 @@ function setup(){
   wait:async()=>{},banner(){},setTimeout:fn=>fn(),crypto:{randomUUID:()=>String(++seq)}});
  vm.runInContext(section('function livingEnemyLineup(){','function rookPowerHasTarget')+
   section('function changeHeroFormation(i,j,insert=false){','function moveHero(')+
-  section('function applyEnemyStun(index,rounds){','function cardResourceColor(')+
+  section('function applyEnemyStun(index,rounds){','function refillColor(')+
   section('async function tickTraps(extendedOnly=false){','function trapDamage(')+
   section('let watcherActivationThisTurn=false;','function tickAsterAura('),ctx);
  return {ctx,party,enemies,tiles,hits,callouts,logs,apply:(e,sel={},actor=0,rng)=>ctx.applyModularStatus(e,actor,sel,rng),plan:(e,sel={},actor=0)=>ctx.planModularStatus(e,actor,sel)};
@@ -112,4 +112,18 @@ test('strict definitions and invalid selections do not mutate',async()=>{
  await assert.rejects(s.apply(trap({kind:'drain',amount:31,color:'red'})),/Invalid trap/);
  await assert.rejects(s.apply(stun(6)),/Invalid stun/);
  assert.equal(s.ctx.druidStuns.size,0);assert.equal(s.tiles.some(t=>t.special||t.hiddenTrap),false);
+});
+
+test('Whispering Snare persists through enemy ticks, fires on either match once, and drains only on enemy match',async()=>{
+ const s=setup(),power=require('../content/three-star-redesign-drafts.json').find(c=>c.spriteKey==='umber').powers[1],e=power.levels[3].effects[0];
+ assert.deepEqual(power.levels.map(l=>l.effects[0].effect.damage),[14,16,18,20]);
+ assert.deepEqual(power.levels.map(l=>l.effects[0].effect.playerMatchDamage),[7,8,9,10]);
+ const [a,b,c,d]=s.tiles;assert.equal((await s.apply(e,{tiles:[a,b,c]})).changed,3);
+ assert.equal(a.hiddenTrap.duration,null);assert.equal(s.plan(e,{tiles:[d]}),null);
+ for(let i=0;i<10;i++)await s.ctx.tickTraps();
+ assert.ok(a.hiddenTrap&&b.hiddenTrap&&c.hiddenTrap);assert.equal(a.hiddenTrap.duration,null);
+ const before=s.ctx.enemyEnergy.slice();
+ s.ctx.resolveHiddenTrapMatches([a,a],'player',{remaining:24});assert.deepEqual(s.hits,[10]);assert.deepEqual(s.ctx.enemyEnergy,before);assert.equal(a.hiddenTrap,undefined);
+ s.ctx.resolveHiddenTrapMatches([b,b],'enemy',{remaining:24});assert.deepEqual(s.hits,[10,20]);assert.equal(s.ctx.enemyEnergy[0],0);assert.equal(b.hiddenTrap,undefined);assert.ok(c.hiddenTrap);
+ assert.throws(()=>card.validateStatusComponent({...e,effect:{...e.effect,playerMatchDamage:20}}),/Invalid compound trap effect/);
 });

@@ -98,3 +98,20 @@ test('Life Elixir drains at least one from each nonempty selected pool and heals
  for(const a of s.party)a.hp=a.max;
  assert.equal(s.plan(e),null);
 });
+
+test('Soul Extraction rounds each positive pool up, previews the exact drain, and reports actual HP loss',async()=>{
+ const s=setup(),power=require('../content/three-star-redesign-drafts.json').find(c=>c.spriteKey==='umber').powers[0];
+ assert.deepEqual(power.levels.map(l=>l.effects[0].poolCount),[2,3,4,6]);
+ const e=power.levels[3].effects[0];s.enemyEnergy.splice(0,7,3,1,2,1,3,90,0);
+ const before=s.enemyEnergy.slice(),plan=card.planResourceComponent(e,s.energy,s.enemyEnergy);
+ assert.equal(plan.points,7);assert.deepEqual(s.enemyEnergy,before);
+ const preview=s.ctx.resourceDrainPreview(e,plan,s.enemyEnergy);
+ assert.match(preview.text,/red: 3 → 1/);assert.match(preview.text,/35 raw damage/);
+ const result=await s.apply(e,{selectedEnemy:0});
+ assert.equal(result.removed,7);assert.deepEqual(s.enemyEnergy,[1,0,1,0,1,90,0]);
+ assert.equal(s.hits[0].amount,35);assert.match(s.logs.join(' '),/35 HP lost/);
+ assert.match(s.logs.join(' '),/red 3 → 1/);
+ const all=[100,100,100,100,100,90,100];assert.equal(card.planResourceComponent(e,s.energy,all).points,20);
+ const {roundUp,...old}=e;assert.equal(card.planResourceComponent(old,s.energy,before).points,3);
+ assert.throws(()=>card.validateResourceComponent({...e,mode:'fixed'}),/Invalid resource drain/);
+});

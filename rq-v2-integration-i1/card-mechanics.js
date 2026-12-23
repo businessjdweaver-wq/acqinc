@@ -321,7 +321,7 @@ function validateResourceComponent(e){
   case 'generateEnergy':
    require(exact(e,[...common,'perPool'])&&int(e.perPool,1,30),'Invalid energy per pool');break;
   case 'resourceDrain':
-   require(exact(e,[...common,'mode','amount','cap',...(Object.prototype.hasOwnProperty.call(e,'reward')?['reward']:[]),...('minPerPool' in e?['minPerPool']:[])])&&['fixed','percent'].includes(e.mode)&&(!('minPerPool' in e)||e.mode==='percent'&&int(e.minPerPool,1,30))&&int(e.amount,1,e.mode==='percent'?100:30)&&int(e.cap,1,180),'Invalid resource drain');
+   require(exact(e,[...common,'mode','amount','cap',...(Object.prototype.hasOwnProperty.call(e,'reward')?['reward']:[]),...('minPerPool' in e?['minPerPool']:[]),...('roundUp' in e?['roundUp']:[])])&&['fixed','percent'].includes(e.mode)&&(!('roundUp' in e)||e.mode==='percent'&&e.roundUp===true)&&(!('minPerPool' in e)||e.mode==='percent'&&int(e.minPerPool,1,30))&&int(e.amount,1,e.mode==='percent'?100:30)&&int(e.cap,1,180),'Invalid resource drain');
    if(Object.prototype.hasOwnProperty.call(e,'reward'))reward(e.reward);break;
   case 'resourceImpact':
    require(exact(e,[...common,'poolOwner','reward'])&&['ally','enemy'].includes(e.poolOwner),'Invalid resource owner');
@@ -342,14 +342,15 @@ function planResourceComponent(e,ally,enemy){
  const source=e.component==='generateEnergy'||e.component==='resourceImpact'&&e.poolOwner==='ally'?ally:enemy;
  const positiveOnly=e.component!=='generateEnergy';
  let ids=rankResourcePools(source,e.colors.map(c=>ENERGY_COLOR_IDS[c]),e.selection,{positiveOnly});
- if(e.component==='resourceDrain'&&e.mode==='percent'||e.component==='transferEnergy'&&e.percent!==undefined)ids=ids.filter(i=>Math.max(e.minPerPool??0,Math.floor(source[i]*(e.percent??e.amount)/100))>0);
+ const roundPercent=e.roundUp?Math.ceil:Math.floor;
+ if(e.component==='resourceDrain'&&e.mode==='percent'||e.component==='transferEnergy'&&e.percent!==undefined)ids=ids.filter(i=>Math.max(e.minPerPool??0,roundPercent(source[i]*(e.percent??e.amount)/100))>0);
  ids=ids.slice(0,e.poolCount);
  const plan={debits:[],credits:[],points:0};
  let remaining=e.component==='resourceDrain'?e.cap:Infinity;
  for(const color of ids){
   if(e.component==='generateEnergy'){plan.credits.push({color,amount:e.perPool});continue;}
   if(e.component==='resourceImpact'){plan.points+=source[color];continue;}
-  const asked=e.component==='transferEnergy'?(e.percent===undefined?e.perPool:Math.floor(source[color]*e.percent/100)):e.mode==='percent'?Math.max(e.minPerPool??0,Math.floor(source[color]*e.amount/100)):e.amount;
+  const asked=e.component==='transferEnergy'?(e.percent===undefined?e.perPool:Math.floor(source[color]*e.percent/100)):e.mode==='percent'?Math.max(e.minPerPool??0,roundPercent(source[color]*e.amount/100)):e.amount;
   const amount=Math.min(source[color],asked,remaining);
   if(amount<=0)continue;
   plan.debits.push({team:'enemy',color,amount});plan.points+=amount;remaining-=amount;
@@ -383,9 +384,9 @@ function validateStatusComponent(e){
   case 'counterspell':require(exact(e,['component','placement','color','fortified'])&&placement(e.placement)&&color(e.color)&&typeof e.fortified==='boolean','Invalid counterspell component');break;
   case 'trap':{
    const hasCount=Object.prototype.hasOwnProperty.call(e,'count');
-   require(exact(e,['component','placement','duration','maxActive','effect',...(hasCount?['count']:[])])&&placement(e.placement)&&int(e.duration,1,6)&&int(e.maxActive,1,3)&&(!hasCount||int(e.count,1,e.maxActive)),'Invalid trap component');
+   require(exact(e,['component','placement','duration','maxActive','effect',...(hasCount?['count']:[])])&&placement(e.placement)&&(e.duration===null||int(e.duration,1,6))&&int(e.maxActive,1,3)&&(!hasCount||int(e.count,1,e.maxActive)),'Invalid trap component');
    const t=e.effect;
-   if(t?.kind==='damageAndDrain')require(exact(t,['kind','damage','drain'])&&int(t.damage,1,100)&&int(t.drain,1,30),'Invalid compound trap effect');
+   if(t?.kind==='damageAndDrain')require(exact(t,['kind','damage','drain',...('playerMatchDamage' in t?['playerMatchDamage']:[])])&&int(t.damage,1,100)&&int(t.drain,1,30)&&(!('playerMatchDamage' in t)||int(t.playerMatchDamage,1,t.damage-1)),'Invalid compound trap effect');
    else {require(exact(t,['kind','amount',...(t?.kind==='drain'?['color']:[])])&&['damage','drain'].includes(t.kind)&&int(t.amount,1,t.kind==='damage'?100:30),'Invalid trap effect');
    if(t.kind==='drain')require(color(t.color),'Invalid trap color');}break;
   }
@@ -446,7 +447,7 @@ function triggerTraps(matchedTiles,actingTeam){
  const fired=[];
  for(const tile of matchedTiles){
   const trap=tile?.hiddenTrap;
-  if(!trap||trap.triggerTeam!==actingTeam||trap.trigger!=='matched'||trap.charges<=0)continue;
+  if(!trap||(trap.triggerTeam!==actingTeam&&trap.triggerTeam!=='either')||trap.trigger!=='matched'||trap.charges<=0)continue;
   trap.charges--;
   fired.push({trapId:trap.id,owner:trap.owner,targetTeam:actingTeam,effect:{...trap.effect}});
   if(!trap.charges)delete tile.hiddenTrap;
