@@ -17,7 +17,7 @@ function setup(suppression=0){
   damageEnemy:(amount,id,opts)=>{hits.push({amount,id,opts});enemies[0].hp-=amount;},
   document:{querySelectorAll:()=>[],querySelector:()=>null},labels:['red','yellow','blue','purple','green','gray','ivory'],
   render(){},saveHealth(){},float(){},combatSpriteTarget(){},showBlightDrain(){},say:s=>logs.push(s)});
- vm.runInContext(section('function healHero(target,amount){','let inspectedHeroStrength=')+section('function generatedEnergyAmount(n){','async function swap(a,b)'),ctx);
+ vm.runInContext(section('function healHero(target,amount){','let inspectedHeroStrength=')+section('function generatedEnergyAmount(n){','async function swap(a,b,'),ctx);
  return {ctx,energy,enemyEnergy,party,enemies,hits,logs,apply:(e,sel={})=>ctx.applyModularResource(e,0,sel),plan:(e,sel={})=>ctx.planModularResource(e,0,sel)};
 }
 test('rank order deterministic, emptiest generation includes zero, drains skip empty pools; gray excluded',()=>{

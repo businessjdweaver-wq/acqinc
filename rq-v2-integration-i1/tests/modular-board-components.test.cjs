@@ -180,14 +180,14 @@ test('Stonebinding and Corrosive Reagent opt into enemy-linked targets across ma
  const d=require('../content/three-star-redesign-drafts.json');
  for(const id of ['stonebinding-rune','catalytic-distillation']){
   const p=d.flatMap(a=>a.powers).find(p=>p.id===id);
-  for(const l of p.levels)assert.equal(l.effects[0].includeLinked,true);
+  for(const l of p.levels)assert.equal(l.effects.find(e=>e.component===(id==='stonebinding-rune'?'lockTiles':'dampenSpecials')).includeLinked,true);
  }
  const s=setup(),e=specimen('lockTiles',{includeLinked:true},{includeFortified:true});
  Object.assign(s.tiles[0],{special:'attack',specialOwner:'enemy',linkedEnemy:0,specialStrength:3});
  assert.equal((await s.run(e)).changed,1);assert.equal(s.tiles[0].locked,true);assert.equal(s.tiles[0].linkedEnemy,0);
 });
 
-test('Stonebinding pauses a stripped enemy countdown until Hale releases it',async()=>{
+test('Stonebinding pauses a stripped enemy countdown until an unlock effect releases it',async()=>{
  const s=setup(),ledger=require('../enemy-powers.js').createStatusLedger(),owner=s.enemies[0];
  owner.hp=10;
  const t=s.tiles[0];Object.assign(t,{monsterCountdownName:'Charge',effectFortified:true});
@@ -202,7 +202,7 @@ test('Stonebinding pauses a stripped enemy countdown until Hale releases it',asy
  assert.equal(t.lockStyle,'stone');assert.equal(t.locked,true);
  await ledger.advance();assert.equal(ledger.active('countdown',t)[0].remaining,2);
  assert.equal(s.tileEffect(t,{type:'fortify'}),false);
- const unlock=roster.find(c=>c.spriteKey==='hale').powers.flatMap(p=>p.levels[3].effects).find(e=>e.component==='unlockTiles');
+ const unlock={component:'unlockTiles',pattern:{center:'selected',centers:1,offsets:[{x:0,y:0}]},filter:{tileKind:'anyEligible',owner:'any',special:'any',includeLocked:true,includeFortified:true}};
  await s.run(unlock);assert.equal(t.locked,false);
  await ledger.advance();assert.equal(ledger.active('countdown',t)[0].remaining,1);
  assert.equal(s.tileEffect(t,{type:'fortify'}),true);
