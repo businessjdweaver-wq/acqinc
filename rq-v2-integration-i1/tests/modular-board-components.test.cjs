@@ -208,3 +208,38 @@ test('Stonebinding pauses a stripped enemy countdown until an unlock effect rele
  assert.equal(s.tileEffect(t,{type:'fortify'}),true);
  assert.equal(s.tileEffect(t,{type:'lock'}),false);
 });
+
+test('Turncoat Gambit captures eligible linked red Attack tiles at every mastery without changing strength or color',async()=>{
+ const power=require('../content/three-star-redesign-drafts.json').find(c=>c.spriteKey==='nacre-of-reeds').powers.find(p=>p.id==='turncoat-gambit');
+ for(const mastery of power.levels){
+  const s=setup(),e=mastery.effects[0],center={x:5,y:1};
+  const target=s.tiles[13];
+  Object.assign(target,{v:0,special:'attack',specialOwner:'enemy',specialStrength:7,linkedEnemy:0,independent:false});
+  const independent=s.tiles[12];
+  Object.assign(independent,{v:2,special:'attack',specialOwner:'enemy',specialStrength:3,linkedEnemy:null,independent:true});
+  for(const [index,extra] of [[14,{locked:true}],[5,{effectFortified:true}],[21,{special:'defense'}],[4,{special:'energy'}],[6,{specialOwner:'player'}],[20,{threeStarStatus:{}}]]){
+   Object.assign(s.tiles[index],{special:'attack',specialOwner:'enemy',specialStrength:4,linkedEnemy:1,...extra});
+  }
+  assert.equal(mastery.cost,7);
+  assert.equal(e.includeLinked,true);
+  assert.deepEqual(plain(s.plan(e,'player',[center]).map(t=>t.id).sort((a,b)=>a-b)),[13,14]);
+  assert.equal((await s.run(e,'player',[center])).changed,2);
+  assert.deepEqual([target.v,target.special,target.specialOwner,target.specialStrength,target.linkedEnemy,target.independent],[0,'attack','player',7,null,false]);
+  assert.deepEqual([independent.specialOwner,independent.specialStrength,independent.independent],['player',3,false]);
+  for(const index of [14,5,21,4,6,20])assert.equal(s.tiles[index].linkedEnemy,1);
+  assert.equal((await s.run(e,'player',[center])).changed,0);
+  assert.equal(s.calls.length,0,'conversion is not an immediate attack or cascade');
+ }
+});
+test('linked capture is opt-in; other flips and hostile directions are unchanged',async()=>{
+ const s=setup();
+ Object.assign(s.tiles[13],{special:'attack',specialOwner:'enemy',specialStrength:5,linkedEnemy:0});
+ const e=specimen('flipSpecials',{owner:'ally'},{tileKind:'special',owner:'enemy',special:'attack'});
+ const center=[{x:5,y:1}];
+ assert.equal((await s.run(e,'player',center)).changed,0);
+ assert.equal((await s.run({...e,includeLinked:false},'player',center)).changed,0);
+ assert.throws(()=>card.validateBoardComponent({...e,includeLinked:'true'}),/Invalid includeLinked/);
+ assert.equal((await s.run({...e,includeLinked:true,owner:'enemy'},'player',center)).changed,0);
+ assert.equal((await s.run({...e,includeLinked:true},'player',center)).changed,1);
+ assert.equal(s.tiles[13].linkedEnemy,null);
+});
