@@ -1444,7 +1444,8 @@ function modularBoardEligible(t,effect,who){
  const filterEffect=charmTarget?{...effect,filter:{...effect.filter,owner:'enemy',includeLocked:false,includeFortified:false}}:effect;
  if(!CARD_MECHANICS.boardComponentFilter(filterEffect,t,who))return false;
  const special=t.special;
- if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)&&!(['dampenSpecials','lockTiles','destroyTiles'].includes(effect.component)&&effect.includeLinked&&['attack','defense'].includes(special))))return false;
+ const captureLinked=effect.component==='flipSpecials'&&effect.includeLinked&&who==='player'&&effect.owner==='ally'&&t.specialOwner==='enemy';
+ if(special&&(!['attack','defense','energy'].includes(special)||!['player','enemy'].includes(t.specialOwner)||Number.isInteger(t.linkedEnemy)&&!(effect.includeLinked&&['attack','defense'].includes(special)&&(['dampenSpecials','lockTiles','destroyTiles'].includes(effect.component)||captureLinked))))return false;
  // Use the same ordinary-tile protection inventory, except for the three
  // generic modifiers that the component filter explicitly permits.
  if(!RQOrdinaryTile({...t,special:null,locked:false,effectFortified:false},ORDINARY_COLOR_COUNT))return false;
@@ -1515,7 +1516,10 @@ async function applyModularBoard(effect,who='player',centers=[],random=Math.rand
     if(ok&&effect.fortified)tileEffect(t,{type:'fortify'});break;
    case 'flipSpecials':
     if(!t.special&&effect.create)ok=tileEffect(t,{type:'create',special:effect.filter.special,owner,strength:effect.create.strength});
-    else{t.specialOwner=owner;paint(t);ok=true;}break;
+    else{
+     if(effect.includeLinked&&who==='player'&&owner==='player'&&t.specialOwner==='enemy'){t.linkedEnemy=null;t.independent=false;}
+     t.specialOwner=owner;paint(t);ok=true;
+    }break;
   }
   if(ok)changed++;
  }

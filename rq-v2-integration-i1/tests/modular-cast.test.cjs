@@ -152,3 +152,25 @@ test('critical guard combat adapter respects equipment, living caster, threshold
  party[2].hp=10;ctx.side='player';assert.equal(ctx.modularCriticalGuard(2,18),18);
  ctx.side='enemy';ctx.threeStarSandbox=false;assert.equal(ctx.modularCriticalGuard(2,18),18);
 });
+
+test('Turncoat Gambit paid cast selects linked Attack at row 2 column 6, converts once, and grants mastery 4 energy',async()=>{
+ const p=require('../content/three-star-redesign-drafts.json').find(c=>c.spriteKey==='nacre-of-reeds').powers.find(p=>p.id==='turncoat-gambit'),mastery=p.levels[3];
+ const s=setup(mastery.effects,[0,0,0,0,0,0,10]),ordinary=require('../ordinary-tile.js');
+ const tiles=Array.from({length:64},(_,i)=>({id:i+1,r:i>>3,c:i%8,v:i%7,el:{remove(){}}}));
+ const target=tiles[13];Object.assign(target,{v:0,special:'attack',specialOwner:'enemy',specialStrength:5,linkedEnemy:0});
+ const power=s.ctx.party[0].powers[0];power[0]=p.name;power[1]=6;power[5].modularLevels=[mastery];s.ctx.cost=()=>mastery.cost;
+ let picks=0,paid=0;const commit=s.ctx.commitHeroEnergy;
+ Object.assign(s.ctx,{tiles,RQOrdinaryTile:ordinary,ORDINARY_COLOR_COUNT:7,labels:['red','yellow','blue','purple','green','gray','ivory'],
+  alchemistBurns:new Map(),groveMode:false,sluiceMode:false,lumbermillMode:false,isAshenFire:()=>false,ordinaryNewHeroTile:t=>ordinary(t,7),
+  paint(){},float(){},animateModularBoardTiles:async()=>{},
+  chooseThreeStarTile:async(label,eligible)=>{picks++;return eligible(target)?target:null;},
+  commitHeroEnergy:(power,price)=>{paid++;return commit(power,price);}});
+ vm.runInContext(section('function tileEffect(t,effect)','/* Phase 2B generic pattern adapter')+
+ section('function modularBoardEligible','/* Card Studio pattern/trap adapter'),s.ctx);
+ await s.run();
+ assert.equal(picks,1);assert.equal(paid,1);assert.equal(s.energy[6],3);assert.equal(s.energy[2],2);
+ assert.equal(target.specialOwner,'player');assert.equal(target.specialStrength,5);assert.equal(target.linkedEnemy,null);
+ assert.match(s.logs.at(-1),/2 effect\(s\) resolved/);
+ s.energy[6]=10;await s.run();assert.equal(paid,1);assert.equal(s.energy[6],10);assert.equal(s.energy[2],2);
+ assert.match(s.logs.at(-1),/No energy spent/);
+});

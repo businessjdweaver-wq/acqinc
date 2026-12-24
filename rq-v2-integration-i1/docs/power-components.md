@@ -66,6 +66,7 @@ Use `filter.special:"attackOrDefense"` for one pattern that affects both types w
 
 - `destroyTiles.includeEnemyInvisibility`: optional hostile invisibility anchor destruction, with normal locking and fortification protection. Removing the anchor dispels its invisibility; unrelated persistent and objective markers remain excluded.
 - `lockTiles.includeLinked`: optional linked Attack/Defense targets, preserving ownership and linkage.
+- `flipSpecials.includeLinked`: optional capture of eligible enemy-linked Attack/Defense tiles by the player. Captured tiles retain their color and strength; the former enemy link is cleared. Without the option, linked tiles remain excluded.
 - `resourceDrain.minPerPool`: optional positive integer (1–30) for percentage drains only, limited by available non-gray energy and the existing total cap. `reward.baseAmount` is optional for drain healing; it is added to the actual-drain reward within the existing heal cap, and still requires a wounded living target when no resource is available.
 
 ## Anchored transformation (I1.16.504)
