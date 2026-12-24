@@ -5510,20 +5510,36 @@ async function applyVegaConstellation(meta){
  if(meta.team==='enemy'){
   if(meta.actor.hp<=0)return;
   const value=Math.max(1,Math.floor(meta.amount*stars/7));
+  const label=meta.actor.name+' — '+meta.shape.charAt(0).toUpperCase()+meta.shape.slice(1)+' Constellation ('+stars+' stars)';
   if(meta.shape==='dragon'){
-   const pool=tiles.filter(t=>t?.special&&t.specialOwner==='player'&&!t.locked);
+   const pool=tiles.filter(t=>t?.special&&t.specialOwner==='player'&&!t.locked&&Number(t.specialStrength)>0);
+   let affected=0;
    for(let n=0;n<value&&pool.length;n++){
     const tile=pool.splice(rnd(pool.length),1)[0];
-    tile.specialStrength=Math.max(0,Math.max(1,Number(tile.specialStrength)||1)-1);paint(tile);
+    tile.specialStrength=Math.max(0,Number(tile.specialStrength)-1);paint(tile);affected++;
    }
+   say(label+': '+(affected?'weakens '+affected+' player special tile(s) by 1 strength.':'no eligible player special tiles.'));
   }else if(meta.shape==='chalice'){
-   for(const ally of enemies)if(ally.hp>0)ally.hp=Math.min(ally.max,ally.hp+value);
+   let total=0;const restored=[];
+   for(const [i,ally] of enemies.entries())if(ally.hp>0){
+    const gain=Math.max(0,Math.min(value,ally.max-ally.hp));
+    ally.hp+=gain;total+=gain;if(gain>0)restored.push([i,gain]);
+   }
    enemyHP=enemies.reduce((sum,e)=>sum+e.hp,0);
-  }else{
+   render();
+   for(const [i,gain] of restored)float(combatSpriteTarget('enemy',i),'+'+gain,'#72e9a7');
+   say(label+': '+(restored.length?restored.map(([i,gain])=>enemies[i].name+' restores '+gain+' HP').join('; ')+'; total '+total+' HP.':'no HP restored; living enemies are at full health.'));
+  }else if(meta.shape==='archer'){
    const target=meta.target&&targetable(meta.target)?party.indexOf(meta.target):frontHero();
-   if(target!==undefined)damageParty(value,{areaTarget:target});
+   if(Number.isInteger(target)&&targetable(party[target])){
+    const before=party.map(hero=>hero.hp);
+    say(label+': targets '+party[target].name+' for '+value+' base damage.');
+    damageParty(value,{areaTarget:target});
+    const losses=party.map((hero,i)=>({name:hero.name,loss:Math.max(0,before[i]-hero.hp)})).filter(entry=>entry.loss>0);
+    say(label+': '+(losses.length?losses.map(entry=>entry.name+' loses '+entry.loss+' HP').join('; ')+'.':'no player HP lost.'));
+   }else say(label+': no eligible target.');
   }
-  say(meta.shape+' constellation pulses with '+stars+' stars.');render();return;
+  render();return;
  }
  const level=Math.max(1,Math.min(4,Number(meta.level)||1)),owner=party[meta.owner],power=owner?.powers.find(p=>p[4]===meta.type);if(!power)return;
  const scaled=value=>Math.max(1,Math.floor(Number(value||0)*stars/7));
