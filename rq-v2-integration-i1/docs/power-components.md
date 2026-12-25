@@ -1,6 +1,6 @@
 # Modular combat power contract — draft 1 (issue #95)
  
-Phase 2A establishes an explicit design boundary, not a new runtime or production importer. Eleven board, four direct-impact, five resource and five status and eight persistent components (33 schema-defined components) have tested adapters. 13 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
+Phase 2A establishes an explicit design boundary, not a new runtime or production importer. The schema-defined board, direct-impact, resource, status and persistent components have tested adapters. 13 additional families are reserved for later specification. Existing legacy handlers are precedents, not evidence of support for this contract.
 
 - [Machine-readable registry](power-components.json): component names, bounded parameters, precedent, migration phase, constraints, implementation status.
 - [JSON schema](../schemas/instant-character.schema.json): strict draft 2020-12 design contract; reject unknown keys and operations.
@@ -72,3 +72,8 @@ Use `filter.special:"attackOrDefense"` for one pattern that affects both types w
 ## Anchored transformation (I1.16.504)
 
 `transformation` takes `placement` (selected/random), `duration` (1–5), `color` (non-gray), `damagePercent` (1–100), `scalePercent` (50–200). It requires an eligible ordinary tile of the chosen color. The living caster's match contribution and sprite size are modified only while its anchor is live and unlocked. Lock suppresses the form and pauses the anchor; removal, expiry or knockout ends it. A mastery may specify `transformedPower: {name,cost,effects}` as its alternate while transformed; mutually exclusive with `airborneEffects`. No reactivation while its anchor remains. `lockTiles` and `destroyTiles` can opt into hostile countdowns with `includeEnemyCountdown`; enemy ledger countdowns start fortified and must lose that protection before locking. `destroyTiles.includeLinked` permits linked Attack/Defense targets; protection rules remain.
+
+
+## Expanding black tentacles (sandbox I1.16.512)
+
+`deepTentacles` accepts count (1–8), maxRows (1–5), damagePerTile (1–5). Create exactly count eligible bottom-row cell overlays, center-out; if insufficient, cancel without spending. Each enemy round, deal fixed crushing damage to the frontline, then grow each unbroken column one cell upward. Matching or destroying a segment permanently stops that column's growth; other segments persist. Cell overlays follow the board coordinate, not falling tile objects. Hostile Attack, Defense and countdown tiles are locked on contact even through fortification (armor intact); unrelated protected effects are excluded. A recast replaces the caster's field; knockout or combat reset clears it and only locks created by that field. Ossa's masteries cost 8/8/7/7 red, five columns, 2/3/4/5 rows and one damage per segment. No old drain or countdown extension remains.
