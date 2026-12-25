@@ -1255,6 +1255,7 @@ function say(s){logs.unshift(s);logs=logs.slice(0,40);$('log').replaceChildren(.
 // Recalculate positions on rotation, viewport changes, and browser chrome resizing.
 new ResizeObserver(()=>{if(typeof tiles!=='undefined'&&Array.isArray(tiles))for(const t of tiles)if(t)place(t,true);}).observe(board);
 const alchemistBurns=new Map();
+const deepTentacleStyle=document.createElement('style');deepTentacleStyle.textContent='.deep-tentacle-overlay{position:absolute;inset:4%;z-index:2;pointer-events:none;opacity:.82}.deep-tentacle-overlay svg{width:100%;height:100%}.tile.deep-tentacle .tile-character-icon{position:relative;z-index:3}';document.head.appendChild(deepTentacleStyle);
 const alchemistFireStyle=document.createElement('style');
 alchemistFireStyle.textContent='.tile.alchemist-marked>div{background:#c92e2e!important;box-shadow:inset 0 0 0 3px #ffb4a0,0 0 15px #ff493b!important;filter:saturate(1.3)}.alchemist-fire-icon{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(24px,5vw,38px);z-index:30;pointer-events:none;text-shadow:0 2px 4px #5a0d00}';
 document.head.appendChild(alchemistFireStyle);
@@ -1346,6 +1347,8 @@ function paint(t){
  t.el.classList.toggle('ashen-mobile-fire',!!t.ashenMobileFire);
  if(isAshenFire(t)){t.el.setAttribute('aria-label',icon.title+' at row '+(t.r+1)+', column '+(t.c+1));return;}
  t.el.setAttribute('aria-label',`${labels[t.v]} tile at row ${t.r+1}, column ${t.c+1}${t.rat?' advancing rat: moves up one row each turn, reaching top deals 16 stamina damage':''}${t.trap?(t.trapOwner==='player'?' friendly spike trap, '+t.trap+' rounds remaining; triggers when enemy matches it':' enemy countdown, '+t.trap+' turns until '+trapDamage(t)+' damage'):''}${t.hay?' haystack objective':''}${t.lore?' lore glyph, '+(t.loreFortified?'fortified: requires two matches':'moves each turn for '+t.loreTimer+' more turns'):''}${t.special?' '+t.special+' special tile':''}${Number.isInteger(t.linkedEnemy)?' linked to '+(enemies[t.linkedEnemy]?.name||'antagonist'):(t.independent?' independent effect':'')}${t.locked?' locked':''}${t.effectFortified||t.loreFortified?' fortified':''}${t.grimmTrail?' Crimson Trail, '+t.grimmTrail.remaining+' rounds':''}${t.wovenLife?' Woven Life, '+t.wovenLife.remaining+' rounds':''}${t.bleedOut?' Bleed Out active':''}${t.threeStarStatus?' '+t.threeStarStatus.name+', '+t.threeStarStatus.remaining+' enemy turns':''}${t.auraSentinel?' '+(t.auraSentinel.team==='enemy'?'enemy':'friendly')+' Aura of the Sentinel, '+t.auraSentinel.remaining+' enemy turns, '+t.auraSentinel.chance+' percent blue refill chance':''}`);
+ t.el.classList.toggle('deep-tentacle',!!t.deepTentacle);
+ if(t.deepTentacle){const mark=document.createElement('span');mark.className='deep-tentacle-overlay';mark.title='Black tentacles · matching clears this segment and stops column growth';mark.setAttribute('aria-hidden','true');mark.innerHTML='<svg viewBox="0 0 32 32"><path d="M6 31 Q2 20 10 15 Q20 9 13 3 M16 31 Q29 21 20 13 Q13 4 27 2 M25 31 Q19 26 27 19" fill="none" stroke="#d1bfdc" stroke-width="5" stroke-linecap="round"/><path d="M6 31 Q2 20 10 15 Q20 9 13 3 M16 31 Q29 21 20 13 Q13 4 27 2 M25 31 Q19 26 27 19" fill="none" stroke="#100b18" stroke-width="3.5" stroke-linecap="round"/></svg>';d.appendChild(mark);t.el.setAttribute('aria-label',t.el.getAttribute('aria-label')+' · Black tentacles');}
  window.RQLockVisuals.paint(t);
 }
 function refreshTileIcons(){for(const t of tiles)if(t)paint(t);}
@@ -3041,7 +3044,9 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
  // Only the moved tile in the hop's first actual match bypasses lock/armor; unrelated tiles and cascades keep normal rules.
  const consumedHop=depth===1&&info.all.includes(hopSource)?hopSource:null;
  if(consumedHop&&createdBonus?.tile===consumedHop)createdBonus=null;
+ syncDeepTentacles();
  const bound=new Set(info.all.filter(t=>t!==consumedHop&&breakableLock(t)));
+ matchDeepTentacles(new Set(info.all),bound);
  let matched=info.all.filter(t=>!bound.has(t));
  for(const t of matched){
  if(t.merrixProtection){delete t.merrixProtection;paint(t);}
@@ -3051,6 +3056,7 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
   delete t.enemyVeilOwner;paint(t);
  }
 }for(const t of matched){if(!t.patronDebt)continue;const cleared=RQPatronDebt.settle(t);if(!cleared){say('Fortified Patron Debt cracked: one more match required.');}else{say('Patron Debt settled by '+(who==='player'?'your':'enemy')+' match.');}paint(t);}if(scavengersMode){let recovered=0,lost=0;for(const tile of matched)if(tile.supply){tile.supply=false;if(who==='player'){suppliesRecovered++;recovered++;}else{suppliesStolen++;lost++;}}if(recovered)say('Recovered '+recovered+' stolen supply cache(s)! '+suppliesRecovered+'/5 recovered.');if(lost)say('Scavengers seize '+lost+' supply cache(s) during their match.');}if(smokeTileRules){let cleared=0;for(const tile of matched)if(tile.smoke&&!tile.effectFortified){tile.smoke=false;cleared++;}if(cleared)say('The match disperses '+cleared+' smoke cloud(s).');}if(towerMode&&who==='player'&&!towerExtinguished){const brazier=tiles.find(q=>q?.towerBrazier);if(!towerDisruptedThisMove&&brazier&&matched.some(t=>Math.abs(t.r-brazier.r)+Math.abs(t.c-brazier.c)===1)){towerDisruptedThisMove=true;towerSignal=Math.max(0,towerSignal-2);towerDisruptions++;if(towerDisruptions>=3){towerExtinguished=true;say('The warning brazier is EXTINGUISHED!');banner('🔥 SIGNAL EXTINGUISHED');paint(brazier);if(enemyHP<=0){finish(true);return false;}}else say('Brazier disrupted '+towerDisruptions+'/3: signal '+towerSignal+'/8.');}}if(sluiceMode&&who==='player')sluiceMatchEffects(matched);if(groveMode)groveMatchEffects(matched);if((lumbermillMode||ashenMode)&&who==='player'){const adjacent=new Set();for(const t of matched)if([2,3,4].includes(t.v))for(const [dr,dc] of [[0,1],[0,-1],[1,0],[-1,0]]){const r=t.r+dr,c=t.c+dc;if(r>=0&&r<8&&c>=0&&c<8){const q=tiles[r*8+c];if((q?.lumberFire||isAshenFire(q))&&!matched.includes(q))adjacent.add(q);}}for(const q of adjacent){if(isAshenFire(q))clearAshenFire(q);else{q.lumberFire=false;paint(q);}}if(adjacent.size)say('Cool matches extinguished '+adjacent.size+' fires.');}for(const t of matched)if(t.ashenMobileFire){delete t.ashenMobileFire;say('Match extinguishes a mobile fire.');paint(t);}const bloomLevels=matched.filter(t=>t.sporeBloom).map(t=>t.sporeBloom);for(const t of matched){if(t.corvinEcho){delete t.corvinEcho;delete t.corvinEchoDuration;delete t.corvinEchoOwner;paint(t);}if(t.sporeSlumber)delete t.sporeSlumber;if(t.sporeBloom)delete t.sporeBloom;if(Number.isInteger(t.mycelialNetwork))delete t.mycelialNetwork;if(t.enemyMycelium)delete t.enemyMycelium;}if(bloomLevels.length){const excluded=new Set(matched),pool=tiles.filter(t=>t&&!excluded.has(t)&&!t.locked&&!t.effectFortified&&!t.special&&!t.sporeSlumber&&!t.sporeBloom&&!t.lore&&!t.rat&&!t.trap&&!t.hay&&!t.groveRoot&&!t.groveVillager&&!t.grovePetrified&&!t.sluiceGear&&!t.sluiceWaterlock&&!t.lumberFire&&!isAshenFire(t)&&!t.towerBrazier&&!t.smoke);let created=0;for(const bloom of bloomLevels){const lv=bloom.level;const count=lv>=3?2:1,strength=lv===1?2:lv===2?3:lv===3?2:3;for(let k=0;k<count&&pool.length;k++){const t=pool.splice(rnd(pool.length),1)[0];t.special='attack';t.specialOwner=bloom.team||'player';t.specialStrength=strength;if(bloom.team==='enemy')assignEnemyTileLink(t,enemies.indexOf(bloom.owner));else paint(t);created++;}}say('Spore Bloom releases '+created+' attack tile(s).');}resolveHiddenTrapMatches(matched,who,dreadBudget);let counts=Array(ORDINARY_COLOR_COUNT).fill(0),powerHits=matched.filter(t=>t.special==='energy').length;matched.forEach(t=>{if(t.special!=='wild'&&Number.isInteger(t.v)&&t.v>=0&&t.v<ORDINARY_COLOR_COUNT)counts[t.v]+=tileMatchEnergy(t)});const lineClears=new Set();for(const run of info.runs){if(!clearMatchFourLines||run.length!==4)continue;const horizontal=run.every(t=>t.r===run[0].r);for(let n=0;n<8;n++){const t=horizontal?tiles[run[0].r*8+n]:tiles[n*8+run[0].c];if(t&&!t.towerBrazier&&!t.groveRoot&&!t.groveVillager&&!t.grovePetrified&&!bound.has(t)&&!matched.includes(t))lineClears.add(t)}}for(const t of lineClears)if(breakableLock(t)){bound.add(t);lineClears.delete(t);}
+ matchDeepTentacles(new Set([...lineClears,...bound]),bound);
  if(bound.size)unlockTiles(bound);
  say((who==='player'?'Player':'Guardian')+' matches '+matched.length+' tiles'+(depth>1?' · cascade '+depth:'')+(info.five?' · bonus turn!':''));[...matched,...lineClears].forEach(t=>{if(!(t.lore&&t.loreFortified)&&!t.effectFortified)t.el.classList.add('pop');});await wait(300);
  [...matched,...lineClears].forEach(t=>{
@@ -4770,14 +4776,14 @@ $('closeTileInspector').onclick=()=>{$('tileInspector').classList.add('hidden');
 let swipeGesture=null,suppressSwipeClick=false;
 const SWIPE_THRESHOLD=23;
 let specialHoldTimer=null,specialHoldTriggered=false;
-function isInspectableSpecial(t){return !!(t&&(t.threeStarStatus||t.minionCountdown||t.auraSentinel||t.el?.dataset.monsterCountdown||t.locked||t.corvinEcho||t.smoke||t.special||t.effectFortified||t.fortified||t.sporeSlumber||t.sporeBloom||t.lumberFire||isAshenFire(t)||t.sluiceGear||t.sluiceWaterlock||t.groveRoot||t.groveVillager||t.towerBrazier||t.trap||t.rat||t.lore||t.hay||t.hiddenTrap));}
+function isInspectableSpecial(t){return !!(t&&(t.deepTentacle||t.threeStarStatus||t.minionCountdown||t.auraSentinel||t.el?.dataset.monsterCountdown||t.locked||t.corvinEcho||t.smoke||t.special||t.effectFortified||t.fortified||t.sporeSlumber||t.sporeBloom||t.lumberFire||isAshenFire(t)||t.sluiceGear||t.sluiceWaterlock||t.groveRoot||t.groveVillager||t.towerBrazier||t.trap||t.rat||t.lore||t.hay||t.hiddenTrap));}
 function dismissSpecialTileModal(){const modal=$('specialTileModal');modal.classList.add('hidden');modal.style.display='none';}
 function boardPowerTargetActive(){return !!(pendingCardPattern||threeStarPick||target||convertTarget||lineTarget||backgroundTarget||supportTarget||ashenBrigadeTarget||lumberTarget||merrixLightningTarget||enemyTarget);}
 function openSpecialTileModal(t){
  if(!tiles.includes(t)||!isInspectableSpecial(t))return;
  const title=$('specialTileModalTitle'),body=$('specialTileModalBody');
  if(t.threeStarStatus){const cd=t.threeStarStatus;title.textContent=modularStatusGlyph(cd)+' '+cd.name;body.textContent=''+cd.remaining+' enemy turn(s) remaining. '+(t.locked?'Countdown paused while locked. ':'')+(cd.modularId?modularPersistentDescription(cd):cd.kind==='ash'?'On expiry, restore up to '+cd.amount+' HP to the most wounded ally. ':'The effect can end early when used. ')+'Matching or removing the tile ends the effect.';}
- else if(t.el?.dataset.monsterCountdown){const cd=monsterStatusLedger?.active('countdown',t)[0];if(!cd)return;title.textContent='⚔ '+(t.monsterCountdownName||'Enemy countdown')+' · '+cd.owner.name;body.textContent=cd.remaining+' enemy turn(s) remaining. On expiry: '+cd.amount+' incoming damage to your party (before mitigation). '+(t.effectFortified?'Fortified. Strip the protection before locking it.':'A lock pauses this countdown.')+' Defeat its owner or use a compatible disarm power to cancel it.';}
+ else if(t.el?.dataset.monsterCountdown){const cd=monsterStatusLedger?.active('countdown',t)[0];if(!cd)return;title.textContent='⚔ '+(t.monsterCountdownName||'Enemy countdown')+' · '+cd.owner.name;body.textContent=cd.remaining+' enemy turn(s) remaining. On expiry: '+cd.amount+' incoming damage to your party (before mitigation). '+(t.deepTentacle&&t.locked?'Black tentacles pause this countdown. Fortification is unchanged.':t.effectFortified?'Fortified. Strip the protection before locking it.':'A lock pauses this countdown.')+' Defeat its owner or use a compatible disarm power to cancel it.';}
  else if(t.minionCountdown){const cd=t.minionCountdown;title.textContent='⏳ '+cd.power.name+' · '+(enemies[cd.owner]?.name||'Minion');body.textContent=(t.locked?'Paused while locked. ':'')+'Detonates in '+cd.remaining+' enemy turn(s). '+RQMinionWaves.describe(cd.power,labels)+' Match or remove this tile, defeat its owner, or counterspell the activation to prevent it.';}
  else if(t.auraSentinel){const aura=t.auraSentinel,hostile=aura.team==='enemy',owner=hostile?monsterStatusLedger?.active('refill-aura',t)[0]?.owner:null;title.textContent=(hostile?'Enemy':'Friendly')+' · Aura of the Sentinel'+(owner?' · '+owner.name:'');body.textContent=aura.remaining+' enemy turn(s) remaining. While unlocked, each new ordinary refill tile has a '+aura.chance+'% chance to be blue instead of its normal color. On expiry the aura ends; it does not deal damage. Match or remove this tile to end the effect'+(hostile?' sooner, or defeat its caster.':'.')+(t.locked?(hostile?' Locked: refill effect paused, but the countdown continues.':' Locked: refill effect and countdown paused.'):'');}
  else if(t.smoke){const count=tiles.filter(x=>x?.smoke).length;title.textContent='☁ Smoke defense';body.textContent='Selected cloud: 1 defense. Board-wide smoke defense: '+count+' ('+count+' clouds × 1). Smoke disappears when its tile is matched.';}
@@ -4786,6 +4792,7 @@ function openSpecialTileModal(t){
  else if(t.hiddenTrap?.owner==='player'&&t.hiddenTrap.effect?.type==='modular-damage-drain'){const trap=t.hiddenTrap;title.textContent='Concealed snare';body.textContent=(trap.duration===null?'Persists until triggered or removed. ':trap.duration+' enemy turns remaining. ')+'Enemy match: '+trap.effect.damage+' damage and drain up to '+trap.effect.drain+' energy from the enemy’s fullest non-gray pool. '+(trap.effect.playerMatchDamage?'Allied match: '+trap.effect.playerMatchDamage+' damage, no energy drained.':'Allied match removes the trap without triggering.');}
  else if(t.effectFortified||t.fortified){title.textContent='Fortified tile';body.textContent='Fortification absorbs the first destruction hit. This is not a defense tile and does not provide party-wide damage reduction.';}
  else {const effects=[['corvinEcho','Echo of Terror'],['sporeSlumber','Spore of Slumber'],['sporeBloom','Spore Bloom'],['lumberFire','Fire'],['sluiceGear','Gear'],['sluiceWaterlock','Water lock'],['groveRoot','Root'],['groveVillager','Villager'],['towerBrazier','Brazier'],['trap','Countdown Hazard'],['rat','Rat'],['lore','Lore'],['hay','Hay'],['hiddenTrap','Hidden trap']];const effect=effects.find(([key])=>t[key]);title.textContent=effect?effect[1]:t.locked?'🔒 Locked tile':'Special tile';body.textContent=(effect?'Special tile at row '+(t.r+1)+', column '+(t.c+1)+'.':t.locked?'This tile is fixed in place. '+(t.monsterTemporaryLock?'The enemy lock expires automatically.':'An eligible unlock power can remove the lock.'):'Special tile at row '+(t.r+1)+', column '+(t.c+1)+'.');if(effect&&t.locked)body.textContent+=' This tile is locked.';}
+ if(t.deepTentacle){if(!t.special&&!t.trap&&!t.minionCountdown&&!t.monsterCountdownName)title.textContent='Black tentacles';body.textContent+=' Black tentacle segment: contributes to crushing damage each round. Matching it stops upward growth in this column.';}
  if(breakableLock(t))body.textContent+=' '+(globalThis.RQLockVisuals?.describe(t)||'Locked. Effects paused.');
  const modal=$('specialTileModal');modal.classList.remove('hidden');modal.style.display='flex';
 }
@@ -5170,7 +5177,7 @@ function configurePowerEmotes(){const picker=document.getElementById('powerEmote
 // Shared visual language: every tile-targeted power marks its affected tiles with the power's icon.
 // Keep overlays temporary and pointer-transparent so they cannot block board interaction.
 async function animateModularBoardTiles(targets,effect){
- const icons={destroyTiles:'💥',transformTiles:'✨',seedColor:'✨',lockTiles:'🔒',lockSelectedTiles:'🔒',unlockTiles:'🔓',fortifyTiles:'🛡️',createSpecials:'✦',amplifySpecials:'⬆️',dampenSpecials:'⬇️',flipSpecials:'↔️',summon:effect.appearance==='construct'?'🤖':'✨'};
+ const icons={destroyTiles:'💥',transformTiles:'✨',seedColor:'✨',lockTiles:'🔒',lockSelectedTiles:'🔒',unlockTiles:'🔓',fortifyTiles:'🛡️',createSpecials:'✦',amplifySpecials:'⬆️',dampenSpecials:'⬇️',flipSpecials:'↔️',deepTentacles:'🐙',summon:effect.appearance==='construct'?'🤖':'✨'};
  const unique=[...new Set(targets.filter(t=>t?.el))];
  if(!unique.length)return;
  const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -6062,7 +6069,7 @@ let threeStarPick=null;
 let threeStarEffects;
 let threeStarEnemyCaster=null;
 function resetThreeStarCombat(){
- modularFlight.clear();modularMatchStrike.clear();clearThreeStarPick();
+ clearDeepTentacles();modularFlight.clear();modularMatchStrike.clear();clearThreeStarPick();
  threeStarEffects={marks:new Map(),formation:false,cascade:false,interceptRound:new Map()};
 }
 function updateThreeStarTargetUI(){
@@ -6140,11 +6147,108 @@ function modularPersistentTiles(component,target=undefined){
   t.threeStarStatus.kind==='modular-'+component&&(target===undefined||t.threeStarStatus.target===target));
 }
 function pruneModularPersistent(clear=false){
+ if(clear)clearDeepTentacles();else syncDeepTentacles();
  for(const t of tiles)if(t?.threeStarStatus?.modularId&&(clear||!modularPersistentValid(t.threeStarStatus)))removeThreeStarStatus(t);
+}
+// Persistent, coordinate-bound tentacles; normal tile identity, colors and timer
+// ownership are retained. Each chain remembers its growth frontier even after
+// a hit, so a broken column cannot silently grow back.
+const deepTentacleFields=new Map();
+function deepTentacleCandidate(t,actorIndex){
+ if(!t||t.deepTentacle&&t.deepTentacle.owner!==actorIndex)return false;
+ const own=t.deepTentacle;
+ const base={...t};delete base.deepTentacle;
+ if(own&&base.lockSource===own.lockSource)base.locked=false;
+ const attackDefense=base.specialOwner==='enemy'&&['attack','defense'].includes(base.special);
+ const cd=(t.monsterCountdownName||t.minionCountdown||t.trap)?modularCountdown(t):null;
+ if(!attackDefense&&!cd)return ordinaryNewHeroTile(base);
+ // Let tentacles bind fortified hostile specials and timers without stripping
+ // their armor or changing their countdown/antagonist ownership.
+ if(attackDefense){base.special=null;}
+ if(cd?.kind==='ledger')delete base.monsterCountdownName;
+ if(cd?.kind==='minion')delete base.minionCountdown;
+ if(cd?.kind==='legacy')delete base.trap;
+ return ordinaryNewHeroTile({...base,locked:false,effectFortified:false,fortifyLayers:0,fortified:false});
+}
+function detachDeepTentacle(segment,release=true){
+ const t=segment.tile;if(!t||t.deepTentacle!==segment.marker)return;
+ delete t.deepTentacle;
+ if(release&&t.lockSource===segment.lockSource){t.locked=false;delete t.lockSource;delete t.lockStyle;}
+ paint(t);
+}
+function deepTentacleHostile(t){return t.specialOwner==='enemy'&&['attack','defense'].includes(t.special)||!!((t.monsterCountdownName||t.minionCountdown||t.trap)&&modularCountdown(t));}
+function attachDeepTentacle(segment,t){
+ segment.tile=t;segment.marker={owner:segment.owner,lockSource:segment.lockSource};t.deepTentacle=segment.marker;
+ segment.hostile=deepTentacleHostile(t);
+ if(segment.hostile&&!t.locked){t.locked=true;t.lockSource=segment.lockSource;t.lockStyle='chains';}
+ paint(t);
+}
+function clearDeepTentacles(actorIndex=undefined){
+ for(const [owner,field] of deepTentacleFields){
+  if(actorIndex!==undefined&&owner!==actorIndex)continue;
+  deepTentacleFields.delete(owner);
+  for(const chain of field.chains)for(const segment of chain.segments.values())detachDeepTentacle(segment);
+ }
+}
+function syncDeepTentacles(){
+ if(!deepTentacleFields.size)return;
+ for(const [owner,field] of deepTentacleFields)if(ended||party[owner]!==field.actor||!targetable(field.actor))clearDeepTentacles(owner);
+ const transfers=[];
+ for(const field of deepTentacleFields.values())for(const chain of field.chains)for(const [row,segment] of chain.segments){
+  const t=tiles[row*8+chain.col];
+  // A removed tile is a hit, not a new occupant inheriting the overlay.
+  if(!tiles.includes(segment.tile)||!t){detachDeepTentacle(segment);chain.segments.delete(row);chain.stopped=true;continue;}
+  if(t!==segment.tile){detachDeepTentacle(segment);transfers.push({chain,row,segment,t});}
+  else if(!deepTentacleCandidate(t,segment.owner)){detachDeepTentacle(segment);chain.segments.delete(row);chain.stopped=true;}
+  else if(deepTentacleHostile(t)!==segment.hostile){detachDeepTentacle(segment);attachDeepTentacle(segment,t);}
+ }
+ for(const {chain,row,segment,t} of transfers){
+  if(!deepTentacleCandidate(t,segment.owner)){chain.segments.delete(row);chain.stopped=true;continue;}
+  attachDeepTentacle(segment,t);
+ }
+}
+function matchDeepTentacles(matched,bound=new Set()){
+ for(const field of deepTentacleFields.values())for(const chain of field.chains)for(const [row,segment] of chain.segments){
+  if(!matched.has(segment.tile))continue;
+  detachDeepTentacle(segment,!bound.has(segment.tile));chain.segments.delete(row);chain.stopped=true;
+ }
+}
+function planDeepTentacles(effect,actorIndex){
+ const candidates=[3,4,2,5,1,6,0,7].map(c=>tiles[56+c]).filter(t=>deepTentacleCandidate(t,actorIndex));
+ return candidates.length>=effect.count?{chosen:candidates.slice(0,effect.count),target:null}:null;
+}
+function applyDeepTentacles(effect,actorIndex,plan){
+ clearDeepTentacles(actorIndex);
+ const id=crypto.randomUUID(),field={actor:party[actorIndex],effect,chains:[]};
+ deepTentacleFields.set(actorIndex,field);
+ for(const t of plan.chosen){
+  const chain={col:t.c,front:7,stopped:false,segments:new Map()},segment={owner:actorIndex,lockSource:'deep-tentacle:'+id,tile:t};
+  chain.segments.set(7,segment);field.chains.push(chain);attachDeepTentacle(segment,t);
+ }
+ say('Black tentacles: '+plan.chosen.length+' tentacles emerge.');return {changed:plan.chosen.length};
+}
+function tickDeepTentacles(){
+ syncDeepTentacles();
+ for(const [owner,field] of [...deepTentacleFields]){
+  if(ended)break;
+  if(!deepTentacleFields.has(owner))continue;
+  const live=field.chains.reduce((n,c)=>n+c.segments.size,0),amount=live*field.effect.damagePerTile;
+  if(amount&&livingEnemyLineup().length){damageEnemy(amount,null,{fixedDamage:true});say('Black tentacles crush the frontline for '+amount+' damage ('+live+' active).');}
+  if(ended||!deepTentacleFields.has(owner)||!targetable(field.actor))continue;
+  for(const chain of field.chains){
+   if(chain.stopped||chain.front<=8-field.effect.maxRows)continue;
+   const row=chain.front-1,t=tiles[row*8+chain.col];
+   if(!deepTentacleCandidate(t,owner)||t.deepTentacle){chain.stopped=true;continue;}
+   const segment={owner,lockSource:chain.segments.get(chain.front).lockSource,tile:t};
+   chain.front=row;chain.segments.set(row,segment);attachDeepTentacle(segment,t);
+  }
+  if(!field.chains.some(c=>c.segments.size))deepTentacleFields.delete(owner);
+ }
 }
 function planModularPersistent(effect,actorIndex,selection={},random=Math.random){
  CARD_MECHANICS.validatePersistentComponent(effect);
  if(ended||puzzleMode||storeMode||side!=='player'||!party[actorIndex]||party[actorIndex].starTier!==3||!targetable(party[actorIndex]))return null;
+ if(effect.component==='deepTentacles')return planDeepTentacles(effect,actorIndex);
  const kind='modular-'+effect.component;
  if(tiles.some(t=>t?.threeStarStatus?.kind===kind&&t.threeStarStatus.owner===actorIndex&&modularPersistentValid(t.threeStarStatus)))return null;
  let target=null;
@@ -6167,6 +6271,7 @@ function planModularPersistent(effect,actorIndex,selection={},random=Math.random
 function applyModularPersistent(effect,actorIndex,selection={},random=Math.random){
  const plan=planModularPersistent(effect,actorIndex,selection,random);
  if(!plan)return {changed:0};
+ if(effect.component==='deepTentacles')return applyDeepTentacles(effect,actorIndex,plan);
  const id=crypto.randomUUID();
  const titles={mitigate:'Ward',intercept:'Interception',evasion:'Evasion',invisibility:'Spectral Veil',summon:'Phantom Barrier',shareDamage:'Damage Sharing',countdown:'Timed Effect',tileNetwork:'Linked Network',refillBias:'Refill Bias',transformation:'Transformation'};
  for(const t of plan.chosen){
@@ -6255,6 +6360,8 @@ function removeThreeStarStatus(tile){
 }
 function tickThreeStarCountdowns(){
  if(!partyUsesThreeStar())return;
+ tickDeepTentacles();
+ if(ended)return;
  tickModularPersistent();
  if(ended)return;
  const expired=[];
@@ -6525,7 +6632,7 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
    else if(f==='status'){
     if(['counterspell','trap'].includes(effect.component)){const plan=planModularStatus(effect,i,selection,rng());if(plan?.tile){await animateModularBoardTiles(plan.chosen||[plan.tile],{component:'createSpecials'});if(!RQModularCast.sameFingerprint(fingerprint,modularCastFingerprint(f,planModularStatus(effect,i,selection,rng()),effect,selection)))return false;}}
     result=await applyModularStatus(effect,i,selection,rng());
-   }else{const plan=planModularPersistent(effect,i,selection,rng());if(plan){await animateModularBoardTiles(plan.chosen,{component:'summon',appearance:effect.appearance});if(!RQModularCast.sameFingerprint(fingerprint,modularCastFingerprint(f,planModularPersistent(effect,i,selection,rng()),effect,selection)))return false;}result=applyModularPersistent(effect,i,selection,rng());}
+   }else{const plan=planModularPersistent(effect,i,selection,rng());if(plan){await animateModularBoardTiles(plan.chosen,{component:effect.component==='deepTentacles'?'deepTentacles':'summon',appearance:effect.appearance});if(!RQModularCast.sameFingerprint(fingerprint,modularCastFingerprint(f,planModularPersistent(effect,i,selection,rng()),effect,selection)))return false;}result=applyModularPersistent(effect,i,selection,rng());}
    return !!(result.changed||result.applied||result.spent||result.removed||result.gained||result.impact?.applied||result.optionalNoop);
   }
  };
