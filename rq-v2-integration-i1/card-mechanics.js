@@ -413,6 +413,7 @@ function validatePersistentComponent(e){
  const color=v=>typeof v==='string'&&Object.prototype.hasOwnProperty.call(ENERGY_COLOR_IDS,v);
  const reward=r=>exact(r,['kind','target','amount'])&&integer(r.amount,1,100)&&
   (r.kind==='damage'&&['frontEnemy','allEnemies'].includes(r.target)||r.kind==='heal'&&['self','mostWoundedAlly','allLivingAllies'].includes(r.target));
+ if(e?.component==='deepTentacles'){require(exact(e,['component','count','maxRows','damagePerTile'])&&integer(e.count,1,8)&&integer(e.maxRows,1,5)&&integer(e.damagePerTile,1,5),'Invalid deep tentacles');return e;}
  require(e&&['selected','random'].includes(e.placement)&&integer(e.duration,1,5),'Invalid persistent placement/duration');
  switch(e.component){
   case 'mitigate':require(exact(e,[...common,'target','amount','hits','singleOnly'])&&target(e.target)&&integer(e.amount,1,100)&&integer(e.hits,1,3)&&typeof e.singleOnly==='boolean','Invalid ward');break;
