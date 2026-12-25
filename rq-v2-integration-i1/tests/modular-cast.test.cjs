@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const M=require('../modular-cast.js'),card=require('../card-mechanics.js'),registry=require('../docs/power-components.json'),sample=require('../examples/instant-characters/rune-test.draft.json');
 const hit={component:'damage',target:'frontEnemy',amount:12,bypassDefense:false};
 const level=(effects=[hit],cost=5)=>({cost,effects});
-test('runtime validator covers all 33 declared components; rejects malformed character and mastery with location',()=>{
+test('runtime validator covers all declared components; rejects malformed character and mastery with location',()=>{
  assert.deepEqual(Object.values(M.groups).flat().sort(),Object.keys(registry.components).sort());
  assert.equal(M.validateCharacter(structuredClone(sample)).id,sample.id);
  for(const modify of [
@@ -172,5 +172,24 @@ test('Turncoat Gambit paid cast selects linked Attack at row 2 column 6, convert
  assert.equal(target.specialOwner,'player');assert.equal(target.specialStrength,5);assert.equal(target.linkedEnemy,null);
  assert.match(s.logs.at(-1),/2 effect\(s\) resolved/);
  s.energy[6]=10;await s.run();assert.equal(paid,1);assert.equal(s.energy[6],10);assert.equal(s.energy[2],2);
+ assert.match(s.logs.at(-1),/No energy spent/);
+});
+
+test('Pressure of the Deep real paid cast charges 7 red, replaces rather than stacking and refuses blocked bottom row',async()=>{
+ const mastery=require('../content/three-star-redesign-drafts.json').find(c=>c.spriteKey==='ossa').powers.find(p=>p.id==='pressure-of-the-deep').levels[3];
+ const s=setup(mastery.effects,[21,0,0,0,0,0,0]),ordinary=require('../ordinary-tile.js');
+ const tiles=Array.from({length:64},(_,i)=>({id:i+1,r:i>>3,c:i%8,v:i%7,el:{remove(){}}}));
+ const power=s.ctx.party[0].powers[0];power[0]='Pressure of the Deep';power[5].modularLevels=[mastery];s.ctx.cost=()=>mastery.cost;
+ Object.assign(s.ctx,{tiles,round:1,ORDINARY_COLOR_COUNT:7,labels:['red','yellow','blue','purple','green','gray','ivory'],ordinaryNewHeroTile:t=>ordinary(t,7),
+  paint(){},float(){},crypto:{randomUUID:()=>String(Math.random())},animateModularBoardTiles:async()=>{},modularCountdown:()=>null,
+  chooseThreeStarTile:()=>{throw Error('bottom row placement is automatic');}});
+ vm.runInContext(section('function modularPersistentValid','function threeStarSurvival'),s.ctx);
+ await s.run();assert.equal(s.energy[0],14);assert.equal(tiles.filter(t=>t.deepTentacle).length,5);
+ s.ctx.tickDeepTentacles();assert.equal(tiles.filter(t=>t.deepTentacle).length,10);
+ await s.run();assert.equal(s.energy[0],7);assert.equal(tiles.filter(t=>t.deepTentacle).length,5);
+ for(const t of tiles.slice(56))if(!t.deepTentacle)t.towerBrazier=true;
+ // Remove one segment and make its cell ineligible. A cancelled recast keeps the survivors.
+ s.ctx.matchDeepTentacles(new Set([tiles[59]]));tiles[59].towerBrazier=true;
+ await s.run();assert.equal(s.energy[0],7);assert.equal(tiles.filter(t=>t.deepTentacle).length,4);
  assert.match(s.logs.at(-1),/No energy spent/);
 });
