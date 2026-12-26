@@ -9,7 +9,7 @@ function setup(){
  const tiles=Array.from({length:64},(_,i)=>({r:i>>3,c:i%8,v:0,el:{classList:{add(){},remove(){}}}}));
  const hits=[],callouts=[],logs=[];
  let seq=0;
- const ctx=vm.createContext({captureModularFormation(){},animateModularFormation(){},float(){},party,enemies,tiles,enemyOrder:[0,1,2],heroOrder:[0,1,2],druidStuns:new Map(),side:'player',ended:false,puzzleMode:false,storeMode:false,
+ const ctx=vm.createContext({captureModularFormation(){},animateModularFormation(){},float(){},party,enemies,tiles,enemyOrder:[0,1,2],heroOrder:[0,1,2],druidStuns:new Map(),round:1,side:'player',ended:false,puzzleMode:false,storeMode:false,
   CARD_MECHANICS:card,labels:['red','yellow','blue','purple','green','gray','ivory'],ORDINARY_COLOR_COUNT:7,SUPPORT_COLOR:5,
   enemyEnergy:[4,4,4,4,4,4,4],energy:[0,0,0,0,0,0,0],monsterStatusLedger:enemyPowers.createStatusLedger(),
   targetable:a=>a.hp>0&&!a.away,ordinaryNewHeroTile:t=>ordinary(t,7),heroStunned:a=>!!a.stunned,
@@ -126,4 +126,36 @@ test('Whispering Snare persists through enemy ticks, fires on either match once,
  s.ctx.resolveHiddenTrapMatches([a,a],'player',{remaining:24});assert.deepEqual(s.hits,[10]);assert.deepEqual(s.ctx.enemyEnergy,before);assert.equal(a.hiddenTrap,undefined);
  s.ctx.resolveHiddenTrapMatches([b,b],'enemy',{remaining:24});assert.deepEqual(s.hits,[10,20]);assert.equal(s.ctx.enemyEnergy[0],0);assert.equal(b.hiddenTrap,undefined);assert.ok(c.hiddenTrap);
  assert.throws(()=>card.validateStatusComponent({...e,effect:{...e.effect,playerMatchDamage:20}}),/Invalid compound trap effect/);
+});
+
+test('Undertow sustains rank for two white per additional round and blocks competing moves until release',async()=>{
+ const s=setup(),effect={...formation('frontEnemy',3),fallbackStunRounds:1,sustainIvory:2};
+ s.ctx.energy[6]=5;
+ assert.equal((await s.apply(effect)).changed,1);
+ assert.equal(s.enemies[2].undertowHold.rank,3);
+ assert.equal(s.ctx.energy[6],5);
+ assert.equal(s.ctx.swapEnemyRanks(2,0),false);
+ assert.equal((await s.apply(formation('selectedEnemy',1),{selectedEnemy:2})).changed,0);
+ s.ctx.sustainUndertow();assert.equal(s.ctx.energy[6],3);
+ s.ctx.sustainUndertow();assert.equal(s.ctx.energy[6],3);
+ s.ctx.round++;s.ctx.sustainUndertow();assert.equal(s.ctx.energy[6],1);
+ s.ctx.round++;s.ctx.sustainUndertow();assert.equal(s.ctx.energy[6],1);
+ assert.equal(s.enemies[2].undertowHold,undefined);
+ assert.equal(s.ctx.swapEnemyRanks(2,0),true);
+});
+test('Undertow hold compacts after an enemy KO and releases on caster KO without payment',async()=>{
+ const s=setup();s.ctx.energy[6]=4;
+ await s.apply({...formation('frontEnemy',3),sustainIvory:2});
+ s.enemies[0].hp=0;s.ctx.enforceUndertowRanks();assert.equal(s.ctx.livingEnemyLineup().at(-1),2);
+ s.party[0].hp=0;s.ctx.sustainUndertow();assert.equal(s.enemies[2].undertowHold,undefined);assert.equal(s.ctx.energy[6],4);
+ assert.throws(()=>card.validateStatusComponent({...formation('selectedAlly',2),sustainIvory:2}),/Invalid formation move/);
+});
+
+test('Normal enemy color-match advancement cannot break Undertow',async()=>{
+ const s=setup();await s.apply({...formation('frontEnemy',3),sustainIvory:2});
+ Object.assign(s.ctx,{enemyStrength:[[1],[2],[10]],heroStrength:[],transformedStrength:()=>0});
+ vm.runInContext(section('function advanceAttacker(who,color){','let inspectedSpecialTile'),s.ctx);
+ s.ctx.advanceAttacker('enemy',0);
+ assert.equal(s.ctx.livingEnemyLineup().at(-1),2);
+ assert.match(s.logs.at(-1),/Undertow prevents/);
 });
