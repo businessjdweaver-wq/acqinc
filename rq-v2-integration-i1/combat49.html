@@ -2426,23 +2426,35 @@ function enemySpriteTop(stage,f,rankFromFront){
 }
 
 let encounterSpriteCamera=null, encounterSpriteAnchors=null;
-// Woodland camera: place the current front rank in a close, waist-up shot.
- // Use decoded alpha bounds so transparent sprite padding never changes framing.
-function woodlandSpriteFrame(width,stageHeight,rank,size,bounds,down=false,solo=false){
- const half=width/2, aspect=bounds.width/bounds.height;
- const close=rank===0&&!down&&aspect<1.05;
- const fraction=close?.66:1;
- const target=rank===0?stageHeight*.87:stageHeight*(rank===1?.66:.54);
- const desired=down?target*.70:target*Math.max(.76,Math.min(1.22,size));
- const scale=Math.min(desired/(bounds.height*fraction),half*(rank===0?.76:rank===1?.42:.34)/bounds.width);
- const paintedWidth=bounds.width*scale,shownHeight=bounds.height*scale*fraction;
- // Front sits at the near edge of the shared stage; rear heads stay above it.
- const center=solo?half*.58:half*(rank===0?.69:rank===1?.38:.16);
- const left=Math.max(0,Math.min(half-paintedWidth,center-paintedWidth/2));
- const top=rank===0&&!down?stageHeight-shownHeight:Math.min(stageHeight-shownHeight,rank===1?8:3);
- return {left,top,width:paintedWidth,height:shownHeight,scale,close};
+// Woodland camera: one shared, bottom-anchored composition for both factions.
+// Rank depth scales the complete painted image; cropping is separate from scale.
+const woodlandGrowthByNode=new WeakMap();
+function woodlandSpriteFrame(width,stageHeight,rank,size,bounds,down=false,solo=false,enlargement=1,count=3){
+ const half=width/2,aspect=bounds.width/bounds.height,depth=[1,.85,.75][Math.min(2,rank)];
+ const close=!down&&aspect<1.05;
+ const fraction=close?[.66,.70,.71][Math.min(2,rank)]:1;
+ const referenceHeight=stageHeight*.87/(close?.66:1);
+ const baseline=close?stageHeight:stageHeight-Math.min(2,rank)*9;
+ const baseSize=Math.max(.35,size);
+ const cap=[.76,.66,.60][Math.min(2,rank)];
+ const normalScale=Math.min(referenceHeight*depth*baseSize*(down?.53:1)/bounds.height,
+  half*cap*Math.max(1,Math.sqrt(baseSize))/bounds.width);
+ // Apply transformation after the ordinary rank/width fit. Never shrink teammates.
+ const scale=close?normalScale*Math.max(1,enlargement):Math.min(normalScale*Math.max(1,enlargement),(baseline-2)/bounds.height);
+ const paintedWidth=bounds.width*scale;
+ const shownHeight=Math.min(baseline-2,bounds.height*scale*fraction);
+ const center=half*(solo?.66:rank===0?.74:rank===1?(count===2?.30:.40):.13);
+ // Align the upper silhouette, not an entire weapon/accessory-heavy canvas.
+ const anchor=(close?(bounds.headCenter??.5):.5)*paintedWidth;
+ const minLeft=close&&rank>0?-paintedWidth*.28:Math.min(0,half-paintedWidth);
+ const maxLeft=half-paintedWidth+(enlargement>1?Math.min(half*.14,paintedWidth*.18):0);
+ const left=Math.max(minLeft,Math.min(Math.max(minLeft,maxLeft),center-anchor));
+ // Keep all upright silhouettes attached to the sprite/resource seam.
+ // Non-upright creatures and fallen sprites retain their full body and rear depth.
+ const top=Math.max(0,baseline-shownHeight);
+ return {left,top,width:paintedWidth,height:Math.min(shownHeight,baseline-top),scale,close};
 }
-function layoutWoodlandSpriteStage(stage,factions,width,sizeOf){
+function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=>1){
  const height=142;
  stage.style.setProperty('height',height+'px','important');
  for(const {nodes,forward} of factions){
@@ -2456,14 +2468,27 @@ function layoutWoodlandSpriteStage(stage,factions,width,sizeOf){
    const y=rows.length?shape.rows.findIndex(row=>row!==null):0;
    const w=img?.naturalWidth||60,h=img?.naturalHeight||100;
    const bounds={width:rows.length?Math.max(...rows.map(row=>row[1]))+1-x:w,height:rows.length?shape.rows.findLastIndex(row=>row!==null)+1-y:h};
-   const frame=woodlandSpriteFrame(width,height,rank,sizeOf(node),bounds,down,ordered.length===1);
+   const headRows=shape?.rows.slice(y+Math.floor(bounds.height*.08),y+Math.ceil(bounds.height*.28)).filter(Boolean)||[];
+   if(headRows.length){
+    const centers=headRows.map(row=>((row[0]+row[1]+1)/2-x)/bounds.width).sort((a,b)=>a-b);
+    const center=Math.max(.25,Math.min(.75,centers[Math.floor(centers.length/2)]));
+    bounds.headCenter=forward===1?center:1-center;
+   }
+   const enlargement=down?1:enlargementOf(node);
+   const frame=woodlandSpriteFrame(width,height,rank,sizeOf(node),bounds,down,ordered.length===1,enlargement,active.length);
    const left=forward===1?frame.left:width-frame.left-frame.width;
    for(const [key,value] of Object.entries({position:'absolute',left:left+'px',top:frame.top+'px',bottom:'auto',width:frame.width+'px',height:frame.height+'px','max-width':'none','max-height':'none','z-index':String(i+1)}))node.style.setProperty(key,value,'important');
    node.classList.toggle('rq-woodland-close',frame.close);
+   node.classList.toggle('rq-woodland-enlarged',enlargement>1);
+   const previous=woodlandGrowthByNode.get(node);
+   woodlandGrowthByNode.set(node,enlargement);
    if(img){
     // Clip only the image; status badges and hit effects remain outside the crop.
     const cropBottom=Math.max(0,h-y-frame.height/frame.scale);
     for(const [key,value] of Object.entries({position:'absolute',left:-x*frame.scale+'px',top:-y*frame.scale+'px',bottom:'auto',width:w*frame.scale+'px',height:h*frame.scale+'px','max-width':'none','max-height':'none',transform:'none',animation:'none','clip-path':'inset('+(y*frame.scale)+'px '+((w-x-bounds.width)*frame.scale)+'px '+(cropBottom*frame.scale)+'px '+(x*frame.scale)+'px)'}))img.style.setProperty(key,value,'important');
+    if(previous!==undefined&&previous!==enlargement&&img.animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+     img.animate([{scale:String(previous/enlargement)},{scale:'1'}],{duration:320,easing:'ease-out'});
+    }
    }
    node.querySelectorAll(':scope > span:not(.rq-flight-badge):not(.combat-status-label)').forEach(label=>label.style.display='none');
   });
@@ -2483,19 +2508,21 @@ function layoutPixelSpriteStage(){
  ];
  const mediumHeight=115;
  const legacyCreatureSizes=Object.freeze({'Pip':'small','Thornclaw Skirmishers':'small','Captain Varkesh':'medium','Thornclaw Breaker':'medium','Ash Picker':'small','Smoke Stalker':'small','Scrap Hauler':'small','Tower Guard':'medium','Saboteur':'small','Signal Keeper':'small','Ash Raider':'medium','Captain Mordrath':'medium','Tower Reinforcement':'medium'});
- const sizeOf=node=>{
-  const enemy=node.classList.contains('sprite-enemy');
-  const creature=(enemy?enemies[Number(node.dataset.spriteEnemy)]:party[Number(node.dataset.spriteHero)])||{};
-  const name=enemy?creature.name:String(creature.name||'').split(' · ')[0];
-  return RQContentRegistry.creatureSizeMultiplier({...creature,creatureSize:creature.creatureSize||legacyCreatureSizes[name]||'medium'})*(enemy?1:(activeTransformation(creature)?.scalePercent||100)/100);
+ const creatureOf=node=>(node.classList.contains('sprite-enemy')?enemies[Number(node.dataset.spriteEnemy)]:party[Number(node.dataset.spriteHero)])||{};
+ const nativeSizeOf=node=>{
+  const creature=creatureOf(node),name=node.classList.contains('sprite-enemy')?creature.name:String(creature.name||'').split(' · ')[0];
+  return RQContentRegistry.creatureSizeMultiplier({...creature,creatureSize:creature.creatureSize||legacyCreatureSizes[name]||'medium'});
  };
+ const enlargementOf=node=>(activeTransformation(creatureOf(node))?.scalePercent||100)/100;
+ const sizeOf=node=>nativeSizeOf(node)*enlargementOf(node);
  if(document.documentElement?.dataset.rqTheme==='paper'&&!spriteLab.enabled){
-  layoutWoodlandSpriteStage(stage,factions,width,sizeOf);
+  layoutWoodlandSpriteStage(stage,factions,width,nativeSizeOf,enlargementOf);
   return;
  }
  // Restore legacy framing when leaving Woodland or opening the layout lab.
  for(const {nodes} of factions)for(const node of nodes){
-  node.classList.remove?.('rq-woodland-close');
+  node.classList.remove?.('rq-woodland-close','rq-woodland-enlarged');
+  woodlandGrowthByNode.delete(node);
   node.style.removeProperty?.('z-index');
   node.querySelector('img:not(.merrix-plant-overlay)')?.style.removeProperty?.('clip-path');
  }
