@@ -77,3 +77,7 @@ Use `filter.special:"attackOrDefense"` for one pattern that affects both types w
 ## Expanding black tentacles (sandbox I1.16.512)
 
 `deepTentacles` accepts count (1–8), maxRows (1–5), damagePerTile (1–5). Create exactly count eligible bottom-row cell overlays, center-out; if insufficient, cancel without spending. Each enemy round, deal fixed crushing damage to the frontline, then grow each unbroken column one cell upward. Matching or destroying a segment permanently stops that column's growth; other segments persist. Cell overlays follow the board coordinate, not falling tile objects. Hostile Attack, Defense and countdown tiles are locked on contact even through fortification (armor intact); unrelated protected effects are excluded. A recast replaces the caster's field; knockout or combat reset clears it and only locks created by that field. Ossa's masteries cost 8/8/7/7 red, five columns, 2/3/4/5 rows and one damage per segment. No old drain or countdown extension remains.
+
+### Ossa sustained restraint and energy contact (I1.16.513)
+
+Undertow retains its existing swap/fallback and costs 2 ivory per additional round to hold the destination rank. Recast replaces the caster’s hold; KO or insufficient energy releases it. If fewer ranks remain, hold the deepest available rank. Tentacles consume energy/energy5 markers for exactly one corresponding energy each without destroying or recoloring the tile, including on placement, growth and coordinate transfer.

@@ -1110,7 +1110,7 @@ function advanceAttacker(who,color){
  const ranked=roster.map((p,i)=>({i,score:who==='player'?transformedStrength(p,strengths[i]?.[color]||0):strengths[i]?.[color]||0})).filter(x=>targetable(roster[x.i])&&(who!=='player'||!heroStunned(roster[x.i]))).sort((a,b)=>b.score-a.score||a.i-b.i);
  if(!ranked.length)return;
  const i=ranked[0].i;
- if(order[order.length-1]!==i){order.splice(order.indexOf(i),1);order.push(i);say(roster[i].name+' advances for '+labels[color]+' attack.');}
+ if(order[order.length-1]!==i){const next=order.filter(id=>id!==i).concat(i);if(who==='enemy'&&!enemyRankOrderAllowed(next)){say('Undertow prevents '+roster[i].name+' from changing rank.');return;}order.splice(0,order.length,...next);say(roster[i].name+' advances for '+labels[color]+' attack.');}
 }
 let inspectedSpecialTile=null,inspectedSpecialTimer=null;function clearInspectedSpecial(){const old=inspectedSpecialTile;inspectedSpecialTile=null;inspectedSpecialTimer=null;if(old&&tiles.includes(old))paint(old);const summary=document.getElementById('specialStrengthSummary');if(summary)summary.textContent='';}function showInspectedSpecial(t){if(inspectedSpecialTimer)clearTimeout(inspectedSpecialTimer);const old=inspectedSpecialTile;inspectedSpecialTile=t;if(old&&old!==t&&tiles.includes(old))paint(old);if(t)paint(t);if(t?.grimmTrail&&t.grimmTrail.team!=='enemy'){const trail=t.grimmTrail;const total=Math.round((RQGrimmHester.matchMultiplier(trail,energy[0])-1)*100);const summary=document.getElementById('specialStrengthSummary');if(summary)summary.textContent='Crimson Trail · Red energy '+energy[0]+' · Base +'+(trail.baseBonus||0)+'% · Resource +'+Math.max(0,total-(trail.baseBonus||0))+'% · Total +'+total+'% · '+trail.remaining+' rounds remaining';}if(smokeTileRules&&t?.smoke){inspectedSpecialTimer=null;}else{inspectedSpecialTimer=setTimeout(()=>{clearInspectedSpecial();},2400);}}let scavengersMode=new URLSearchParams(location.search).get('adventureNode')==='scavengers',smokeEnemyTurns=0,suppliesRecovered=0,suppliesStolen=0;
 const smokeTileRules=scavengersMode||smokeWave;
@@ -1621,7 +1621,7 @@ function planModularStatus(effect,actorIndex,selection={},random=Math.random){
   const other=lineup[effect.rank-1];
   if(id===undefined)return null;
   const locked=hostile?tiles.find(t=>t?.grimmTrail?.team==='enemy'&&enemies[t.grimmTrail.owner]?.hp>0)?.grimmTrail.owner:heroCountdown('grimmTrail')?.grimmTrail.owner;
-  const canSwap=candidate=>other!==undefined&&candidate!==other&&locked!==candidate&&locked!==other&&(hostile||(!heroStunned(roster[candidate])&&!heroStunned(roster[other])));
+  const canSwap=candidate=>other!==undefined&&candidate!==other&&locked!==candidate&&locked!==other&&(hostile?!!enemySwapOrder(candidate,other):(!heroStunned(roster[candidate])&&!heroStunned(roster[other])));
   if(!canSwap(id)){
    // A fallback is not a voluntary alternate cast if a legal swap exists.
    const candidates=effect.target==='selectedEnemy'?lineup:[id];
@@ -1666,13 +1666,13 @@ async function applyModularStatus(effect,actorIndex,selection={},random=Math.ran
   changed=applyEnemyStun(plan.id,effect.rounds)?1:0;
  }else if(effect.component==='formationMove'&&plan.fallbackStunRounds){
   changed=applyEnemyStun(plan.id,plan.fallbackStunRounds)?1:0;
-  if(changed)say('Formation swap unavailable: '+plan.actor.name+' stunned for '+plan.fallbackStunRounds+' enemy turn(s).');
+  if(changed){say('Formation swap unavailable: '+plan.actor.name+' stunned for '+plan.fallbackStunRounds+' enemy turn(s).');if(effect.sustainIvory&&plan.fromRank===effect.rank)bindUndertow(plan.actor,actorIndex,plan.fromRank,effect.sustainIvory);}
  }else if(effect.component==='formationMove'){
   formationBefore=captureModularFormation(plan);
   if(plan.hostile){
-   const from=enemyOrder.indexOf(plan.id),to=enemyOrder.indexOf(plan.other);
-   [enemyOrder[from],enemyOrder[to]]=[enemyOrder[to],enemyOrder[from]];
-   render();changed=1;
+   changed=swapEnemyRanks(plan.id,plan.other)?1:0;
+   if(changed&&effect.sustainIvory)bindUndertow(plan.actor,actorIndex,plan.toRank,effect.sustainIvory);
+   render();
   }else changed=changeHeroFormation(plan.id,plan.other)?1:0;
  }else if(effect.component==='extendCountdown'){
   const {tile,info}=plan;
@@ -1878,10 +1878,9 @@ function damageEnemy(n,index=null,{shoveBehind,bypassDefense=false,fixedDamage=f
  if(singleTarget&&side==='player'&&n>=e.hp){
   const lineup=livingEnemyLineup(),targetRank=lineup.indexOf(i);
   const defender=lineup.slice(1,3).find(index=>lineup.indexOf(index)>targetRank&&
-   enemies[index].interceptRound!==round&&enemies[index].sandboxPowers?.some(p=>p.effect==='knockout-intercept'));
+   enemies[index].interceptRound!==round&&enemySwapOrder(index,i)&&enemies[index].sandboxPowers?.some(p=>p.effect==='knockout-intercept'));
   if(defender!==undefined){
-   const from=enemyOrder.indexOf(defender),to=enemyOrder.indexOf(i);
-   [enemyOrder[from],enemyOrder[to]]=[enemyOrder[to],enemyOrder[from]];
+   swapEnemyRanks(defender,i);
    say(enemies[defender].name+' steps into the blow for '+e.name+'.');
    i=defender;e=enemies[i];e.interceptRound=round;
    const {reduction}=e.sandboxPowers.find(p=>p.effect==='knockout-intercept');
@@ -1908,9 +1907,7 @@ function damageEnemy(n,index=null,{shoveBehind,bypassDefense=false,fixedDamage=f
  if(side==='player'&&e.hp>0&&hit>0&&e.sandboxPowers?.some(p=>p.effect==='rage-engine'))e.ragePending=(e.ragePending||0)+hit;
  monsterStatusLedger?.prune();
  if(e.hp===0&&hit>0){clearDefeatedAntagonistTiles(i);const claim=malvekClaims.get(i);if(claim){malvekClaims.delete(i);const available=tiles.filter(t=>monsterTileEligible(t,'ordinary'));if(available.length){const t=available[Math.floor(Math.random()*available.length)];RQPatronDebt.attach(t,claim.owner,claim.level,2);paint(t);say('Patron\'s Claim creates a delayed debt.');}}}
- if(!defeated&&shoveBehind!==undefined&&targetable(enemies[shoveBehind])){
-  const from=enemyOrder.indexOf(i),to=enemyOrder.indexOf(shoveBehind);
-  [enemyOrder[from],enemyOrder[to]]=[enemyOrder[to],enemyOrder[from]];
+ if(!defeated&&shoveBehind!==undefined&&targetable(enemies[shoveBehind])&&swapEnemyRanks(i,shoveBehind)){
   say(e.name+' is shoved back one rank.');
  }
  enemyHP=enemies.reduce((sum,x)=>sum+x.hp,0);
@@ -1925,6 +1922,48 @@ function releaseAstralFlurry(){if(!queuedAstralFlurry)return;const queued=queued
 
 function livingEnemyLineup(){
  return enemyOrder.slice().reverse().filter(i=>!!enemies[i]&&targetable(enemies[i]));
+}
+// Undertow stores only serializable encounter-local indices on the held enemy.
+function activeUndertowHold(actor){
+ const hold=actor?.undertowHold;
+ return hold&&!ended&&targetable(actor)&&party[hold.owner]&&targetable(party[hold.owner])?hold:null;
+}
+function enemyRankOrderAllowed(order){
+ const lineup=order.slice().reverse().filter(id=>enemies[id]&&targetable(enemies[id]));
+ return lineup.every((id,index)=>{const hold=activeUndertowHold(enemies[id]);return !hold||index===Math.min(hold.rank,lineup.length)-1;});
+}
+function enemySwapOrder(a,b){
+ const order=enemyOrder.slice(),from=order.indexOf(a),to=order.indexOf(b);
+ if(from<0||to<0)return null;
+ [order[from],order[to]]=[order[to],order[from]];
+ return enemyRankOrderAllowed(order)?order:null;
+}
+function swapEnemyRanks(a,b){
+ const order=enemySwapOrder(a,b);if(!order)return false;
+ enemyOrder.splice(0,enemyOrder.length,...order);return true;
+}
+function enforceUndertowRanks(){
+ for(const actor of enemies){
+  if(!actor?.undertowHold)continue;
+  if(!activeUndertowHold(actor)){delete actor.undertowHold;say('Undertow releases '+actor.name+'.');continue;}
+  const lineup=livingEnemyLineup(),id=enemies.indexOf(actor),other=lineup[Math.min(actor.undertowHold.rank,lineup.length)-1];
+  if(other!==undefined&&other!==id){const a=enemyOrder.indexOf(id),b=enemyOrder.indexOf(other);[enemyOrder[a],enemyOrder[b]]=[enemyOrder[b],enemyOrder[a]];}
+ }
+}
+function sustainUndertow(){
+ enforceUndertowRanks();
+ for(const actor of enemies){
+  const hold=activeUndertowHold(actor);if(!hold||hold.paidThrough>=round+1)continue;
+  const white=labels.indexOf('ivory'),before=energy[white];
+  if(before<hold.cost){delete actor.undertowHold;say('Undertow releases '+actor.name+': insufficient white energy ('+before+'/'+hold.cost+').');continue;}
+  energy[white]-=hold.cost;hold.paidThrough=round+1;
+  say('Undertow holds '+actor.name+' at rank '+Math.min(hold.rank,livingEnemyLineup().length)+' · white '+before+' → '+energy[white]+'.');
+ }
+}
+function bindUndertow(actor,owner,rank,cost){
+ for(const enemy of enemies)if(enemy.undertowHold?.owner===owner)delete enemy.undertowHold;
+ actor.undertowHold={owner,rank,cost,paidThrough:round};
+ say('Undertow holds '+actor.name+' at rank '+rank+'; '+cost+' white energy per additional round.');
 }
 function rookPowerHasTarget(type){
  if(type==='rook-throw')return !puzzleMode&&livingEnemyLineup().length>0;
@@ -2791,12 +2830,12 @@ function renderPixelSpriteStage(){
  if(spriteLab.enabled)spriteLabRefresh();
 }
 function render(){
- pruneFlight();pruneMatchStrike();pruneModularPersistent();
+ pruneFlight();pruneMatchStrike();pruneModularPersistent();enforceUndertowRanks();
  syncTorGrapples();
  const encounterHeading=$('combatEncounterTitle');if(encounterHeading){const title=currentEncounter?.title||'Encounter';encounterHeading.textContent='🧭 '+title;encounterHeading.title=title;}
  if(sandboxEnemyParty?.ai==='monster')RQMonsterHunt.syncFleetFoot({
   tiles:()=>tiles,enemies:()=>enemies,enemyOrder:()=>enemyOrder,enemyEnergy:()=>enemyEnergy,
-  targetable,ended:()=>ended,eligibleTile:fleetFootTileEligible,linkTile:assignEnemyTileLink,paint,randomIndex:rnd,
+  targetable,ended:()=>ended,canReorder:enemyRankOrderAllowed,eligibleTile:fleetFootTileEligible,linkTile:assignEnemyTileLink,paint,randomIndex:rnd,
   stunned:index=>druidStuns.get(index)>0||enemyStunRounds>0&&enemyStunTarget===index||merrixPlantLastTurn.has(index)
  });
  if(sandboxEnemyParty?.ai==='monster')for(const tile of tiles){
@@ -2828,7 +2867,7 @@ function render(){
  const statusFor=(p,enemy)=>monsterStatusLedger?.entries().filter(e=>e.target===p||
   (enemy&&e.owner===p&&(e.kind.includes(':')||e.kind==='countdown'||e.kind==='tile-lock')))??[];
  const statusHtml=(p,enemy)=>statusFor(p,enemy).map(e=>'<small class="monster-status">'+e.kind.replaceAll(':',' ').replaceAll('-',' ')+' · '+e.remaining+'</small>').join('')+(!enemy?modularPersistentTiles('mitigate',party.indexOf(p)).map(t=>'<small class="monster-status" style="color:#a9d7ff" title="'+modularWardLabel(party.indexOf(p)).replaceAll('"','&quot;')+'">🛡 '+t.threeStarStatus.hits+'</small>').join(''):'');
- const healthUnit=(p,front,enemy)=>'<div class="combat-health-unit '+(front?'front ':'')+(!targetable(p)?'inactive':'')+'" title="'+p.name+'"><div class="health-name">'+p.name+'</div><div class="hp"><div style="width:'+Math.max(0,100*p.hp/p.max)+'%;background:'+(enemy?'#d75d67':'#53b486')+'"></div></div><b>'+Math.max(0,p.hp)+'</b>'+statusHtml(p,enemy)+(!enemy&&activeTransformation(p)?'<small class="monster-status" style="color:#f5cf80">🗿 '+activeTransformation(p).remaining+' · +'+activeTransformation(p).damagePercent+'% DMG</small>':'')+'</div>';
+ const healthUnit=(p,front,enemy)=>'<div class="combat-health-unit '+(front?'front ':'')+(!targetable(p)?'inactive':'')+'" title="'+p.name+'"><div class="health-name">'+p.name+'</div><div class="hp"><div style="width:'+Math.max(0,100*p.hp/p.max)+'%;background:'+(enemy?'#d75d67':'#53b486')+'"></div></div><b>'+Math.max(0,p.hp)+'</b>'+statusHtml(p,enemy)+(enemy&&activeUndertowHold(p)?'<small class="monster-status" style="color:#b9e4ff">⚓ Rank held · 2 white/round</small>':'')+(!enemy&&activeTransformation(p)?'<small class="monster-status" style="color:#f5cf80">🗿 '+activeTransformation(p).remaining+' · +'+activeTransformation(p).damagePercent+'% DMG</small>':'')+'</div>';
  $('combatHealthRow').innerHTML='<div class="combat-health-team">'+visualHeroOrder.map(i=>healthUnit(party[i],frontHero()===i,false)).join('')+'</div><div class="combat-health-team enemy">'+(puzzleMode?'':enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i])).slice().reverse().map(i=>healthUnit(enemies[i],i===frontEnemy(),true)).join(''))+'</div>';
  const artUnit=(p,front,enemy,index)=>{const turns=enemy?(druidStuns.get(index)||0):0,stunned=enemy&&(turns>0||druidStunLastTurn.has(index));const badge=stunned?'<span aria-label="Stunned '+(turns>0?turns+' rounds remaining':'during last enemy turn')+'" style="position:absolute;top:-9px;right:-5px;z-index:8;display:inline-flex;align-items:center;gap:2px;border:1px solid #d7b9ff;border-radius:12px;padding:2px 5px;background:#392950;color:white;font-size:clamp(11px,2.8vw,15px);font-weight:900;line-height:1.1;white-space:nowrap;box-shadow:0 1px 4px #0009">💤 '+(turns>0?turns:'✓')+'</span>':'';return '<div data-art-'+(enemy?'enemy':'hero')+'="'+index+'" class="combat-art-unit '+(front?'front ':'')+(!targetable(p)?'inactive':'')+'" style="position:relative" title="'+p.name+'"><div>'+ (enemy?(p.icon||'◆'):heroIconHtml(p,52))+'</div>'+badge+'<span class="art-name">'+p.name+'</span></div>';};
  $('combatArtStage').innerHTML='<div class="combat-art-faction">'+visualHeroOrder.map(i=>artUnit(party[i],frontHero()===i,false,i)).join('')+'</div><div class="combat-art-faction enemy">'+(puzzleMode?'<div class="combat-art-unit front"><div>⚑</div><span class="art-name">Challenge</span></div>':enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i])).slice().reverse().map((i,k)=>artUnit(enemies[i],k===0,true,i)).join(''))+'</div>';
@@ -3830,7 +3869,7 @@ function triggerMonsterTestPower(index,power,prepare){
    const ally=lineup.find(index=>index!==enemies.indexOf(actor));
    if(ally===undefined)return 'Keep an ally alive to demonstrate this passive.';
    const from=enemyOrder.indexOf(ally),to=enemyOrder.indexOf(enemies.indexOf(actor));
-   if(from<to)[enemyOrder[from],enemyOrder[to]]=[enemyOrder[to],enemyOrder[from]];
+   if(from<to)swapEnemyRanks(ally,enemies.indexOf(actor));
    enemies[ally].hp=1;delete actor.interceptRound;
    side='player';damageEnemy(2+specialStrengthTotal('enemy','defense'),ally,{singleTarget:true});
    return actor.interceptRound===round?power.name+' intercepted the lethal hit. Check formation and damage log.':power.name+' did not intercept this hit. Check wards, damage reduction and formation before retrying.';
@@ -5912,7 +5951,7 @@ function heroCountdown(key){
 function enforceCrimsonTrail(){
  const enemyTrail=tiles.find(tile=>tile?.grimmTrail?.team==='enemy'&&enemies[tile.grimmTrail.owner]?.hp>0)?.grimmTrail;
  if(enemyTrail&&enemyOrder.at(-1)!==enemyTrail.owner){
-  enemyOrder=enemyOrder.filter(index=>index!==enemyTrail.owner).concat(enemyTrail.owner);
+  const next=enemyOrder.filter(index=>index!==enemyTrail.owner).concat(enemyTrail.owner);if(enemyRankOrderAllowed(next))enemyOrder=next;
  }
  const trail=heroCountdown('grimmTrail');const owner=trail?.locked?undefined:trail?.grimmTrail.owner;
  if(owner===undefined||heroOrder.at(-1)===owner)return;
@@ -5934,6 +5973,7 @@ function cleanNewHeroTiles(){
 function tickNewHeroCountdowns(){
  tickFlight();tickThreeStarCountdowns();
  if(ended)return;
+ sustainUndertow();
  for(const t of tiles)if(t?.merrixProtection){if(t.locked)t.merrixProtection.expires++;else if(t.merrixProtection.expires<=round)delete t.merrixProtection;paint(t);}
  for(const t of tiles)for(const key of ['grimmTrail','wovenLife'])if(t?.[key]&&!t.locked&&t[key].team!=='enemy'){
   if(--t[key].remaining<=0)delete t[key];
@@ -6161,7 +6201,10 @@ function deepTentacleCandidate(t,actorIndex){
  if(own&&base.lockSource===own.lockSource)base.locked=false;
  const attackDefense=base.specialOwner==='enemy'&&['attack','defense'].includes(base.special);
  const cd=(t.monsterCountdownName||t.minionCountdown||t.trap)?modularCountdown(t):null;
- if(!attackDefense&&!cd)return ordinaryNewHeroTile(base);
+ if(['energy','energy5'].includes(base.special)){
+  base.special=null;return ordinaryNewHeroTile({...base,locked:false,effectFortified:false,fortifyLayers:0,fortified:false});
+ }
+ if(!attackDefense&&!cd)return ordinaryNewHeroTile(own?.harvestedEnergy?{...base,locked:false,effectFortified:false,fortifyLayers:0,fortified:false}:base);
  // Let tentacles bind fortified hostile specials and timers without stripping
  // their armor or changing their countdown/antagonist ownership.
  if(attackDefense){base.special=null;}
@@ -6177,8 +6220,18 @@ function detachDeepTentacle(segment,release=true){
  paint(t);
 }
 function deepTentacleHostile(t){return t.specialOwner==='enemy'&&['attack','defense'].includes(t.special)||!!((t.monsterCountdownName||t.minionCountdown||t.trap)&&modularCountdown(t));}
+function collectDeepTentacleEnergy(t){
+ if(!['energy','energy5'].includes(t.special))return;
+ // Consume only the bonus marker: keep the tile, color, lock and armor.
+ t.special=null;t.specialOwner=null;t.specialStrength=1;t.linkedEnemy=null;t.independent=false;
+ if(t.deepTentacle)t.deepTentacle.harvestedEnergy=true;
+ energy[t.v]+=1;
+ say('Black tentacles collect 1 '+labels[t.v]+' energy.');
+ float(t.el,'+1 '+labels[t.v],'#d1bfdc');
+}
 function attachDeepTentacle(segment,t){
  segment.tile=t;segment.marker={owner:segment.owner,lockSource:segment.lockSource};t.deepTentacle=segment.marker;
+ collectDeepTentacleEnergy(t);
  segment.hostile=deepTentacleHostile(t);
  if(segment.hostile&&!t.locked){t.locked=true;t.lockSource=segment.lockSource;t.lockStyle='chains';}
  paint(t);
@@ -6201,6 +6254,7 @@ function syncDeepTentacles(){
   if(t!==segment.tile){detachDeepTentacle(segment);transfers.push({chain,row,segment,t});}
   else if(!deepTentacleCandidate(t,segment.owner)){detachDeepTentacle(segment);chain.segments.delete(row);chain.stopped=true;}
   else if(deepTentacleHostile(t)!==segment.hostile){detachDeepTentacle(segment);attachDeepTentacle(segment,t);}
+  else if(['energy','energy5'].includes(t.special)){collectDeepTentacleEnergy(t);paint(t);}
  }
  for(const {chain,row,segment,t} of transfers){
   if(!deepTentacleCandidate(t,segment.owner)){chain.segments.delete(row);chain.stopped=true;continue;}
@@ -6797,7 +6851,7 @@ async function runThreeStarPower(i,j,enemyIndex){
     }
     case 'shove':{
      const id=chosen(n),rows=livingEnemyLineup(),other=rows[rows.indexOf(id)+target];
-     if(other!==undefined&&targetable(enemies[id])){const a=enemyOrder.indexOf(id),b=enemyOrder.indexOf(other);[enemyOrder[a],enemyOrder[b]]=[enemyOrder[b],enemyOrder[a]];}break;
+     if(other!==undefined&&targetable(enemies[id]))swapEnemyRanks(id,other);break;
     }
     case 'stun':{const id=chosen(n);applyEnemyStun(id,1);break;}
     case 'mark': s.marks.set(enemy,value(n));break;
