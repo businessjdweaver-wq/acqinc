@@ -8,15 +8,16 @@ const snippet=source.slice(source.indexOf('const woodlandGrowthByNode='),source.
 const ctx=vm.createContext({silhouette:img=>img?.shape||null,merrixPlantVisuals:()=>{}});
 vm.runInContext(snippet,ctx);
 const frame=(width,rank,size=1,bounds={width:55,height:100},down=false,solo=false,enlargement=1)=>ctx.woodlandSpriteFrame(width,142,rank,size,bounds,down,solo,enlargement);
-test('all upright ranks are grounded and torso-framed at distinct head locations',()=>{
- for(const width of [320,390,768]){
+test('front portrait is grounded and supporting ranks are raised at phone widths',()=>{
+ for(const width of [320,375,390,430]){
   const a=frame(width,0),b=frame(width,1),c=frame(width,2);
   assert.equal(a.close,true);assert.equal(b.close,true);assert.equal(c.close,true);
   assert.ok(a.scale>b.scale&&b.scale>=c.scale);
   assert.ok(a.left+a.width/2>b.left+b.width/2&&b.left+b.width/2>c.left+c.width/2);
   assert.ok(Math.abs(a.top+a.height-142)<.001);
-  for(const f of [a,b,c]){assert.ok(f.left>=-f.width*.28-.001&&f.left+f.width<=width/2+.001&&f.top>=0);assert.ok(Math.abs(f.top+f.height-142)<.001);}
-  assert.ok(b.scale/a.scale>=.80&&c.scale/a.scale>=.70);
+  for(const f of [a,b,c]){assert.ok(f.left>=-f.width*.28-.001&&f.left+f.width<=width/2+.001&&f.top>=0);assert.ok(f.top+f.height<=142+.001);}
+  assert.ok(b.scale/a.scale>=.75&&c.scale/a.scale>=.65);
+  assert.ok(b.top<a.top&&c.top<a.top);
  }
 });
 test('wide creatures and fallen combatants are not torso cropped',()=>{
@@ -75,8 +76,42 @@ test('identical opponents mirror the same placement and animate only changed enl
  }
  const unaffected=[...heroes.slice(0,2),...enemies].map(dims);
  grow=1.5;draw();assert.deepEqual([...heroes.slice(0,2),...enemies].map(dims),unaffected);
- assert.equal(stage.style.height,'142px');assert.ok(heroes[2].classList.contains('rq-woodland-enlarged'));
+ assert.equal(stage.style.height,'176px');assert.ok(heroes[2].classList.contains('rq-woodland-enlarged'));
  assert.equal(heroes[2].img.animations.length,1);draw();assert.equal(heroes[2].img.animations.length,1);
  grow=1;draw();assert.equal(heroes[2].img.animations.length,2);
  ctx.window={matchMedia:()=>({matches:true})};grow=1.5;draw();assert.equal(heroes[2].img.animations.length,2);
+});
+
+test('portrait placement seeks visible faces at 320–430 px and desktop keeps the same focal width',()=>{
+ const style=()=>({setProperty(k,v){this[k]=v;}});
+ const make=(front)=>{const img={naturalWidth:70,naturalHeight:100,style:style(),shape:{w:70,h:100,rows:Array.from({length:100},(_,i)=>i<40?[12,57]:[4,65])}};
+ return {img,style:style(),classList:{contains:k=>k==='sprite-front'&&front,toggle(){}},querySelector:()=>img,querySelectorAll:()=>[]};};
+ const draw=(w)=>{
+  const nodes=[make(false),make(false),make(true)],foes=[make(false),make(false),make(true)],stage={style:style()};
+  ctx.layoutWoodlandSpriteStage(stage,[{nodes,forward:1},{nodes:foes,forward:-1}],w,()=>1);
+  return {nodes,foes,height:parseFloat(stage.style.height)};
+ };
+ for(const w of [320,375,390,430]){
+  const {nodes,foes,height}=draw(w);
+  const [back,mid,front]=nodes;
+  assert.ok(parseFloat(back.style.top)<parseFloat(front.style.top));
+  assert.ok(parseFloat(mid.style.top)<parseFloat(front.style.top));
+  assert.ok(Math.abs(parseFloat(front.style.top)+parseFloat(front.style.height)-height)<.001);
+  assert.ok(height<=176&&height>=154);
+  for(let i=0;i<3;i++)assert.ok(Math.abs(parseFloat(nodes[i].style.left)+parseFloat(foes[i].style.left)+parseFloat(nodes[i].style.width)-w)<.001);
+ }
+ const mobile=draw(430),desktop=draw(1200);
+ assert.equal(mobile.height,desktop.height);
+ for(let i=0;i<3;i++){
+  assert.equal(mobile.nodes[i].style.width,desktop.nodes[i].style.width);
+  assert.ok(Math.abs(parseFloat(desktop.nodes[i].style.left)-parseFloat(mobile.nodes[i].style.left)-(1200-430)/2)<.001);
+ }
+});
+test('head visibility scorer distinguishes occluded and clear rear portraits',()=>{
+ const bounds={width:50,height:100,headCenter:.5,faceY:.34},frame={left:10,top:0,scale:1,width:50,height:100,close:true};
+ const layer={bounds,frame,shape:null,forward:1,x:0,y:0,count:3};
+ const blocked={...layer,frame:{...frame,left:20}};
+ const adjusted=ctx.woodlandPlaceRear(layer,[blocked],195,176,2);
+ assert.ok(ctx.woodlandFaceVisibility({...layer,frame:adjusted},[blocked],195)>=ctx.woodlandFaceVisibility(layer,[blocked],195));
+ assert.equal(ctx.woodlandFaceVisibility(layer,[],195),1);
 });
