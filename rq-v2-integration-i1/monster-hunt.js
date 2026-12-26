@@ -84,7 +84,7 @@
     };
   }
 
-  function syncFleetFoot({tiles,enemies,enemyOrder,enemyEnergy,targetable,ended,eligibleTile,linkTile,paint,randomIndex,stunned}){
+  function syncFleetFoot({tiles,enemies,enemyOrder,enemyEnergy,targetable,ended,eligibleTile,linkTile,paint,randomIndex,stunned,canReorder=()=>true}){
     const board=tiles(),actors=enemies(),order=enemyOrder(),energy=enemyEnergy();
     let rear;
     if(!ended()){
@@ -94,9 +94,9 @@
       });
       if(fleet!==undefined){
         const position=order.indexOf(fleet);
-        if(position>0)order.unshift(order.splice(position,1)[0]);
+        if(position>0){const next=order.slice();next.unshift(next.splice(position,1)[0]);if(canReorder(next))order.splice(0,order.length,...next);}
         // Fleet Foot needs an ally in front, matching the hero's rear-rank rule.
-        if(order.some(index=>index!==fleet&&actors[index]&&targetable(actors[index])))rear=fleet;
+        if(order[0]===fleet&&order.some(index=>index!==fleet&&actors[index]&&targetable(actors[index])))rear=fleet;
       }
     }
     let active=0;
