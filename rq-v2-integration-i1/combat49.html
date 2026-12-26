@@ -2426,41 +2426,94 @@ function enemySpriteTop(stage,f,rankFromFront){
 }
 
 let encounterSpriteCamera=null, encounterSpriteAnchors=null;
-// Woodland camera: one shared, bottom-anchored composition for both factions.
+// Woodland camera: portrait-first, layered composition for both factions.
 // Rank depth scales the complete painted image; cropping is separate from scale.
 const woodlandGrowthByNode=new WeakMap();
+// Calibrated face anchors for the original woodland test party and merchant
+// portraits, measured against approved artwork (all others use silhouette data).
+const woodlandPortraitAnchors=Object.freeze({
+ 'rqv2-tobin-idle.png':[.50,.34],'rqv2-lark-idle.png':[.64,.30],'rqv2-mira-idle.png':[.65,.33],
+ 'merchant-hidden-costs.png':[.53,.39],'merchant-merchants-objections.png':[.45,.33],
+ 'merchant-asking-price.png':[.44,.34]
+});
 function woodlandSpriteFrame(width,stageHeight,rank,size,bounds,down=false,solo=false,enlargement=1,count=3){
  const half=width/2,aspect=bounds.width/bounds.height,depth=[1,.85,.75][Math.min(2,rank)];
  const close=!down&&aspect<1.05;
- const fraction=close?[.66,.70,.71][Math.min(2,rank)]:1;
+ const fraction=close?(rank===0?.66:1):1;
  const referenceHeight=stageHeight*.87/(close?.66:1);
  const baseline=close?stageHeight:stageHeight-Math.min(2,rank)*9;
  const baseSize=Math.max(.35,size);
- const cap=[.76,.66,.60][Math.min(2,rank)];
+ const cap=[.76,.65,.60][Math.min(2,rank)];
  const normalScale=Math.min(referenceHeight*depth*baseSize*(down?.53:1)/bounds.height,
   half*cap*Math.max(1,Math.sqrt(baseSize))/bounds.width);
  // Apply transformation after the ordinary rank/width fit. Never shrink teammates.
  const scale=close?normalScale*Math.max(1,enlargement):Math.min(normalScale*Math.max(1,enlargement),(baseline-2)/bounds.height);
  const paintedWidth=bounds.width*scale;
  const shownHeight=Math.min(baseline-2,bounds.height*scale*fraction);
- const center=half*(solo?.66:rank===0?.74:rank===1?(count===2?.30:.40):.13);
+ const center=half*(solo?.66:rank===0?.79:rank===1?(count===2?.32:.46):.12);
  // Align the upper silhouette, not an entire weapon/accessory-heavy canvas.
  const anchor=(close?(bounds.headCenter??.5):.5)*paintedWidth;
  const minLeft=close&&rank>0?-paintedWidth*.28:Math.min(0,half-paintedWidth);
  const maxLeft=half-paintedWidth+(enlargement>1?Math.min(half*.14,paintedWidth*.18):0);
  const left=Math.max(minLeft,Math.min(Math.max(minLeft,maxLeft),center-anchor));
- // Keep all upright silhouettes attached to the sprite/resource seam.
- // Non-upright creatures and fallen sprites retain their full body and rear depth.
- const top=Math.max(0,baseline-shownHeight);
+ // Front portrait meets the resource seam; supporting heads sit higher
+ // in the scene. Wide/fallen creatures retain their full body and rank depth.
+ const top=close&&rank>0?Math.min(Math.max(0,baseline-shownHeight),rank===1?7:2):Math.max(0,baseline-shownHeight,close&&rank===0&&enlargement<=1?stageHeight*.32:0);
  return {left,top,width:paintedWidth,height:Math.min(shownHeight,baseline-top),scale,close};
 }
+// Sample only the face band of each portrait. Pixel-alpha row bounds let
+// the rear ranks seek open space instead of hiding their faces behind props.
+function woodlandPaintedRow(layer,screenY){
+ const {frame,shape,forward,x,y}=layer;
+ if(screenY<frame.top||screenY>=frame.top+frame.height)return null;
+ if(!shape)return [frame.left,frame.left+frame.width];
+ const row=shape.rows[y+Math.floor((screenY-frame.top)/frame.scale)];
+ if(!row)return null;
+ const a=(row[0]-x)*frame.scale,b=(row[1]+1-x)*frame.scale;
+ return forward===1?[frame.left+a,frame.left+b]:[frame.left+frame.width-b,frame.left+frame.width-a];
+}
+function woodlandFaceVisibility(layer,nearer,half){
+ const {frame,bounds}=layer,mid=frame.left+(bounds.headCenter??.5)*frame.width;
+ let seen=0,total=0;
+ const extent=frame.width*.15;
+ const faceY=bounds.faceY??.34;
+ for(let y=frame.top+bounds.height*frame.scale*(faceY-.075);y<frame.top+bounds.height*frame.scale*(faceY+.075);y+=2){
+  const row=woodlandPaintedRow(layer,y);if(!row)continue;
+  const covered=nearer.map(other=>woodlandPaintedRow(other,y)).filter(Boolean);
+  for(let x=Math.max(mid-extent,row[0]);x<Math.min(mid+extent,row[1]);x+=2){
+   total++;
+   if(x>=0&&x<=half&&!covered.some(([lo,hi])=>x>=lo&&x<=hi))seen++;
+  }
+ }
+ return total?seen/total:0;
+}
+function woodlandPlaceRear(layer,nearer,half,stageHeight,rank){
+ const base=layer.frame;
+ if(!base.close||!nearer.length)return base;
+ let best=base,bestScore=-Infinity;
+ for(const dx of [-22,-16,-10,-5,0,5,10,16,22])for(const top of (rank===1?[0,4,8,12,16]:[0,3,6,10])){
+  const left=base.left+dx;
+  if(left<-base.width*.40||left+base.width>half+1)continue;
+  const face=left+(layer.bounds.headCenter??.5)*base.width;
+  const hasThird=layer.count>2;
+  if((rank===1&&hasThird&&(face<half*.40||left<half*.15))||(rank>=2&&(face<half*.075||face>half*.23)))continue;
+  const candidate={...base,left,top,height:Math.min(stageHeight-top,layer.bounds.height*base.scale)};
+  const score=woodlandFaceVisibility({...layer,frame:candidate},nearer,half)-Math.abs(dx)*.0015-Math.abs(top-base.top)*.001;
+  if(score>bestScore){best=candidate;bestScore=score;}
+ }
+ return best;
+}
 function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=>1){
- const height=142;
+ const cameraWidth=Math.min(width,430);
+ const cameraOffset=(width-cameraWidth)/2;
+ const height=Math.round(Math.max(154,Math.min(176,cameraWidth*.45)));
  stage.style.setProperty('height',height+'px','important');
  for(const {nodes,forward} of factions){
   const ordered=nodes.slice().sort((a,b)=>Number(a.classList.contains('sprite-down'))*-1-Number(b.classList.contains('sprite-down'))*-1||Number(a.classList.contains('sprite-front'))-Number(b.classList.contains('sprite-front')));
   const active=ordered.filter(node=>!node.classList.contains('sprite-down'));
-  ordered.forEach((node,i)=>{
+  const nearer=[];
+  ordered.slice().reverse().forEach((node)=>{
+   const i=ordered.indexOf(node);
    const down=node.classList.contains('sprite-down'),rank=down?Math.max(1,ordered.length-1-i):Math.max(0,active.length-1-active.indexOf(node));
    const img=node.querySelector('img:not(.merrix-plant-overlay)'),shape=silhouette(img);
    const rows=shape?.rows.filter(Boolean)||[];
@@ -2468,15 +2521,23 @@ function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=
    const y=rows.length?shape.rows.findIndex(row=>row!==null):0;
    const w=img?.naturalWidth||60,h=img?.naturalHeight||100;
    const bounds={width:rows.length?Math.max(...rows.map(row=>row[1]))+1-x:w,height:rows.length?shape.rows.findLastIndex(row=>row!==null)+1-y:h};
-   const headRows=shape?.rows.slice(y+Math.floor(bounds.height*.08),y+Math.ceil(bounds.height*.28)).filter(Boolean)||[];
+   const headRows=shape?.rows.slice(y+Math.floor(bounds.height*.24),y+Math.ceil(bounds.height*.39)).filter(Boolean)||[];
    if(headRows.length){
     const centers=headRows.map(row=>((row[0]+row[1]+1)/2-x)/bounds.width).sort((a,b)=>a-b);
-    const center=Math.max(.25,Math.min(.75,centers[Math.floor(centers.length/2)]));
-    bounds.headCenter=forward===1?center:1-center;
+    const center=forward===1?centers[Math.floor(centers.length/2)]:1-centers[Math.floor(centers.length/2)];
+    bounds.headCenter=Math.max(.25,Math.min(.78,center+.06));
    }
+   const calibrated=woodlandPortraitAnchors[(img?.src||'').split('?')[0].split('/').pop()];
+   if(calibrated){bounds.headCenter=forward===1?calibrated[0]:1-calibrated[0];bounds.faceY=calibrated[1];}
    const enlargement=down?1:enlargementOf(node);
-   const frame=woodlandSpriteFrame(width,height,rank,sizeOf(node),bounds,down,ordered.length===1,enlargement,active.length);
-   const left=forward===1?frame.left:width-frame.left-frame.width;
+   const ordinary=woodlandSpriteFrame(cameraWidth,height,rank,sizeOf(node),bounds,down,ordered.length===1,1,active.length);
+   const layout={frame:ordinary,bounds,shape,forward,x,y,count:active.length};
+   const arranged=rank>0&&!down?woodlandPlaceRear(layout,nearer,cameraWidth/2,height,rank):ordinary;
+   // Keep the normal silhouettes as occlusion references: enlargement does
+   // not displace or shrink any other combatant.
+   if(!down)nearer.push({...layout,frame:arranged});
+   const frame=enlargement===1?arranged:woodlandSpriteFrame(cameraWidth,height,rank,sizeOf(node),bounds,down,ordered.length===1,enlargement,active.length);
+   const left=cameraOffset+(forward===1?frame.left:cameraWidth-frame.left-frame.width);
    for(const [key,value] of Object.entries({position:'absolute',left:left+'px',top:frame.top+'px',bottom:'auto',width:frame.width+'px',height:frame.height+'px','max-width':'none','max-height':'none','z-index':String(i+1)}))node.style.setProperty(key,value,'important');
    node.classList.toggle('rq-woodland-close',frame.close);
    node.classList.toggle('rq-woodland-enlarged',enlargement>1);
@@ -2499,8 +2560,6 @@ function layoutPixelSpriteStage(){
  const stage=document.getElementById('spriteStage');
  if(!stage||stage.hidden||!spritePreviewEnabled)return;
  const width=stage.clientWidth;if(!width)return;
- // Later legacy CSS rules force the stage down to 104px. Override them at the element.
- stage.style.setProperty('height','142px','important');
  const mid=width/2;
  const factions=[
   {nodes:[...stage.querySelectorAll('.sprite-figure:not(.sprite-enemy)')],forward:1},
@@ -2520,6 +2579,7 @@ function layoutPixelSpriteStage(){
   return;
  }
  // Restore legacy framing when leaving Woodland or opening the layout lab.
+ stage.style.setProperty('height','142px','important');
  for(const {nodes} of factions)for(const node of nodes){
   node.classList.remove?.('rq-woodland-close','rq-woodland-enlarged');
   woodlandGrowthByNode.delete(node);
