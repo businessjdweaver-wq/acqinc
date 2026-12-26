@@ -9,7 +9,7 @@ function setup(){
  const tiles=Array.from({length:64},(_,i)=>({r:i>>3,c:i%8,v:0}));
  const hits=[],heals=[];let seq=0;
  const math=Object.create(Math);math.random=()=>0.1;
- const ctx=vm.createContext({party,enemies,tiles,side:'player',ended:false,puzzleMode:false,storeMode:false,round:1,heroOrder:[0,1,2],
+ const ctx=vm.createContext({party,enemies,tiles,side:'player',ended:false,puzzleMode:false,storeMode:false,round:1,energy:[0,0,0,0,0,0,0],heroOrder:[0,1,2],
  CARD_MECHANICS:card,RQGrimmHester:grimm,Math:math,labels:['red','yellow','blue','purple','green','gray','ivory'],
  targetable:a=>!!a&&a.hp>0&&!a.away,partyUsesThreeStar:()=>true,ordinaryNewHeroTile:t=>ordinary(t,7),
  threeStarEffects:{interceptRound:new Map()},paint(){},render(){},say(){},float(){},combatSpriteTarget(){},flashModularWard(){},
@@ -214,4 +214,16 @@ test('A tentacle-bound hostile countdown really pauses in the existing enemy tic
  await s.ctx.tickMinionCountdowns();assert.equal(tile.minionCountdown.remaining,3);
  s.ctx.clearDeepTentacles();assert.equal(tile.locked,false);
  await s.ctx.tickMinionCountdowns();assert.equal(tile.minionCountdown.remaining,2);
+});
+
+test('Tentacles harvest energy and energy5 once on placement and growth while preserving tile, color and armor',()=>{
+ const s=setup(),a=s.tiles[59],b=s.tiles[51],c=s.tiles[60];
+ Object.assign(a,{v:6,special:'energy',specialOwner:'player'});
+ Object.assign(b,{v:2,special:'energy5',specialOwner:'player',effectFortified:true});
+ Object.assign(c,{v:1,special:'energy',specialOwner:'enemy'});
+ tentacles(s);
+ assert.equal(s.ctx.energy[6],1);assert.equal(s.ctx.energy[1],1);assert.equal(s.tiles[59],a);assert.equal(a.v,6);assert.equal(a.special,null);assert.ok(a.deepTentacle);
+ s.ctx.tickDeepTentacles();assert.equal(s.ctx.energy[2],1);assert.equal(s.tiles[51],b);assert.equal(b.v,2);assert.equal(b.special,null);assert.equal(b.effectFortified,true);
+ s.ctx.syncDeepTentacles();s.ctx.tickDeepTentacles();assert.equal(s.ctx.energy[2],1);assert.equal(s.ctx.energy[6],1);assert.ok(b.deepTentacle);
+ s.ctx.clearDeepTentacles();assert.equal(b.special,null);assert.equal(b.effectFortified,true);
 });
