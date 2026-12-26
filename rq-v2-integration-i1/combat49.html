@@ -1830,11 +1830,13 @@ function clearDefeatedAntagonistTiles(index){let count=0;for(const t of tiles){i
 function assignEnemyTileLink(t,enemyIndex,independent=false){t.linkedEnemy=Number.isInteger(enemyIndex)?enemyIndex:null;t.independent=!!independent;paint(t);}
 function linkStartingEnemyEffects(random){const eligible=tiles.filter(t=>t&&(t.rat||(t.trap>0&&t.trapOwner!=='player')||(t.special&&t.specialOwner==='enemy')));const linked=Math.round(eligible.length*.5);const shuffled=[...eligible];if(random){for(let i=shuffled.length-1;i>0;i--){const j=random(i+1);[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}}else shuffled.sort(()=>Math.random()-.5);for(let i=0;i<shuffled.length;i++)assignEnemyTileLink(shuffled[i],i<linked?i%enemies.length:null,i>=linked);}
 let defeatedEnemyVisualHold=null;
+// Front-to-rear visual ranks remain fixed only while the defeat effect plays.
+function visualEnemyLineup(){return defeatedEnemyVisualHold?.lineup||livingEnemyLineup();}
 function holdEnemyVisualFormation(index){
- const lineup=enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i])).slice().reverse();
+ const lineup=visualEnemyLineup().slice();
  if(!lineup.includes(index))return;
  const token=Symbol('defeat');
- defeatedEnemyVisualHold={token,lineup,front:frontEnemy()};
+ defeatedEnemyVisualHold={token,lineup};
  setTimeout(()=>{if(defeatedEnemyVisualHold?.token!==token)return;defeatedEnemyVisualHold=null;lastSpriteSignature='';render();},1050);
 }
 function preserveDefeatedEnemySprite(index){
@@ -2448,12 +2450,15 @@ function layoutPixelSpriteStage(){
  const adaptive=(sizedEnemies||encounterSpriteCamera!==null)&&(!storeMode||sandboxEnemyParty?.ai==='monster');
  const minimumVisibleHeight=32;
  const depthAt=(count,i)=>[1,.68,.50][Math.min(2,count-1-i)];
+ const enemyVisualRanks=visualEnemyLineup();
+ const enemyRank=node=>Math.max(0,enemyVisualRanks.indexOf(Number(node.dataset.spriteEnemy)));
+ const rankDepth=(node,forward,count,i)=>forward===-1?[1,.68,.50][Math.min(2,enemyRank(node))]:depthAt(count,i);
  const measure=({nodes,forward})=>{
   const ordered=nodes.slice().sort((a,b)=>forward===1?Number(a.classList.contains('sprite-down'))*-1-Number(b.classList.contains('sprite-down'))*-1:Number(a.classList.contains('sprite-front'))-Number(b.classList.contains('sprite-front')));
   return ordered.map((node,i)=>{
    const img=node.querySelector('img:not(.merrix-plant-overlay)');
    const down=node.classList.contains('sprite-down');
-   const h=mediumHeight*sizeOf(node)*(down?.85:1)*depthAt(ordered.length,i);
+   const h=mediumHeight*sizeOf(node)*(down?.85:1)*rankDepth(node,forward,ordered.length,i);
    const ratio=img?.naturalWidth&&img?.naturalHeight?img.naturalWidth/img.naturalHeight:.75;
    const shape=silhouette(img);
    const rows=shape?.rows.filter(Boolean)||[];
@@ -2490,19 +2495,16 @@ function layoutPixelSpriteStage(){
   const receding=forward===1||mirrorFormation;
   const figures=sorted.map((node,i)=>{
    const img=node.querySelector('img:not(.merrix-plant-overlay)'),down=node.classList.contains('sprite-down');
-   const enemyId=forward===-1?Number(node.dataset.spriteEnemy):null;
-   // Keep each enemy's original formation scale when other enemies die.
-   // A future boss can explicitly opt into a larger scale via its sprite metadata.
-   const initialEnemyRank=forward===-1?enemyOrder.slice().reverse().indexOf(enemyId):-1;
-   const depth=forward===-1?(storeMode&&count===1?1:[1,.68,.50][Math.max(0,Math.min(2,initialEnemyRank))]):(count===3?[.50,.68,1][i]:i===count-1?1:.68);
+   const visualRank=forward===-1?enemyRank(node):-1;
+   const depth=rankDepth(node,forward,count,i);
    const lab=spriteLab.enabled&&forward===1?spriteLab.settings[node.dataset.spriteHero]:null;
    const height=mediumHeight*(down?.85:1)*depth*(lab?.height||100)/100;
    const ratio=img?.naturalWidth&&img?.naturalHeight?img.naturalWidth/img.naturalHeight:.75;
    // Merchant humanoid frontliners match the painted height of the allied
    // frontliner, not merely the dimensions of their transparent PNG canvases.
-   // Only original rank zero qualifies; rear merchants keep their depth scale.
+   // The current visual front rank qualifies; rear merchants keep depth scale.
    let fittedHeight=forward===1?Math.max(adaptive?minimumVisibleHeight:0,height*sizeOf(node)*camera)/opaqueFraction(img):height;
-   if(forward===-1&&storeMode&&initialEnemyRank===0&&!down){
+   if(forward===-1&&storeMode&&visualRank===0&&!down){
     const hero=stage.querySelector('.sprite-figure:not(.sprite-enemy).sprite-front');
     const heroImg=hero?.querySelector('img');
     const opaqueFraction=image=>{
@@ -2584,7 +2586,7 @@ function layoutPixelSpriteStage(){
    // Layer both factions using a common scale. Never shrink a supporting rank independently.
    if(forward===-1)for(let i=0;i<count;i++){
     const f=figures[i],ratio=f.width/f.height;
-    f.height=Math.max(minimumVisibleHeight,mediumHeight*sizeOf(f.node)*depthAt(count,i)*camera)/opaqueFraction(f.img);
+    f.height=Math.max(minimumVisibleHeight,mediumHeight*sizeOf(f.node)*rankDepth(f.node,forward,count,i)*camera)/opaqueFraction(f.img);
     f.width=f.height*ratio;
    }
    // Fit painted bounds, not transparent canvases. Keep the front rank on
@@ -2815,21 +2817,22 @@ function renderPixelSpriteStage(){
   :heroOrder.map(i=>({hero:party[i],i})).filter(({hero})=>hero).sort((a,b)=>Number(a.hero.hp>0)-Number(b.hero.hp>0));
  if(!characters.length){stage.hidden=true;return;}
  stage.hidden=false;
- const signature=characters.map(({hero,i,labOnly})=>hero.name+':'+i+':'+(hero.hp<=0)+':'+(labOnly?i===2:frontHero()===i)).join('|')+';'+(defeatedEnemyVisualHold?.lineup?.slice().reverse()||enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i]))).map(i=>i+':'+enemies[i].name).join('|');
+ const enemyVisualRanks=visualEnemyLineup();
+ const signature=characters.map(({hero,i,labOnly})=>hero.name+':'+i+':'+(hero.hp<=0)+':'+(labOnly?i===2:frontHero()===i)).join('|')+';'+enemyVisualRanks.slice().reverse().map(i=>i+':'+enemies[i].name).join('|');
  if(signature===lastSpriteSignature){syncModularWardVisuals(stage);syncFlightVisuals(stage);requestAnimationFrame(()=>{layoutPixelSpriteStage();merrixPlantVisuals();for(const el of stage.querySelectorAll('[data-sprite-enemy]'))el.classList.toggle('merrix-confused-facing',merrixConfusion?.attacker===Number(el.dataset.spriteEnemy));});return;}
  lastSpriteSignature=signature;
  const merchantEnemyMap={'Asking Price':'merchant-asking-price.png',"Merchant's Objections":'merchant-merchants-objections.png','Hidden Costs':'merchant-hidden-costs.png'};
  const granaryEnemyMap={'Rat Swarm':'clean/granary_rat_swarm.png','Gnawed Sacks':'clean/granary_gnawed_sacks.png','Rat Nest':'clean/granary_rat_nest.png'};
  const adventureEnemyMap={"Captain Varkesh":"clean/village_crisis_captain_varkesh.png","Thornclaw Skirmishers":"clean/village_crisis_thornclaw_skirmishers.png","Thornclaw Breaker":"clean/village_crisis_thornclaw_breaker.png","Ash Picker":"clean/scavengers_in_the_smoke_ash_picker.png","Smoke Stalker":"clean/scavengers_in_the_smoke_smoke_stalker.png","Scrap Hauler":"clean/scavengers_in_the_smoke_scrap_hauler.png","Tower Guard":"clean/the_signal_tower_tower_guard.png","Saboteur":"clean/the_signal_tower_saboteur.png","Signal Keeper":"clean/the_signal_tower_signal_keeper.png","Ash Raider":"clean/the_ashen_captain_ash_raider.png","Captain Mordrath":"clean/the_ashen_captain_ashen_captain.png","Tower Reinforcement":"clean/the_ashen_captain_tower_reinforcement.png"};
  const encounterEnemyMap={...merchantEnemyMap,...granaryEnemyMap,...adventureEnemyMap};
- const merchantEnemies=(defeatedEnemyVisualHold?.lineup?.slice().reverse()||enemyOrder.filter(i=>!!enemies[i]&&targetable(enemies[i]))).map(i=>({enemy:enemies[i],i,file:enemies[i].sandboxSprite||encounterEnemyMap[enemies[i].name]})).filter(x=>x.file);
+ const merchantEnemies=enemyVisualRanks.slice().reverse().map(i=>({enemy:enemies[i],i,file:enemies[i].sandboxSprite||encounterEnemyMap[enemies[i].name]})).filter(x=>x.file);
  stage.innerHTML=characters.map(({hero,i,labOnly})=>{
   const name=hero.powers?.some(power=>power[4]==='rook-throw')?'rook':hero.powers?.some(power=>power[4]==='corvin-echo')?'corvin':(hero.spriteKey||String(hero.name).split(' · ')[0].trim().split(/\s+/)[0].toLowerCase()),front=labOnly?i===2:frontHero()===i,down=hero.hp<=0;
   const hasPreparedSprite=hero.sandboxSprite||spriteLabRoster.some(spriteName=>spriteName.toLowerCase()===name);
   if(!hasPreparedSprite)return '<div class="sprite-figure sprite-fallback '+(front?'sprite-front ':'')+(down?'sprite-down':'')+'" data-sprite-hero="'+i+'" style="--sprite-index:'+i+'"><div class="sprite-fallback-art" aria-label="'+hero.name+' sprite not yet available"><span class="sprite-fallback-initial">'+hero.name.slice(0,1).toUpperCase()+'</span><small>'+hero.name+'</small></div></div>';
   const url=RQRelease.url(hero.sandboxSprite||spriteAssetsRoot+'clean/'+(name==='corvin'?'corvin_final_transparent.png':'rqv2-'+name+'-idle.png')); // Existing extracted down frames are not usable as full-body atlases; show a prone pose using the verified idle asset.
   return '<div class="sprite-figure '+(front?'sprite-front ':'')+(down?'sprite-down':'')+'" data-sprite-hero="'+i+'" style="--sprite-index:'+i+'"><img src="'+url+'" data-sprite-src="'+url+'" alt="'+hero.name+' pixel sprite" loading="eager"><span>'+hero.name+'</span></div>';
- }).join('')+merchantEnemies.map(({enemy,i,file},slot)=>'<div class="sprite-figure sprite-enemy '+((defeatedEnemyVisualHold?.front??frontEnemy())===i?'sprite-front':'')+'" data-sprite-enemy="'+i+'" style="--enemy-index:'+slot+'"><img src="'+RQRelease.url(enemy.sandboxSprite||spriteAssetsRoot+file)+'" alt="'+enemy.name+' adversary"><span title="'+enemy.name+'">'+enemy.name+'</span></div>').join('');
+ }).join('')+merchantEnemies.map(({enemy,i,file},slot)=>'<div class="sprite-figure sprite-enemy '+(enemyVisualRanks[0]===i?'sprite-front':'')+'" data-sprite-enemy="'+i+'" style="--enemy-index:'+slot+'"><img src="'+RQRelease.url(enemy.sandboxSprite||spriteAssetsRoot+file)+'" alt="'+enemy.name+' adversary"><span title="'+enemy.name+'">'+enemy.name+'</span></div>').join('');
  stage.querySelectorAll('img[data-sprite-src]').forEach(img=>{
   img.addEventListener('load',()=>{if(img.src===new URL(img.dataset.spriteSrc,location.href).href)requestAnimationFrame(layoutPixelSpriteStage)},{once:true});
   img.addEventListener('error',()=>{img.closest('.sprite-figure')?.classList.add('sprite-unavailable');console.warn('RQV2 sprite load failed:',img.dataset.spriteSrc);if(!stage.querySelector('.sprite-figure:not(.sprite-enemy)')){stage.hidden=true;if(art)art.style.display='';}},{once:true});
