@@ -87,3 +87,12 @@ test('compact HUD moves original controls between themes, retains objectives and
  assert.match(source,/rqPauseRoundSummary'\)\.textContent=\[\$\('round'\)/);
  assert.match(css,/\.boardlabel:not\(:has\(#inlineCancelTarget:not\(\.hidden\),#status\[data-context\]:not\(\.hidden\)\)\) \{display:none!important\}/);
 });
+
+test('support panel has independent close action without spending or activating support',()=>{
+ const calls=[],ctx=vm.createContext({$:id=>id==='support'?{classList:{add:k=>calls.push(k)}}:{setAttribute:(k,v)=>calls.push([k,v])}});
+ vm.runInContext(section('function closeSupportPanel(){','function showSupport(slot){'),ctx);
+ ctx.closeSupportPanel();
+ assert.deepEqual(calls,['hidden',['aria-expanded','false']]);
+ assert.match(source,/id="rqSupportClose" aria-label="Close support panel"/);
+ assert.match(source,/\$\('rqSupportClose'\)\.onclick=closeSupportPanel/);
+});
