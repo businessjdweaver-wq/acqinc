@@ -1467,6 +1467,68 @@ function woodlandHeroIconHtml(hero,size=25){
  }
  return woodlandEmblemHtml(hero?.icon,classic,variant);
 }
+// Board insignia are separate from richer identity art in the HUD/launcher.
+// Only two or three tile-relative shades are used; never import the hero's
+// independent icon palette onto a tile. Classic keeps its original glyph.
+const woodlandBoardEmblemCache=new Map();
+const woodlandBoardPilotShapes=Object.freeze({
+ 6:{glyph:'⚙',name:'Orin · Artificer',paths:[
+  [1,'M12 2H20L21 6L24 8L28 7L31 13L27 16V19L31 22L27 28L23 26L20 28L19 31H12L11 28L8 26L4 28L1 22L5 19V16L1 13L5 7L9 8L12 6ZM16 10A6 6 0 1 0 16 22A6 6 0 1 0 16 10Z'],
+  [2,'M12 8H20L23 11L20 12L18 10H14L11 13L9 12Z']
+ ]},
+ 11:{glyph:'🎭',name:'Elowen · Illusionist',paths:[
+  [1,'M2 3Q10 7 19 3V13Q18 20 11 23Q4 20 2 13ZM5 9L8 11L5 13ZM13 11L16 9V13ZM6 15Q11 23 16 15Z'],
+  [2,'M15 11Q23 15 30 11V21Q29 28 23 31Q16 28 15 21ZM18 17L21 19L18 21ZM25 19L28 17V21ZM19 27Q23 20 28 27Z']
+ ]},
+ 22:{glyph:'🐊',name:'Rusk · Beast Master Ranger',paths:[
+  [1,'M2 25V14L7 9L10 11L14 6L19 12L26 13L30 17V20H16L18 23H30L26 27H13L8 30ZM17 14H20V17H17Z'],
+  [2,'M18 20L21 23L24 20L27 23L29 20Z']
+ ]}
+});
+function woodlandBoardPalette(hex){
+ const safe=/^#[0-9a-f]{6}$/i.test(hex||'')?hex:'#748095';
+ const rgb=[1,3,5].map(i=>parseInt(safe.slice(i,i+2),16));
+ const light=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722>160;
+ const mix=(target,factor)=>'#'+rgb.map(v=>Math.round(v+(target-v)*factor).toString(16).padStart(2,'0')).join('');
+ return light?[mix(0,.24),mix(0,.47),mix(0,.36)]:[mix(0,.18),mix(255,.47),mix(255,.59)];
+}
+function woodlandBoardRaster(glyph,variant){
+ const pixels=Array(16*16).fill(null);
+ const ctx={fillStyle:'#000000',fillRect(x,y,w,h){
+  for(let j=Math.max(0,y);j<Math.min(16,y+h);j++)for(let i=Math.max(0,x);i<Math.min(16,x+w);i++)pixels[j*16+i]=this.fillStyle;
+ }};
+ const art=woodlandPixelEmblemArt[glyph];
+ if(art)art.rows.forEach((row,y)=>[...row].forEach((pixel,x)=>{if(pixel!=='.'){ctx.fillStyle=art.palette[Number(pixel)];ctx.fillRect(x,y,1,1);}}));
+ else if(!woodlandDrawPixelEmblem(ctx,glyph,variant))return null;
+ // Preserve internal shape/segmentation while discarding the original hue.
+ const tone=p=>{if(!p)return -1;const [r,g,b]=[1,3,5].map(i=>parseInt(p.slice(i,i+2),16));const l=r*.2126+g*.7152+b*.0722;return l<83?0:l<178?1:2;};
+ const paths=['','',''];
+ for(let y=0;y<16;y++){
+  for(let x=0;x<16;){
+   const k=tone(pixels[y*16+x]);let n=1;
+   while(x+n<16&&tone(pixels[y*16+x+n])===k)n++;
+   if(k>=0)paths[k]+='M'+x+' '+y+'h'+n+'v1h-'+n+'Z';
+   x+=n;
+  }
+ }
+ return paths.map((d,k)=>[k,d]).filter(([,d])=>d);
+}
+function woodlandBoardEmblemHtml(hero,tileColor){
+ const glyph=String(hero?.icon||'').replace(/\uFE0F/g,'');
+ const variant=Number(hero?.archetype)||0;
+ const pilot=hero?.archetype==null?Object.values(woodlandBoardPilotShapes).find(art=>art.name===hero?.name):woodlandBoardPilotShapes[variant];
+ const custom=pilot?.glyph===glyph;
+ const key=[glyph,variant,custom?pilot.name:'',tileColor].join(':');
+ const classic=heroIconHtml(hero);
+ if(!woodlandBoardEmblemCache.has(key)){
+  const paths=custom?pilot.paths:woodlandBoardRaster(glyph,variant);
+  const palette=woodlandBoardPalette(tileColor);
+  const svg=paths?.length?'<svg class="rq-board-emblem" viewBox="0 0 '+(custom?'32 32':'16 16')+'" aria-hidden="true" focusable="false"'+(custom?'':' shape-rendering="crispEdges"')+'>'+paths.map(([tone,d])=>'<path d="'+d+'" fill="'+palette[tone]+'" fill-rule="evenodd"/>').join('')+'</svg>':'';
+  woodlandBoardEmblemCache.set(key,svg);
+ }
+ const svg=woodlandBoardEmblemCache.get(key);
+ return svg?'<span class="rq-emblem-classic">'+classic+'</span>'+svg:classic;
+}
 const loreGlyphPaths = [
  'M16 1Q18 13 31 16Q18 19 16 31Q13 19 1 16Q13 13 16 1Z',
  'M14 2V30L1 16ZM18 2L31 16L18 30Z',
@@ -1521,7 +1583,7 @@ function paint(t){
   icon.innerHTML='<svg viewBox="0 0 32 32" role="img" aria-label="Crimson Trail blood drops"><g fill="#e64059" stroke="#fff0dd" stroke-width="1.4" stroke-linejoin="round"><path d="M20 3c2 4 7 8 7 12a7 7 0 0 1-14 0c0-4 5-8 7-12Z"/><path d="M9 13c1 3 4 5 4 8a4 4 0 0 1-8 0c0-3 3-5 4-8Z"/><path d="M18 23c1 2 3 4 3 5a3 3 0 0 1-6 0c0-1 2-3 3-5Z"/></g><path d="M17 15c0 2 1 3 3 3" fill="none" stroke="#ffadad" stroke-width="1.5" stroke-linecap="round"/></svg>';
  }else if(specialGlyph){if(specialGlyph==='__LORE_GLYPH__'){icon.innerHTML=loreGlyphSvg(t);icon.classList.add('lore-glyph');}else if(specialGlyph==='__LUMBER_FIRE__'){icon.innerHTML='<span class="lumber-flame-stack" role="img" aria-label="Spreading fire"><img class="lumber-flame-emoji flame-outline" src="https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/1f525.svg" alt="" aria-hidden="true" draggable="false"><img class="lumber-flame-emoji" src="https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/1f525.svg" alt="" aria-hidden="true" draggable="false"></span>';icon.title='Spreading fire';}else if(specialGlyph==='__GROVE_ROOT__'){icon.textContent='🫚';icon.style.filter='grayscale(1) brightness(0)';icon.title='Corrupted root trapping one villager';}else if(specialGlyph==='__FEE_BAG__'){icon.innerHTML='<svg viewBox="0 0 32 32" width="25" height="25" aria-label="Fee bag" role="img"><path fill="#080a0c" d="M11 3h10l-3 6 3 3c5 4 8 10 7 14-1 5-6 5-12 5S5 31 4 26c-1-4 2-10 7-14l3-3zM12 10h8v3h-8z"/></svg>';icon.title='Shopkeeper fee token';}else if((t.special==='defense'||t.returnShield)&&specialGlyph==='🛡'){icon.innerHTML='<svg viewBox="0 0 24 24" width="28" height="28" role="img" aria-label="Defense shield" style="display:block;margin:auto;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))"><path d="M12 2 21 5v6c0 5.5-3.7 9.5-9 11-5.3-1.5-9-5.5-9-11V5z" fill="'+(enemyDefense?'#080c13':'#fff')+'" stroke="'+(enemyDefense?'#fff':'#344055')+'" stroke-width="2"/></svg>';icon.title=enemyDefense?'Enemy Defense shield':'Defense shield';}else icon.textContent=specialGlyph;if((t.hiddenTrap?.owner==='player'||t.trap>0)&&specialGlyph!=='__FEE_BAG__')icon.classList.add('standard-status-emoji');if(t.special==='attack')icon.classList.add('attack-arrowhead');if(t.auraSentinel){icon.title=(t.auraSentinel.team==='enemy'?'Enemy ':'Friendly ')+'Aura of the Sentinel · '+t.auraSentinel.remaining+' enemy turns remaining';icon.setAttribute('aria-label',icon.title);}if(t.special==='watcher'){icon.title='Vigilant Counterspell · '+(t.watcherReady?'charged':'spent this enemy turn');icon.setAttribute('aria-label',icon.title);}icon.classList.add('objective-glyph');if(t.threeStarStatus&&modularStatusGlyph(t.threeStarStatus)==='🌱'){icon.classList.add('standard-status-emoji');icon.title='Healing countdown · '+t.threeStarStatus.remaining+' enemy turns remaining';}else if(t.threeStarStatus?.appearance==='construct'){icon.classList.add('standard-status-emoji');icon.title='Construct defender · '+t.threeStarStatus.hp+' HP';}else if(t.threeStarStatus&&modularStatusGlyph(t.threeStarStatus)==='🔥'){icon.classList.add('standard-status-emoji');icon.title='Fire refill bias · '+t.threeStarStatus.remaining+' enemy turns remaining';}if(t.special){icon.classList.remove('standard-status-emoji');icon.classList.add(t.specialOwner==='enemy'?'enemy-glyph':'hero-glyph');}else if(!icon.classList.contains('standard-status-emoji'))icon.classList.add(enemyOwned?'enemy-glyph':'hero-glyph');}
  else if(t.v===5){icon.textContent='■';icon.classList.add('rq-neutral-emblem');}
- else {let heroIndex=preferred('player',t.v);icon.classList.add('rq-ordinary-emblem');if(heroIndex===null){icon.textContent=G[t.v];}else{const hero=party[heroIndex];icon.innerHTML=woodlandHeroIconHtml(hero);icon.title=hero.name+' · '+labels[t.v];}}
+ else {let heroIndex=preferred('player',t.v);icon.classList.add('rq-ordinary-emblem');if(heroIndex===null){icon.textContent=G[t.v];}else{const hero=party[heroIndex];icon.innerHTML=woodlandBoardEmblemHtml(hero,C[t.v]);icon.title=hero.name+' · '+labels[t.v];}}
  // Convert static objective glyphs after their semantic markup is built;
  // specialized animated fire, lore, vine and blood artwork remain intact.
  if(specialGlyph&&!['__LORE_GLYPH__','__LUMBER_FIRE__','__WOVEN_LIFE__','__CRIMSON_TRAIL__'].includes(specialGlyph)){

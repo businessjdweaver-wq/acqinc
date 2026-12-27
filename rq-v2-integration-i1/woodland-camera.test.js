@@ -318,3 +318,59 @@ test('Woodland 32 pilot uses distinct authored character art and preserves share
  assert.match(pilot,/border:1px solid var\(--meter-edge\)/);
  assert.match(pilot,/\.rq-resource-emblem \{\s*border:0/);
 });
+
+test('ordinary Woodland tile symbols use only tile-relative shades for every roster archetype',()=>{
+ const start=source.indexOf('const woodlandPixelEmblemCache=');
+ const end=source.indexOf('const loreGlyphPaths',start);
+ const context=vm.createContext({heroIconHtml:()=> 'CLASSIC'});
+ vm.runInContext(source.slice(start,end),context);
+ const {characters,tileColors}=require('./character-catalog');
+ const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+ for(const [index,hero] of characters.entries()){
+  for(const [c,color] of tileColors.entries()){
+   if(c===5)continue; // support-gray retains its neutral square
+   const rendered=context.woodlandBoardEmblemHtml({...hero,archetype:index},color);
+   assert.match(rendered,/rq-emblem-classic">CLASSIC/);
+   assert.match(rendered,/class="rq-board-emblem"/,hero.name);
+   assert.doesNotMatch(rendered,/rq-emblem-detail|data:image|https?:/);
+   const colors=[...rendered.matchAll(/fill="(#[0-9a-f]{6})"/g)].map(m=>m[1]);
+   const tones=context.woodlandBoardPalette(color);
+   assert.ok(colors.length>0&&new Set(colors).size<=3,hero.name);
+   assert.ok(colors.every(x=>tones.includes(x)),hero.name);
+   assert.ok(colors.every(x=>x!=='#000000'&&x!=='#ffffff'),hero.name);
+   const [r,g,b]=rgb(color);
+   const l=r*.2126+g*.7152+b*.0722;
+   if(c===1||c===6){
+    assert.ok(colors.every(x=>{const [r,g,b]=rgb(x);return r*.2126+g*.7152+b*.0722<l;}),'dark tone on light tiles');
+   }
+  }
+ }
+ assert.notEqual(context.woodlandBoardEmblemHtml({archetype:2,icon:'🎭'},tileColors[3]),context.woodlandBoardEmblemHtml({archetype:11,icon:'🎭'},tileColors[3]));
+ assert.equal(context.woodlandBoardEmblemHtml({icon:'unsupported'},tileColors[0]),'CLASSIC');
+ assert.match(source,/else \{let heroIndex=preferred\('player',t.v\);icon.classList.add\('rq-ordinary-emblem'\)[\s\S]*?woodlandBoardEmblemHtml\(hero,C\[t.v\]\)/);
+ assert.match(source,/rq-launcher-head[\s\S]*?woodlandHeroIconHtml\(p,32\)/);
+ assert.match(source,/rq-resource-emblem[\s\S]*?woodlandHeroIconHtml\(p,24\)/);
+ assert.match(css,/\.rq-board-emblem \{display:none\}/);
+ assert.match(css,/html\[data-rq-theme="paper"\] #game #board \.rq-ordinary-emblem \.rq-emblem-classic:has\(\+\.rq-board-emblem\) \{display:none\}/);
+});
+test('framed HUD uses genuine nine-slice stepped artwork and reserves a border around the board',()=>{
+ const frame=css.slice(css.indexOf('/* Woodland heraldry and framed HUD'));
+ const png=Buffer.from(frame.match(/--wood-panel-frame:url\("data:image\/png;base64,([^"]+)"\)/)[1],'base64');
+ assert.equal(png.readUInt32BE(16),16);
+ assert.equal(png.readUInt32BE(20),16);
+ assert.equal(png[25],6);
+ const data=png.subarray(41,41+png.readUInt32BE(33));
+ const raw=require('node:zlib').inflateSync(data);
+ const pixel=(x,y)=>raw.subarray(y*65+1+x*4,y*65+1+x*4+4);
+ assert.equal(pixel(0,0)[3],0,'transparent stepped corner');
+ assert.equal(pixel(8,8)[3],0,'transparent interior');
+ assert.equal(pixel(8,1)[3],255,'highlight rim');
+ assert.notDeepEqual(pixel(8,1),pixel(8,2),'different bevel tones');
+ assert.match(frame,/:is\(#combatHealthRow,#board,#rqSupportSlot\)/);
+ assert.match(frame,/#combatHealthRow #rqCombatPauseButton/);
+ assert.match(frame,/:is\(\.member\.hero-card,\.member\.hero-card\.front,\.member\.hero-card:last-child\)/);
+ assert.match(frame,/border-image:var\(--wood-panel-frame\) 5 stretch/);
+ assert.match(frame,/#game #board \{\s*border-width:5px/);
+ assert.match(frame,/#rqVisibleBuild \{\s*border:4px solid/);
+ assert.doesNotMatch(frame,/clip-path:[^;]*#[^;]*board/);
+});
