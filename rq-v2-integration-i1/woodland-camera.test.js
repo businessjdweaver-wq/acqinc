@@ -18,7 +18,8 @@ test('front portrait is grounded and supporting ranks are raised at phone widths
   for(const f of [a,b,c]){assert.ok(f.left>=-f.width*.28-.001&&f.left+f.width<=width/2+.001&&f.top>=0);assert.ok(f.top+f.height<=142+.001);}
   assert.ok(Math.abs(b.scale/a.scale-.65)<.000001);
   assert.ok(Math.abs(c.scale/a.scale-.45)<.000001);
-  assert.ok(b.left>=0&&c.left>=0);
+  assert.ok(b.left>=-b.width*.25-.001&&c.left>=0);
+  assert.ok(b.left+b.width*.35>=-.001);
   assert.ok(b.top<a.top&&c.top<a.top);
  }
 });
@@ -78,7 +79,7 @@ test('identical opponents mirror the same placement and animate only changed enl
  }
  const unaffected=[...heroes.slice(0,2),...enemies].map(dims);
  grow=1.5;draw();assert.deepEqual([...heroes.slice(0,2),...enemies].map(dims),unaffected);
- assert.equal(stage.style.height,'176px');assert.ok(heroes[2].classList.contains('rq-woodland-enlarged'));
+ assert.equal(stage.style.height,'220px');assert.ok(heroes[2].classList.contains('rq-woodland-enlarged'));
  assert.equal(heroes[2].img.animations.length,1);draw();assert.equal(heroes[2].img.animations.length,1);
  grow=1;draw();assert.equal(heroes[2].img.animations.length,2);
  ctx.window={matchMedia:()=>({matches:true})};grow=1.5;draw();assert.equal(heroes[2].img.animations.length,2);
@@ -99,7 +100,7 @@ test('portrait placement seeks visible faces at 320–430 px and desktop keeps t
   assert.ok(parseFloat(back.style.top)<parseFloat(front.style.top));
   assert.ok(parseFloat(mid.style.top)<parseFloat(front.style.top));
   assert.ok(Math.abs(parseFloat(front.style.top)+parseFloat(front.style.height)-height)<.001);
-  assert.ok(height<=176&&height>=154);
+  assert.ok(height<=220&&height>=198);
   for(let i=0;i<3;i++)assert.ok(Math.abs(parseFloat(nodes[i].style.left)+parseFloat(foes[i].style.left)+parseFloat(nodes[i].style.width)-w)<.001);
  }
  const mobile=draw(430),desktop=draw(1200);
@@ -124,7 +125,8 @@ test('rank reduction is exact for upright and wide silhouettes, including width-
    const [a,b,c]=[0,1,2].map(rank=>frame(width,rank,size,bounds));
    assert.ok(Math.abs(b.scale/a.scale-.65)<.000001);
    assert.ok(Math.abs(c.scale/a.scale-.45)<.000001);
-   assert.ok(b.left>=0&&c.left>=0);
+   assert.ok(b.left>=-b.width*.25-.001&&c.left>=0);
+  assert.ok(b.left+b.width*.35>=-.001);
    if(a.close)for(const rank of [1,2]){
     const normal=frame(width,rank,size,bounds),grown=frame(width,rank,size,bounds,false,false,1.5);
     assert.ok(Math.abs(grown.scale/normal.scale-1.5)<.000001);
@@ -167,4 +169,19 @@ test('second rank is tucked toward its bottom outer corner without changing rank
   assert.ok(Math.abs(rear.scale/front.scale-.45)<.000001);
  }
  assert.match(css,/html\[data-rq-theme="paper"\] #game #spriteStage \.sprite-figure\.sprite-front:not\(\.sprite-down\)\s*\{\s*filter:drop-shadow/);
+});
+
+test('taller mobile camera allows only rank two to crop at the outer edge and keeps face band inside',()=>{
+ for(const width of [320,375,390,430]){
+  const height=Math.round(Math.max(198,Math.min(220,width*.45+44)));
+  const bounds={width:70,height:100,headCenter:.6,faceY:.34};
+  const front=ctx.woodlandSpriteFrame(width,height,0,1,bounds);
+  const mid=ctx.woodlandSpriteFrame(width,height,1,1,bounds);
+  const rear=ctx.woodlandSpriteFrame(width,height,2,1,bounds);
+  assert.ok(mid.left<0&&mid.left>=-mid.width*.25-.001);
+  assert.ok(mid.left+(.6-.15)*mid.width>=0);
+  assert.ok(mid.top>rear.top+15);
+  assert.ok(front.left>=0&&rear.left>=0);
+  assert.equal(front.top+front.height,height);
+ }
 });
