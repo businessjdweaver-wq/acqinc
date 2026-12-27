@@ -2740,8 +2740,23 @@ function woodlandClipFrame(frame,half){
  const end=Math.min(frame.width-start,Math.max(0,frame.left+frame.width-(frame.innerLimit??half)));
  return {...frame,clipStart:start,clipEnd:end};
 }
+const granarySpriteProfiles=Object.freeze({
+ 'granary_rat_swarm.png':.48,
+ 'granary_gnawed_sacks.png':.62,
+ 'granary_rat_nest.png':.68
+});
+function granaryGroundFrame(width,stageHeight,rank,size,bounds,down,solo,enlargement,referenceHeight){
+ const half=width/2,index=Math.min(2,rank),depth=[1,.65,.45][index];
+ const scale=depth*Math.min(referenceHeight*size/bounds.height,half*.76/bounds.width)*(down?.53:1)*Math.max(1,enlargement);
+ const paintedWidth=bounds.width*scale,baseline=stageHeight*[.96,.72,.48][index];
+ const height=Math.min(baseline,bounds.height*scale),innerLimit=half-(rank===0?width*.045:0);
+ const center=half*(solo?.55:[.65,.30,.46][index]);
+ const left=Math.max(0,Math.min(innerLimit-paintedWidth,center-paintedWidth/2));
+ return woodlandClipFrame({left,top:baseline-height,width:paintedWidth,height,scale,close:false,innerLimit,compact:true},half);
+}
 function woodlandSpriteFrame(width,stageHeight,rank,size,bounds,down=false,solo=false,enlargement=1,count=3,
  referenceHeight=woodlandCameraReference(width,stageHeight)){
+ if(bounds.granaryGround)return granaryGroundFrame(width,stageHeight,rank,size,bounds,down,solo,enlargement,referenceHeight);
  const half=width/2,aspect=bounds.width/bounds.height,index=Math.min(2,rank),depth=[1,.65,.45][index];
  const close=!down&&aspect<1.05;
  const baseSize=Math.max(.35,size),growth=Math.max(1,enlargement);
@@ -2847,9 +2862,12 @@ function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=
     const center=forward===1?centers[Math.floor(centers.length/2)]:1-centers[Math.floor(centers.length/2)];
     bounds.headCenter=Math.max(.25,Math.min(.78,center+.06));
    }
-   const calibrated=woodlandPortraitAnchors[(img?.src||'').split('?')[0].split('/').pop()];
+   const spriteFile=(img?.src||'').split('?')[0].split('/').pop();
+   const granary=forward===-1?granarySpriteProfiles[spriteFile]:null;
+   if(granary)bounds.granaryGround=true;
+   const calibrated=woodlandPortraitAnchors[spriteFile];
    if(calibrated){bounds.headCenter=forward===1?calibrated[0]:1-calibrated[0];bounds.faceY=calibrated[1];}
-  measurements.set(node,{img,shape,x,y,w,h,bounds,size:sizeOf(node)});
+  measurements.set(node,{img,shape,x,y,w,h,bounds,size:granary??sizeOf(node)});
  }
  const referenceHeight=woodlandCameraReference(cameraWidth,height);
  for(const {nodes,forward} of factions){
@@ -2863,7 +2881,7 @@ function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=
    const enlargement=down?1:enlargementOf(node);
    const ordinary=woodlandSpriteFrame(cameraWidth,height,rank,size,bounds,down,ordered.length===1,1,active.length,referenceHeight);
    const layout={frame:ordinary,bounds,shape,forward,x,y,count:active.length};
-   const arranged=rank>0&&!down?woodlandPlaceRear(layout,nearer,cameraWidth/2,height,rank):ordinary;
+   const arranged=rank>0&&!down&&!bounds.granaryGround?woodlandPlaceRear(layout,nearer,cameraWidth/2,height,rank):ordinary;
    // Keep the normal silhouettes as occlusion references: enlargement does
    // not displace or shrink any other combatant.
    if(!down)nearer.push({...layout,frame:arranged});
