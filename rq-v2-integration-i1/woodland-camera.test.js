@@ -252,3 +252,40 @@ test('Woodland 16 preserves exceptional tile faces and restricts pixel font to s
  assert.match(css,/unicode-range:U\+002B,U\+002D-002F,U\+0030-0039,U\+2212/);
  assert.match(css,/\.mini-power:not\(\.passive-power\) \.track \{\s*border-radius:3px;clip-path:var\(--w16-corner\)/);
 });
+
+test('all 46 roster entries and converted objective glyphs have deterministic original pixel art',()=>{
+ const start=source.indexOf('const woodlandPixelEmblemCache=');
+ const end=source.indexOf('const loreGlyphPaths',start);
+ const raster=()=>{
+  const pixels=Array(256).fill('.');
+  const ctx={fillStyle:'#000',fillRect(x,y,w,h){
+   for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)if(i>=0&&i<16&&j>=0&&j<16)pixels[j*16+i]=this.fillStyle;
+  }};
+  return {ctx,pixels};
+ };
+ let current;
+ const context=vm.createContext({document:{createElement:()=>{current=raster();return {getContext:()=>current.ctx,toDataURL:()=> 'data:image/png;base64,'+Buffer.from(current.pixels.join(',')).toString('base64')};}},heroIconHtml:()=> 'CLASSIC'});
+ vm.runInContext(source.slice(start,end),context);
+ const {characters}=require('./character-catalog');
+ assert.equal(characters.length,46);
+ const symbols=[...new Set(characters.map(x=>x.icon.replace(/\uFE0F/g,'')))];
+ const signatures=new Set();
+ for(const glyph of symbols){
+  const pixels=context.woodlandPixelEmblem(glyph);
+  assert.ok(pixels.startsWith('data:image/png;base64,'),glyph);
+  assert.ok(current.pixels.filter(p=>p!=='.').length>=15,glyph);
+  assert.ok(new Set(current.pixels).size>=3,glyph);
+  assert.ok(!signatures.has(pixels),'duplicate emblem: '+glyph);
+  signatures.add(pixels);
+ }
+ for(const glyph of ['__FEE_BAG__','⏳','🌾','💧','🌱','🌿','🌼','➤','✦','✧','⚔','🪤','💥','🔗','🕸','👻','💨','🤖','🗿','👾','🫧','♨','__GROVE_ROOT__','🧑','🔧','🦊','💣','🔀','↔','🔁']){
+  assert.ok(context.woodlandPixelEmblem(glyph),glyph);
+ }
+ assert.notEqual(context.woodlandPixelEmblem('🛡',4),context.woodlandPixelEmblem('🛡',9));
+ assert.notEqual(context.woodlandPixelEmblem('🛡',9),context.woodlandPixelEmblem('🛡',44));
+ assert.equal(context.woodlandEmblemHtml('unknown','fallback'),'fallback');
+ assert.match(source,/if\(specialGlyph&&!\['__LORE_GLYPH__','__LUMBER_FIRE__','__WOVEN_LIFE__','__CRIMSON_TRAIL__'\]\.includes\(specialGlyph\)\)/);
+ assert.match(source,/icon\.classList\.add\('rq-special-emblem'\)/);
+ assert.match(source,/icon\.style\.setProperty\('filter','brightness\(0\)','important'\)/);
+ assert.match(css,/\.rq-launcher-head \.rq-emblem-pixel \{[^}]*image-rendering:pixelated/);
+});
