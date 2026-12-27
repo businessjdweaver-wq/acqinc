@@ -215,3 +215,10 @@ test('atmospheric tint is rank-dependent, sprite-only, and leaves alpha intact',
  assert.match(source,/\.rq-depth-mid:not\(\.sprite-down\)>img\s*\{\s*filter:url\(#rqDepthMid\)/);
  assert.match(source,/\.rq-depth-rear:not\(\.sprite-down\)>img\s*\{\s*filter:url\(#rqDepthRear\)/);
 });
+
+test('front rank has only a subtle mirrored outward-edge shadow',()=>{
+ assert.match(css,/\.sprite-figure\.sprite-front:not\(\.sprite-down\)\s*\{\s*filter:drop-shadow\(-2px 0 \.75px #09120c70\);/);
+ assert.match(css,/\.sprite-figure\.sprite-front\.sprite-enemy:not\(\.sprite-down\)\s*\{\s*filter:drop-shadow\(2px 0 \.75px #09120c70\);/);
+ assert.match(css,/\.sprite-figure\.sprite-front:not\(\.sprite-down\)>img\s*\{\s*filter:none;/);
+ assert.doesNotMatch(css,/drop-shadow\(0 3px 5px #000c\)/);
+});
