@@ -13,7 +13,7 @@ test('front portrait is grounded and supporting ranks are raised at phone widths
   const a=frame(width,0),b=frame(width,1),c=frame(width,2);
   assert.equal(a.close,true);assert.equal(b.close,true);assert.equal(c.close,true);
   assert.ok(a.scale>b.scale&&b.scale>=c.scale);
-  assert.ok(a.left+a.width/2>b.left+b.width/2&&b.left+b.width/2>c.left+c.width/2);
+  assert.ok(a.left+a.width/2>c.left+c.width/2&&c.left+c.width/2>b.left+b.width/2);
   assert.ok(Math.abs(a.top+a.height-142)<.001);
   for(const f of [a,b,c]){assert.ok(f.left>=-f.width*.28-.001&&f.left+f.width<=width/2+.001&&f.top>=0);assert.ok(f.top+f.height<=142+.001);}
   assert.ok(Math.abs(b.scale/a.scale-.65)<.000001);
@@ -39,9 +39,10 @@ test('layout promotes remaining enemies, mirrors positions, and clips actual opa
  const layout=(nodes)=>ctx.layoutWoodlandSpriteStage(stage,[{nodes:[hero],forward:1},{nodes,forward:-1}],390,()=>1);
  layout([rear,enemy]);
  assert.ok(enemy.classList.contains('rq-woodland-close'));assert.ok(rear.classList.contains('rq-woodland-close'));
+ assert.ok(rear.classList.contains('rq-depth-mid'));
  assert.ok(parseFloat(enemy.style.left)>=195);assert.ok(parseFloat(hero.style.left)<195);
  const oldScale=parseFloat(rear.img.style.height);rear.classList.toggle('sprite-front',true);layout([rear]);
- assert.ok(rear.classList.contains('rq-woodland-close'));assert.ok(parseFloat(rear.img.style.height)>oldScale);
+ assert.ok(rear.classList.contains('rq-woodland-close'));assert.ok(!rear.classList.contains('rq-depth-mid'));assert.ok(!rear.classList.contains('rq-depth-rear'));assert.ok(parseFloat(rear.img.style.height)>oldScale);
  assert.match(rear.img.style['clip-path'],/^inset\(/);
 });
 test('camera is Woodland-only and overlays retain contrast and semantic targeting legend',()=>{
@@ -152,18 +153,19 @@ test('rank transition animates from measured former position and honors reduced 
 
 test('second rank is tucked toward its bottom outer corner without changing rank scale',()=>{
  for(const width of [320,375,390,430]){
+  const h=Math.round(Math.max(198,Math.min(220,width*.45+44)));
   const bounds={width:70,height:100,headCenter:.55,faceY:.34};
-  const front=ctx.woodlandSpriteFrame(width,176,0,1,bounds);
-  const mid=ctx.woodlandSpriteFrame(width,176,1,1,bounds);
-  const rear=ctx.woodlandSpriteFrame(width,176,2,1,bounds);
+  const front=ctx.woodlandSpriteFrame(width,h,0,1,bounds);
+  const mid=ctx.woodlandSpriteFrame(width,h,1,1,bounds);
+  const rear=ctx.woodlandSpriteFrame(width,h,2,1,bounds);
   assert.ok(mid.left<=width*.075);
-  assert.ok(mid.top>rear.top+10);
-  assert.ok(mid.top+mid.height<=176);
+  assert.ok(mid.top>rear.top);
+  assert.ok(mid.top+mid.height<=h);
   const layer={bounds,frame:mid,shape:null,forward:1,x:0,y:0,count:3};
-  const placed=ctx.woodlandPlaceRear(layer,[{...layer,frame:front}],width/2,176,1);
+  const placed=ctx.woodlandPlaceRear(layer,[{...layer,frame:front}],width/2,h,1);
   assert.ok(placed.left<=width*.075+.001);
   assert.ok(placed.top>=mid.top-10-.001);
-  assert.ok(placed.top+placed.height<=176+.001);
+  assert.ok(placed.top+placed.height<=h+.001);
   assert.equal(placed.scale,mid.scale);
   assert.ok(Math.abs(mid.scale/front.scale-.65)<.000001);
   assert.ok(Math.abs(rear.scale/front.scale-.45)<.000001);
@@ -184,4 +186,32 @@ test('taller mobile camera allows only rank two to crop at the outer edge and ke
   assert.ok(front.left>=0&&rear.left>=0);
   assert.equal(front.top+front.height,height);
  }
+});
+
+test('rank three is tucked inward and behind rank two at phone widths, with visible faces',()=>{
+ for(const width of [320,375,390,430]){
+  const h=Math.round(Math.max(198,Math.min(220,width*.45+44)));
+  const bounds={width:70,height:100,headCenter:.6,faceY:.34};
+  const layer=rank=>({bounds,frame:ctx.woodlandSpriteFrame(width,h,rank,1,bounds),shape:null,forward:1,x:0,y:0,count:3});
+  const front=layer(0),mid=layer(1),rear=layer(2);
+  mid.frame=ctx.woodlandPlaceRear(mid,[front],width/2,h,1);
+  rear.frame=ctx.woodlandPlaceRear(rear,[front,mid],width/2,h,2);
+  assert.ok(rear.frame.top>=h*.10);
+  assert.ok(rear.frame.left>mid.frame.left);
+  assert.ok(rear.frame.top+rear.frame.height>mid.frame.top);
+  assert.ok(ctx.woodlandLowerOverlap(rear,mid)>.15);
+  assert.ok(ctx.woodlandFaceVisibility(rear,[front,mid],width/2)>.75);
+ }
+});
+test('atmospheric tint is rank-dependent, sprite-only, and leaves alpha intact',()=>{
+ assert.match(source,/classList.toggle\('rq-depth-mid',!down&&rank===1\)/);
+ assert.match(source,/classList.toggle\('rq-depth-rear',!down&&rank>=2\)/);
+ assert.match(source,/classList.remove\?\.\('rq-woodland-close','rq-woodland-enlarged','rq-depth-mid','rq-depth-rear'\)/);
+ const matrix=id=>source.match(new RegExp('id="'+id+'"[^>]*><feColorMatrix[^>]*values="([^"]+)"'))[1].trim().split(/\s+/).map(Number);
+ const mid=matrix('rqDepthMid'),rear=matrix('rqDepthRear');
+ assert.equal(mid.length,20);assert.equal(rear.length,20);
+ assert.ok(mid[0]<1&&rear[0]<mid[0]&&rear[14]>mid[14]);
+ assert.deepEqual(mid.slice(15),[0,0,0,1,0]);assert.deepEqual(rear.slice(15),[0,0,0,1,0]);
+ assert.match(source,/\.rq-depth-mid:not\(\.sprite-down\)>img\s*\{\s*filter:url\(#rqDepthMid\)/);
+ assert.match(source,/\.rq-depth-rear:not\(\.sprite-down\)>img\s*\{\s*filter:url\(#rqDepthRear\)/);
 });
