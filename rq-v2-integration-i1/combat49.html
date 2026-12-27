@@ -3390,7 +3390,7 @@ function render(){
  if(towerMode&&!puzzleMode)$('enemyRoster').insertAdjacentHTML('beforeend','<div class="member harvest-objective"><b>🔥 Extinguish brazier: '+towerDisruptions+'/3 adjacent matches</b><div class="small">Signal '+towerSignal+'/8 · '+(towerExtinguished?'Beacon extinguished — signal stopped at '+towerSignal+'/8':towerFired?'Warning transmitted':enemies[2]?.hp>0?'Keeper active':'Keeper incapacitated')+'</div></div>');if(!puzzleMode){if(scavengersMode)$('enemyRoster').insertAdjacentHTML('beforeend','<div class="member harvest-objective"><b>☁ Smoke: '+tiles.filter(t=>t?.smoke).length+' tiles · Enemy defense +'+(tiles.filter(t=>t?.smoke).length)+'</b><div class="small">Each cloud blocks 1 incoming player damage and direct power targeting; matching clears it. Smoke Stalker adds 1 every 2 enemy turns and deals 3 raw damage to each ally; Scrap Hauler deals 12 raw damage when reinforcing a tile.</div><div class="small">📦 Supplies recovered: <b>'+suppliesRecovered+'/5</b> · stolen: '+suppliesStolen+'/5 · '+(suppliesRecovered>=3?'Full victory secured':'Recover 3 for full victory; defeating all enemies still clears the node')+'</div></div>');}
 
  // Presentation-only health and faction artwork; read from existing combat state.
- $('bucketBrigade').classList.toggle('hidden',!lumbermillMode&&!ashenMode);if(ashenMode)renderAshenBrigade();if(lumbermillMode){const cool=energy[2]+energy[3]+energy[4];$('coolbar').style.width=Math.min(100,cool/6*100)+'%';$('bucketBrigade').disabled=busy||ended||(!lumberTarget&&cool<6);$('bucketBrigade').classList.toggle('brigade-targeting',lumberTarget);$('bucketBrigade').setAttribute('aria-pressed',String(lumberTarget));$('bucketBrigade').setAttribute('aria-label',lumberTarget?'Bucket Brigade active: choose one burning tile, tap to cancel':'Bucket Brigade: six cool energy extinguishes one fire');$('bucketBrigade').querySelector('.support-meter-title').textContent=lumberTarget?'💧 SELECT FIRE ✕':'💧 Brigade '+cool+'/6';}
+ $('bucketBrigade').classList.toggle('hidden',!lumbermillMode&&!ashenMode);if(ashenMode)renderAshenBrigade();if(lumbermillMode){const cool=energy[2]+energy[3]+energy[4];$('coolbar').style.width=Math.min(100,cool/6*100)+'%';$('bucketBrigade').disabled=busy||ended||(!lumberTarget&&cool<6);$('bucketBrigade').classList.toggle('brigade-targeting',lumberTarget);$('bucketBrigade').setAttribute('aria-pressed',String(lumberTarget));$('bucketBrigade').setAttribute('aria-label',lumberTarget?'Bucket Brigade active: choose one burning tile, tap to cancel':'Bucket Brigade: six cool energy extinguishes one fire');renderBrigadeReadout($('bucketBrigade'),cool+'/6',lumberTarget,$('bucketBrigade').getAttribute('aria-label'));}
  const visualHeroOrder=heroOrder.filter(i=>!targetable(party[i])).concat(heroOrder.filter(i=>targetable(party[i])));
  const statusFor=(p,enemy)=>monsterStatusLedger?.entries().filter(e=>e.target===p||
   (enemy&&e.owner===p&&(e.kind.includes(':')||e.kind==='countdown'||e.kind==='tile-lock')))??[];
@@ -5222,6 +5222,11 @@ function canUseAshenBrigade(){
  return !busy&&!ended&&side==='player'&&brigadeUsedRound!==round&&
   firefightingReserve>=ASHEN_BRIGADE_COST&&tiles.some(isAshenFire);
 }
+function renderBrigadeReadout(button,value,targeting,description){
+ const title=button.querySelector('.support-meter-title');
+ title.textContent=document.documentElement.dataset.rqTheme==='paper'?String(value):(targeting?'💧 SELECT FIRE ✕':'💧 Brigade '+value);
+ button.title=description;
+}
 function renderAshenBrigade(){
  const button=$('bucketBrigade');
  button.disabled=busy||ended||(!ashenBrigadeTarget&&!canUseAshenBrigade());
@@ -5230,7 +5235,7 @@ function renderAshenBrigade(){
  button.setAttribute('aria-label','Bucket Brigade, '+firefightingReserve+' firefighting energy'+
   (ashenBrigadeTarget?', select a fire or tap to cancel':', costs six, once per round'));
  $('coolbar').style.width=Math.min(100,firefightingReserve/30*100)+'%';
- button.querySelector('.support-meter-title').textContent=ashenBrigadeTarget?'💧 SELECT FIRE ✕':'💧 Brigade '+firefightingReserve;
+ renderBrigadeReadout(button,firefightingReserve,ashenBrigadeTarget,button.getAttribute('aria-label'));
 }
 function extinguishAshenFire(tile){
  if(!canUseAshenBrigade())return;
