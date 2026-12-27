@@ -136,6 +136,50 @@ test('rank reduction is exact for upright and wide silhouettes, including width-
  }
 });
 
+test('actual Rusk and scavenger silhouette bounds preserve native sizes at every mobile rank',()=>{
+ // Alpha >=128 bounds measured from approved clean sprite PNGs at I1.16.541.
+ const actors=[
+  {name:'Rusk',size:1,bounds:{width:1191,height:1196}},
+  {name:'Ash Picker',size:.7,bounds:{width:1059,height:1169}},
+  {name:'Smoke Stalker',size:.7,bounds:{width:1150,height:1252}},
+  {name:'Scrap Hauler',size:.7,bounds:{width:1146,height:1239}}
+ ];
+ for(const width of [320,375,390,430]){
+  const h=Math.round(Math.max(198,Math.min(220,width*.45+44)));
+  const reference=ctx.woodlandCameraReference(width,h,actors);
+  for(const rank of [0,1,2]){
+   const frames=actors.map(({size,bounds})=>ctx.woodlandSpriteFrame(width,h,rank,size,bounds,false,false,1,3,reference));
+   const fullHeights=frames.map((f,i)=>f.scale*actors[i].bounds.height);
+   for(let i=1;i<actors.length;i++){
+    assert.ok(Math.abs(fullHeights[i]/fullHeights[0]-.7)<1e-8);
+    assert.ok(Math.abs(frames[i].height/frames[0].height-.7)<1e-8);
+   }
+   assert.ok(Math.abs(fullHeights[0]/reference-[1,.65,.45][rank])<1e-8);
+  }
+ }
+});
+test('production layout uses one camera for differently sized opposing silhouettes',()=>{
+ const style=()=>({setProperty(k,v){this[k]=v;}});
+ const make=(width,height,size)=>{
+  const img={naturalWidth:width,naturalHeight:height,style:style()};
+  const classes=new Set(['sprite-front']);
+  return {size,img,style:style(),classList:{contains:k=>classes.has(k),toggle:(k,v)=>v?classes.add(k):classes.delete(k)},
+   querySelector:()=>img,querySelectorAll:()=>[]};
+ };
+ for(const width of [320,390,430]){
+  const ally=make(1191,1196,1),enemy=make(1059,1169,.7),stage={style:style()};
+  const factions=[{nodes:[ally],forward:1},{nodes:[enemy],forward:-1}];
+  let growth=1;
+  const draw=()=>ctx.layoutWoodlandSpriteStage(stage,factions,width,n=>n.size,n=>n===enemy?growth:1);
+  draw();
+  const before=[ally.style.width,ally.style.height,ally.style.left,ally.style.top];
+  assert.ok(Math.abs(parseFloat(enemy.img.style.height)/parseFloat(ally.img.style.height)-.7)<1e-8);
+  const original=parseFloat(enemy.img.style.height);
+  growth=1.5;draw();
+  assert.ok(Math.abs(parseFloat(enemy.img.style.height)/original-1.5)<1e-8);
+  assert.deepEqual([ally.style.width,ally.style.height,ally.style.left,ally.style.top],before);
+ }
+});
 test('rank transition animates from measured former position and honors reduced motion',()=>{
  const animations=[],node={animate:(k,o)=>animations.push({k,o})},img={naturalWidth:100};
  const current={scale:1,top:50},previous={rank:1,left:25,top:5,scale:.65};
