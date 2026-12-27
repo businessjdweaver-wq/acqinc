@@ -25,6 +25,30 @@
  const presets=el('viewCube').querySelector('.cube-presets');
  const presetsHome=document.createComment('Camera presets home');
  presets.before(presetsHome);
+ const shortcutButton=document.createElement('button');
+ shortcutButton.type='button';shortcutButton.id='keyboardShortcutHelp';shortcutButton.title='Show keyboard shortcuts';shortcutButton.setAttribute('aria-label','Show keyboard shortcuts');
+ shortcutButton.style.cssText='display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:30px;padding:4px 8px;background:#30281f;color:#e8d7b4;border:1px solid #9b8969;border-radius:5px;cursor:pointer;font:12px system-ui';
+ shortcutButton.innerHTML='<svg viewBox="0 0 32 22" width="24" height="17" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.35"><rect x="1" y="1" width="30" height="20" rx="3" fill="#231e18"/><path d="M5 5h4v4H5zm7 0h4v4h-4zm7 0h4v4h-4zm7 0h2v4h-2zM5 12h4v4H5zm7 0h4v4h-4zm7 0h4v4h-4zm7 0h2v4h-2zM10 18h12"/></svg><span>Keyboard shortcuts</span>';
+ const shortcutDialog=document.createElement('dialog');
+ shortcutDialog.id='keyboardShortcutDialog';shortcutDialog.setAttribute('aria-labelledby','keyboardShortcutTitle');
+ shortcutDialog.style.cssText='width:min(540px,calc(100vw - 36px));max-height:min(78vh,680px);padding:0;border:1px solid #9b8969;border-radius:10px;background:#29241e;color:#fff0d2;box-shadow:0 18px 60px #000b;font:14px system-ui';
+ shortcutDialog.innerHTML='<header style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid #675944"><strong id="keyboardShortcutTitle" style="flex:1;font-size:17px">Keyboard shortcuts</strong><button type="button" data-shortcuts-close aria-label="Close keyboard shortcuts" style="font-size:20px;line-height:1">×</button></header><div data-shortcuts-content style="padding:12px 16px;overflow:auto;max-height:calc(min(78vh,680px) - 60px)"></div>';
+ document.body.append(shortcutDialog);
+ function shortcutRow(key,description){const row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:minmax(100px,140px) 1fr;gap:12px;padding:7px 0;border-bottom:1px solid #51483b';const k=document.createElement('kbd');k.textContent=key;k.style.cssText='font:600 12px ui-monospace,monospace;color:#ffcf91';const d=document.createElement('span');d.textContent=description;row.append(k,d);return row}
+ function shortcutSection(parent,title,items){const heading=document.createElement('h3');heading.textContent=title;heading.style.cssText='font-size:13px;margin:14px 0 2px;color:#d9bd8a';parent.append(heading);for(const [key,description] of items)parent.append(shortcutRow(key,description))}
+ function renderShortcuts(){
+  const content=shortcutDialog.querySelector('[data-shortcuts-content]');content.replaceChildren();
+  const player=roomProfile?.gm===false;
+  const k=keys();
+  shortcutSection(content,'Play tools',[[k.select.toUpperCase(),'Return to selecting and moving your character'],[k.target.toUpperCase(),'Choose a target'],[k.area.toUpperCase(),'Place an area template'],[k.measure.toUpperCase()+' (hold)','Measure distance']]);
+  shortcutSection(content,'Map display',[[k.flags.toUpperCase(),'Show the next guidepost'],[k.grid.toUpperCase()+' (hold)','Temporarily show the grid']]);
+  shortcutSection(content,'Map and movement',[[pathLabel(),'Continue a move or add a route waypoint'],['Arrow keys','Move the selected standee one grid step'],['Arrow keys (build)','Rotate selected terrain'],['Enter','Confirm a move'],['Escape','Cancel the current tool or move'],['Space (hold)','Focus camera on the selected standee'],['E (hold)','Show elevation labels']]);
+  if(!player)shortcutSection(content,'Build and edit',[['Delete','Remove selected terrain'],['Ctrl/⌘ Z','Undo'],['Ctrl/⌘ C','Copy selected terrain or standee'],['Ctrl/⌘ V','Paste copied terrain, standee, or light'],['L','Preview a standee’s vision while playing'],['T','Choose a target while playing']]);
+  shortcutSection(content,'While tracing a wall',[['Enter','Finish the wall'],['Backspace / Delete','Undo the last point'],['C','Stop the current curve'],['Escape','Undo a trace point or close the wall tool']]);
+ }
+ shortcutButton.onclick=()=>{renderShortcuts();shortcutDialog.showModal();shortcutDialog.querySelector('[data-shortcuts-close]').focus()};
+ shortcutDialog.querySelector('[data-shortcuts-close]').onclick=()=>shortcutDialog.close();
+ shortcutDialog.addEventListener('click',event=>{if(event.target===shortcutDialog)shortcutDialog.close()});
  function placeRoleTools(){
   const player=roomProfile?.gm===false&&playing;
   nav.hidden=!player;
@@ -33,9 +57,11 @@
   if(playing){
    const host=player?nav:dmCompass;
    if(compassRose.parentNode!==host)host.append(compassRose);
-   if(compassRose.nextSibling!==presets)compassRose.after(presets);
+   if(shortcutButton.parentNode!==host)host.append(shortcutButton);
+   if(compassRose.nextSibling!==shortcutButton)compassRose.after(shortcutButton);
+   if(shortcutButton.nextSibling!==presets)shortcutButton.after(presets);
   }else{
-   compassRose.remove();
+   compassRose.remove();shortcutButton.remove();
    if(presets.previousSibling!==presetsHome)presetsHome.after(presets);
   }
  }
