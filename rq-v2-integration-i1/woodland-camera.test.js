@@ -289,3 +289,32 @@ test('all 46 roster entries and converted objective glyphs have deterministic or
  assert.match(source,/icon\.style\.setProperty\('filter','brightness\(0\)','important'\)/);
  assert.match(css,/\.rq-launcher-head \.rq-emblem-pixel \{[^}]*image-rendering:pixelated/);
 });
+
+test('Woodland 32 pilot uses distinct authored character art and preserves shared-glyph fallback',()=>{
+ const start=source.indexOf('const woodlandPixelEmblemCache=');
+ const end=source.indexOf('const loreGlyphPaths',start);
+ const context=vm.createContext({
+  document:{createElement:()=>({getContext:()=>({fillRect(){}}),toDataURL:()=> 'data:image/png;base64,TEST'})},
+  heroIconHtml:()=> 'CLASSIC',
+  RQRelease:{url:path=>path+'?build=TEST'}
+ });
+ vm.runInContext(source.slice(start,end),context);
+ for(const [archetype,icon,name] of [[6,'⚙️','orin'],[11,'🎭','elowen'],[22,'🐊','rusk']]){
+  const markup=context.woodlandHeroIconHtml({archetype,icon});
+  assert.match(markup,/rq-emblem-classic">CLASSIC/);
+  assert.match(markup,/rq-emblem-detail/);
+  assert.ok(markup.includes('assets/emblems/woodland32/'+name+'.png?build=TEST'));
+  const png=fs.readFileSync(__dirname+'/assets/emblems/woodland32/'+name+'.png');
+  assert.equal(png.subarray(1,4).toString(),'PNG');
+  assert.equal(png.readUInt32BE(16),64);
+  assert.equal(png.readUInt32BE(20),64);
+  assert.equal(png[25],6); // RGBA transparency
+ }
+ assert.match(context.woodlandHeroIconHtml({name:'Elowen · Illusionist',icon:'🎭'}),/rq-emblem-detail/);
+ assert.doesNotMatch(context.woodlandHeroIconHtml({archetype:2,icon:'🎭'}),/rq-emblem-detail/);
+ assert.doesNotMatch(context.woodlandHeroIconHtml({archetype:11,icon:'🐄'}),/rq-emblem-detail/);
+ const pilot=css.slice(css.indexOf('/* Woodland 32 pilot:'));
+ assert.match(pilot,/\.mini-power:not\(\.passive-power\) \.track \{[\s\S]*?clip-path:none;border-radius:999px/);
+ assert.match(pilot,/border:1px solid var\(--meter-edge\)/);
+ assert.match(pilot,/\.rq-resource-emblem \{\s*border:0/);
+});
