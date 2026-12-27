@@ -16,7 +16,9 @@ test('front portrait is grounded and supporting ranks are raised at phone widths
   assert.ok(a.left+a.width/2>b.left+b.width/2&&b.left+b.width/2>c.left+c.width/2);
   assert.ok(Math.abs(a.top+a.height-142)<.001);
   for(const f of [a,b,c]){assert.ok(f.left>=-f.width*.28-.001&&f.left+f.width<=width/2+.001&&f.top>=0);assert.ok(f.top+f.height<=142+.001);}
-  assert.ok(b.scale/a.scale>=.75&&c.scale/a.scale>=.65);
+  assert.ok(Math.abs(b.scale/a.scale-.65)<.000001);
+  assert.ok(Math.abs(c.scale/a.scale-.45)<.000001);
+  assert.ok(b.left>=0&&c.left>=0);
   assert.ok(b.top<a.top&&c.top<a.top);
  }
 });
@@ -114,4 +116,34 @@ test('head visibility scorer distinguishes occluded and clear rear portraits',()
  const adjusted=ctx.woodlandPlaceRear(layer,[blocked],195,176,2);
  assert.ok(ctx.woodlandFaceVisibility({...layer,frame:adjusted},[blocked],195)>=ctx.woodlandFaceVisibility(layer,[blocked],195));
  assert.equal(ctx.woodlandFaceVisibility(layer,[],195),1);
+});
+
+test('rank reduction is exact for upright and wide silhouettes, including width-limited portraits',()=>{
+ for(const width of [320,375,390,430])for(const bounds of [{width:55,height:100},{width:96,height:100},{width:130,height:65}]){
+  for(const size of [.7,1,1.3]){
+   const [a,b,c]=[0,1,2].map(rank=>frame(width,rank,size,bounds));
+   assert.ok(Math.abs(b.scale/a.scale-.65)<.000001);
+   assert.ok(Math.abs(c.scale/a.scale-.45)<.000001);
+   assert.ok(b.left>=0&&c.left>=0);
+   if(a.close)for(const rank of [1,2]){
+    const normal=frame(width,rank,size,bounds),grown=frame(width,rank,size,bounds,false,false,1.5);
+    assert.ok(Math.abs(grown.scale/normal.scale-1.5)<.000001);
+   }
+  }
+ }
+});
+
+test('rank transition animates from measured former position and honors reduced motion',()=>{
+ const animations=[],node={animate:(k,o)=>animations.push({k,o})},img={naturalWidth:100};
+ const current={scale:1,top:50},previous={rank:1,left:25,top:5,scale:.65};
+ ctx.window={matchMedia:()=>({matches:false})};
+ ctx.woodlandAnimateRank(node,img,0,current,60,previous);
+ assert.equal(animations.length,1);
+ assert.equal(animations[0].k[0].translate,'-35px -45px');
+ assert.equal(animations[0].k[0].scale,'0.65');
+ ctx.woodlandAnimateRank(node,img,1,current,60,previous);
+ assert.equal(animations.length,1);
+ ctx.window={matchMedia:()=>({matches:true})};
+ ctx.woodlandAnimateRank(node,img,0,current,60,previous);
+ assert.equal(animations.length,1);
 });
