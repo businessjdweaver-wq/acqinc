@@ -222,3 +222,33 @@ test('front rank has only a subtle mirrored outward-edge shadow',()=>{
  assert.match(css,/\.sprite-figure\.sprite-front:not\(\.sprite-down\)>img\s*\{\s*filter:none;/);
  assert.doesNotMatch(css,/drop-shadow\(0 3px 5px #000c\)/);
 });
+
+test('Woodland 16 emblems keep Classic fallback and use only presentation pixels',()=>{
+ const iconStart=source.indexOf('function woodlandPixelEmblem(glyph,variant=0)');
+ const start=source.indexOf('const woodlandPixelEmblemCache=');
+ const end=source.indexOf('const loreGlyphPaths',start);
+ assert.ok(start>=0&&iconStart>start&&end>iconStart);
+ const calls=[];
+ const context=vm.createContext({document:{createElement:()=>({getContext:()=>({fillRect:(...args)=>calls.push(args),strokeText:()=>{},fillText:()=>{}}),toDataURL:()=> 'data:image/png;base64,TEST'})},heroIconHtml:()=> 'CLASSIC'});
+ vm.runInContext(source.slice(start,end),context);
+ const art=vm.runInContext('woodlandPixelEmblemArt',context);
+ for(const {rows,palette} of Object.values(art)){
+  assert.equal(rows.length,16);
+  for(const row of rows){assert.equal(row.length,16);for(const pixel of row)assert.ok(pixel==='.'||Number(pixel)<palette.length);}
+ }
+ const first=context.woodlandHeroIconHtml({icon:'🐄'});
+ assert.match(first,/rq-emblem-classic">CLASSIC/);
+ assert.match(first,/rq-emblem-pixel" src="data:image\/png;base64,TEST"/);
+ assert.ok(calls.length>0);const count=calls.length;
+ context.woodlandHeroIconHtml({icon:'🐄'});assert.equal(calls.length,count);
+ assert.match(context.woodlandHeroIconHtml({icon:'🐇'}),/rq-emblem-pixel/);
+ assert.match(source,/else \{let heroIndex=preferred\('player',t.v\);icon.classList.add\('rq-ordinary-emblem'\)/);
+ assert.match(css,/\.rq-emblem-pixel \{display:none\}/);
+ assert.match(css,/html\[data-rq-theme="paper"\] #game \.rq-emblem-pixel \{[^}]*image-rendering:pixelated/);
+});
+test('Woodland 16 preserves exceptional tile faces and restricts pixel font to small readouts',()=>{
+ assert.match(css,/\.tile:not\(:is\(\.special-tile,\.trap,\.power,\.hay,\.rat,\.locked,\.fortified,\.selected,/);
+ assert.match(css,/font-family:WoodlandDigits;src:url\(data:font\/woff;base64,/);
+ assert.match(css,/unicode-range:U\+002B,U\+002D-002F,U\+0030-0039,U\+2212/);
+ assert.match(css,/\.mini-power:not\(\.passive-power\) \.track \{\s*border-radius:3px;clip-path:var\(--w16-corner\)/);
+});
