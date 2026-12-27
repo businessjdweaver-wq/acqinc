@@ -62,7 +62,8 @@ test('enlargement bypasses former 122% cap for upright sprites without moving st
  assert.ok(larger.top>=0);
  const wide={width:130,height:65},full=frame(390,0,1,wide,false,false,1.5);
  assert.equal(full.close,false);
- assert.ok(Math.abs(full.height-full.scale*wide.height)<.001);
+ assert.ok(Math.abs(full.scale/frame(390,0,1,wide).scale-1.5)<.001);
+ assert.equal(full.height,Math.min(142,full.scale*wide.height)); // oversized full-body art is cropped, not resized
 });
 test('identical opponents mirror the same placement and animate only changed enlargement',()=>{
  const style=()=>({setProperty(k,v){this[k]=v;}});
@@ -126,8 +127,11 @@ test('rank reduction is exact for upright and wide silhouettes, including width-
    const [a,b,c]=[0,1,2].map(rank=>frame(width,rank,size,bounds));
    assert.ok(Math.abs(b.scale/a.scale-.65)<.000001);
    assert.ok(Math.abs(c.scale/a.scale-.45)<.000001);
-   assert.ok(b.left>=-b.width*.25-.001&&c.left>=0);
-  assert.ok(b.left+b.width*.35>=-.001);
+   for(const f of [a,b,c]){
+    assert.ok(f.left+f.clipStart>=-1e-8);
+    assert.ok(f.left+f.width-f.clipEnd<=width/2+1e-8);
+    assert.ok(f.width-f.clipStart-f.clipEnd>0);
+   }
    if(a.close)for(const rank of [1,2]){
     const normal=frame(width,rank,size,bounds),grown=frame(width,rank,size,bounds,false,false,1.5);
     assert.ok(Math.abs(grown.scale/normal.scale-1.5)<.000001);
@@ -152,10 +156,59 @@ test('actual Rusk and scavenger silhouette bounds preserve native sizes at every
    const fullHeights=frames.map((f,i)=>f.scale*actors[i].bounds.height);
    for(let i=1;i<actors.length;i++){
     assert.ok(Math.abs(fullHeights[i]/fullHeights[0]-.7)<1e-8);
-    assert.ok(Math.abs(frames[i].height/frames[0].height-.7)<1e-8);
+    // Goblins now retain the whole body while Medium front ranks show a torso.
+    assert.ok(Math.abs(frames[i].height/fullHeights[i]-1)<1e-8);
+    assert.ok(Math.abs(frames[0].height/fullHeights[0]-(rank===0?.66:1))<1e-8);
    }
    assert.ok(Math.abs(fullHeights[0]/reference-[1,.65,.45][rank])<1e-8);
   }
+ }
+});
+test('all six size categories preserve their full-body ratio without shrinking a Medium opponent',()=>{
+ const sizes=[.35,.70,1,1.35,1.65,1.95];
+ for(const width of [320,375,390,430]){
+  const h=Math.round(Math.max(198,Math.min(220,width*.45+44))),bounds={width:90,height:100};
+  const ref=ctx.woodlandCameraReference(width,h);
+  for(const size of sizes)for(const rank of [0,1,2]){
+   const a=ctx.woodlandSpriteFrame(width,h,rank,1,bounds);
+   const b=ctx.woodlandSpriteFrame(width,h,rank,size,bounds);
+   assert.ok(Math.abs(b.scale/a.scale-size)<1e-8);
+   assert.ok(Math.abs(a.scale*bounds.height-ref*[1,.65,.45][rank])<1e-8);
+   assert.ok(Math.abs(a.top+a.height-b.top-b.height)<1e-8);
+   assert.ok(b.left+b.clipStart>=-1e-8);
+   assert.ok(b.left+b.width-b.clipEnd<=b.innerLimit+1e-8);
+   if(rank===0&&size<1)assert.ok(Math.abs(b.height-b.scale*bounds.height)<1e-8);
+  }
+ }
+});
+test('Rotting Grove wide minion never zooms the battle or breaks shared rank ground planes',()=>{
+ // Opaque bounds measured directly from the approved sprite artwork.
+ const vega={width:1164,height:1241},grimm={width:291,height:320},alda={width:249,height:320};
+ const rootling={width:960,height:957},sporeling={width:927,height:931},thorncrawler={width:1209,height:800};
+ for(const width of [320,375,390,430]){
+  const h=Math.round(Math.max(198,Math.min(220,width*.45+44)));
+  const heroes=[vega,grimm,alda].map(bounds=>({bounds,size:1}));
+  const enemies=[{bounds:rootling,size:.7},{bounds:thorncrawler,size:1},{bounds:sporeling,size:.7}];
+  const before=ctx.woodlandCameraReference(width,h,heroes);
+  const after=ctx.woodlandCameraReference(width,h,[...heroes,...enemies]);
+  assert.equal(after,before);
+  const a=heroes.map(({bounds,size},rank)=>ctx.woodlandSpriteFrame(width,h,rank,size,bounds,false,false,1,3,after));
+  const b=enemies.map(({bounds,size},rank)=>ctx.woodlandSpriteFrame(width,h,rank,size,bounds,false,false,1,3,after));
+  for(let i=0;i<3;i++)assert.ok(Math.abs(a[i].top+a[i].height-b[i].top-b[i].height)<1e-8);
+  assert.ok(b[1].height===b[1].scale*thorncrawler.height);
+  assert.ok(width-((a[0].left+a[0].width-a[0].clipEnd)+(b[0].left+b[0].width-b[0].clipEnd))>=width*.09-1e-8);
+ }
+});
+test('compact goblin formations leave center breathing room and move rear ranks inward',()=>{
+ for(const width of [320,375,390,430]){
+  const h=Math.round(Math.max(198,Math.min(220,width*.45+44))),bounds={width:1059,height:1169};
+  const a=[0,1,2].map(rank=>ctx.woodlandSpriteFrame(width,h,rank,.7,bounds));
+  const b=[0,1,2].map(rank=>ctx.woodlandSpriteFrame(width,h,rank,1,bounds));
+  const inner=f=>f.left+f.width-f.clipEnd,center=f=>f.left+f.width/2;
+  assert.ok(width-inner(a[0])-inner(b[0])>=width*.09-1e-8);
+  assert.ok(center(a[0])<center(b[0]));
+  assert.ok(center(a[1])>center(b[1]));
+  assert.ok(center(a[2])>center(b[2]));
  }
 });
 test('production layout uses one camera for differently sized opposing silhouettes',()=>{
@@ -178,6 +231,28 @@ test('production layout uses one camera for differently sized opposing silhouett
   growth=1.5;draw();
   assert.ok(Math.abs(parseFloat(enemy.img.style.height)/original-1.5)<1e-8);
   assert.deepEqual([ally.style.width,ally.style.height,ally.style.left,ally.style.top],before);
+ }
+});
+test('live layout crops giant and wide enemies to their side without resizing the surviving medium hero',()=>{
+ const style=()=>({setProperty(k,v){this[k]=v;}});
+ const make=(width,height,size,front=true)=>{
+  const img={naturalWidth:width,naturalHeight:height,style:style()},classes=new Set(front?['sprite-front']:[]);
+  return {size,img,style:style(),classList:{contains:k=>classes.has(k),toggle:(k,v)=>v?classes.add(k):classes.delete(k)},
+    querySelector:()=>img,querySelectorAll:()=>[]};
+ };
+ for(const width of [320,390,430]){
+  const ally=make(1164,1241,1),giant=make(1209,800,1.95),small=make(927,931,.7,false);
+  const stage={style:style()},draw=nodes=>ctx.layoutWoodlandSpriteStage(stage,[{nodes:[ally],forward:1},{nodes,forward:-1}],width,n=>n.size);
+  const dims=n=>[n.style.left,n.style.top,n.style.width,n.style.height,n.img.style.height];
+  draw([small,giant]);
+  const before=dims(ally);
+  assert.ok(Math.abs(parseFloat(giant.img.style.height)/parseFloat(ally.img.style.height)-1.95)<1e-8);
+  assert.ok(parseFloat(giant.style.left)>=width*.545-1e-8);
+  assert.ok(parseFloat(giant.style.left)+parseFloat(giant.style.width)<=width+1e-8);
+  assert.ok(parseFloat(giant.style.width)<parseFloat(giant.img.style.width));
+  small.classList.toggle('sprite-front',true);
+  draw([small]);
+  assert.deepEqual(dims(ally),before);
  }
 });
 test('rank transition animates from measured former position and honors reduced motion',()=>{

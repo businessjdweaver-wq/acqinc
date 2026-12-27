@@ -2730,52 +2730,53 @@ const woodlandPortraitAnchors=Object.freeze({
  'merchant-hidden-costs.png':[.53,.39],'merchant-merchants-objections.png':[.45,.33],
  'merchant-asking-price.png':[.44,.34]
 });
-// One uncropped medium-height reference for both factions. Fit the native
-// silhouettes at front rank before perspective or temporary growth. Using
-// a separate width cap for each sprite erased the Small/Medium distinction.
-function woodlandCameraReference(width,stageHeight,actors){
- let reference=stageHeight*.87/.66;
- for(const {bounds,size} of actors){
-  const aspect=bounds.width/bounds.height,baseSize=Math.max(.35,size);
-  if(!Number.isFinite(aspect)||aspect<=0)continue;
-  reference=Math.min(reference,width/2*.76/(aspect*Math.max(1,baseSize)));
-  if(aspect>=1.05)reference=Math.min(reference,(stageHeight-2)/Math.max(1,baseSize));
- }
- return reference;
+// A Medium body's uncropped height is a viewport property, never a function
+// of the current party, weapon width, transient growth, or defeated enemies.
+function woodlandCameraReference(width,stageHeight){
+ return Math.min(width*.40,stageHeight*.87/.66);
+}
+function woodlandClipFrame(frame,half){
+ const start=Math.min(frame.width,Math.max(0,-frame.left));
+ const end=Math.min(frame.width-start,Math.max(0,frame.left+frame.width-(frame.innerLimit??half)));
+ return {...frame,clipStart:start,clipEnd:end};
 }
 function woodlandSpriteFrame(width,stageHeight,rank,size,bounds,down=false,solo=false,enlargement=1,count=3,
- referenceHeight=woodlandCameraReference(width,stageHeight,[{bounds,size}])){
- const half=width/2,aspect=bounds.width/bounds.height,depth=[1,.65,.45][Math.min(2,rank)];
+ referenceHeight=woodlandCameraReference(width,stageHeight)){
+ const half=width/2,aspect=bounds.width/bounds.height,index=Math.min(2,rank),depth=[1,.65,.45][index];
  const close=!down&&aspect<1.05;
- const fraction=close?(rank===0?.66:1):1;
- const baseline=close?stageHeight:stageHeight-Math.min(2,rank)*9;
- const baseSize=Math.max(.35,size);
- const normalScale=depth*referenceHeight*baseSize*(down?.53:1)/bounds.height;
- // Apply transformation after the ordinary rank/width fit. Never shrink teammates.
- const scale=close?normalScale*Math.max(1,enlargement):Math.min(normalScale*Math.max(1,enlargement),(baseline-2)/bounds.height);
+ const baseSize=Math.max(.35,size),growth=Math.max(1,enlargement);
+ // Size and depth remain independent. A transformed or giant creature may
+ // extend beyond the camera crop, but never reduce anyone else's scale.
+ const scale=depth*referenceHeight*baseSize*(down?.53:1)*growth/bounds.height;
  const paintedWidth=bounds.width*scale;
- const shownHeight=Math.min(baseline-2,bounds.height*scale*fraction);
- const center=half*(solo?.66:rank===0?.79:rank===1?.18:.37);
- // Align the upper silhouette, not an entire weapon/accessory-heavy canvas.
+ // Shared ground planes across both teams and all silhouettes.
+ const baseline=stageHeight*[1,.80,.54][index];
+ const fraction=close&&rank===0&&baseSize*growth>=1?.66:1;
+ const shownHeight=Math.min(baseline,bounds.height*scale*fraction);
+ const compact=baseSize<1;
+ const center=half*(solo?(compact?.52:.66):index===0?(compact?.52:.76):index===1?(compact?.28:.18):(compact?.43:.37));
  const anchor=(close?(bounds.headCenter??.5):.5)*paintedWidth;
- const minLeft=close&&rank===1&&!down?-Math.max(0,Math.min(paintedWidth*.25,((bounds.headCenter??.5)-.15)*paintedWidth)):Math.min(0,half-paintedWidth);
- const maxLeft=half-paintedWidth+(enlargement>1?Math.min(half*.14,paintedWidth*.18):0);
- const left=Math.max(minLeft,Math.min(Math.max(minLeft,maxLeft),center-anchor));
- // Front portrait meets the resource seam; supporting heads sit higher
- // in the scene. Wide/fallen creatures retain their full body and rank depth.
- const top=close&&rank>0?Math.min(Math.max(0,baseline-shownHeight),rank===1?stageHeight*.34:stageHeight*.16):Math.max(0,baseline-shownHeight,close&&rank===0&&enlargement<=1?stageHeight*.32:0);
- return {left,top,width:paintedWidth,height:Math.min(shownHeight,baseline-top),scale,close};
+ const innerLimit=half-(rank===0?width*.045:0);
+ const minLeft=close&&rank===1&&!down&&!compact?-Math.max(0,Math.min(paintedWidth*.25,((bounds.headCenter??.5)-.15)*paintedWidth)):0;
+ const maxLeft=innerLimit-paintedWidth;
+ // When a body cannot fit, preserve its focal point and crop the perimeter,
+ // rather than reintroducing per-creature scaling or covering the opponent.
+ const desired=center-anchor;
+ const left=maxLeft>=minLeft?Math.max(minLeft,Math.min(maxLeft,desired)):desired;
+ return woodlandClipFrame({left,top:baseline-shownHeight,width:paintedWidth,height:shownHeight,scale,close,innerLimit,compact},half);
 }
 // Sample only the face band of each portrait. Pixel-alpha row bounds let
 // the rear ranks seek open space instead of hiding their faces behind props.
 function woodlandPaintedRow(layer,screenY){
  const {frame,shape,forward,x,y}=layer;
  if(screenY<frame.top||screenY>=frame.top+frame.height)return null;
- if(!shape)return [frame.left,frame.left+frame.width];
+ if(!shape)return [frame.left+(frame.clipStart||0),frame.left+frame.width-(frame.clipEnd||0)];
  const row=shape.rows[y+Math.floor((screenY-frame.top)/frame.scale)];
  if(!row)return null;
  const a=(row[0]-x)*frame.scale,b=(row[1]+1-x)*frame.scale;
- return forward===1?[frame.left+a,frame.left+b]:[frame.left+frame.width-b,frame.left+frame.width-a];
+ const rowBounds=forward===1?[frame.left+a,frame.left+b]:[frame.left+frame.width-b,frame.left+frame.width-a];
+ const clipped=[Math.max(rowBounds[0],frame.left+(frame.clipStart||0)),Math.min(rowBounds[1],frame.left+frame.width-(frame.clipEnd||0))];
+ return clipped[0]<clipped[1]?clipped:null;
 }
 function woodlandFaceVisibility(layer,nearer,half){
  const {frame,bounds}=layer,mid=frame.left+(bounds.headCenter??.5)*frame.width;
@@ -2807,18 +2808,18 @@ function woodlandLowerOverlap(layer,near){
 }
 function woodlandPlaceRear(layer,nearer,half,stageHeight,rank){
  const base=layer.frame;
- if(!base.close||!nearer.length)return base;
+ if(!nearer.length||base.width>half)return base;
  let best=base,bestScore=-Infinity;
- const tops=rank===1?[-10,-5,0,5].map(dy=>Math.max(0,Math.min(stageHeight-base.height,base.top+dy))):[.12,.15,.18,.21,.24,.27].map(f=>Math.min(stageHeight-base.height,stageHeight*f));
+ const tops=[base.top];
  const offsets=rank===1?[-16,-10,-5,0,5,10,16]:[-22,-16,-10,-5,0,5,10,16,22];
  for(const dx of offsets)for(const top of tops){
   const left=base.left+dx;
-  const minLeft=rank===1?-Math.max(0,Math.min(base.width*.25,((layer.bounds.headCenter??.5)-.15)*base.width)):0;
+  const minLeft=rank===1&&base.close&&!base.compact?-Math.max(0,Math.min(base.width*.25,((layer.bounds.headCenter??.5)-.15)*base.width)):0;
   if(left<minLeft||left+base.width>half+1)continue;
   const face=left+(layer.bounds.headCenter??.5)*base.width;
   const hasThird=layer.count>2;
-  if((rank===1&&((hasThird&&(face<Math.max(half*.08,base.width*.15)||face>half*.45))||left>half*.15))||(rank>=2&&(face<half*.24||face>half*.52)))continue;
-  const candidate={...base,left,top,height:Math.min(stageHeight-top,layer.bounds.height*base.scale)};
+  if((rank===1&&((hasThird&&(face<Math.max(half*.08,base.width*.15)||face>half*(base.compact?.56:.45)))||left>half*(base.compact?.30:.15)))||(rank>=2&&(face<half*.24||face>half*(base.compact?.62:.52))))continue;
+  const candidate=woodlandClipFrame({...base,left,top},half);
   const placed={...layer,frame:candidate};
   const overlap=rank>=2&&nearer.length>1?woodlandLowerOverlap(placed,nearer[nearer.length-1]):0;
   const score=woodlandFaceVisibility(placed,nearer,half)+Math.min(overlap,.35)*.75-Math.abs(dx)*(rank===1?.003:.002)-Math.abs(top-base.top)*(rank===1?.005:.002);
@@ -2850,7 +2851,7 @@ function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=
    if(calibrated){bounds.headCenter=forward===1?calibrated[0]:1-calibrated[0];bounds.faceY=calibrated[1];}
   measurements.set(node,{img,shape,x,y,w,h,bounds,size:sizeOf(node)});
  }
- const referenceHeight=woodlandCameraReference(cameraWidth,height,measurements.values());
+ const referenceHeight=woodlandCameraReference(cameraWidth,height);
  for(const {nodes,forward} of factions){
   const ordered=nodes.slice().sort((a,b)=>Number(a.classList.contains('sprite-down'))*-1-Number(b.classList.contains('sprite-down'))*-1||Number(a.classList.contains('sprite-front'))-Number(b.classList.contains('sprite-front')));
   const active=ordered.filter(node=>!node.classList.contains('sprite-down'));
@@ -2867,8 +2868,10 @@ function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=
    // not displace or shrink any other combatant.
    if(!down)nearer.push({...layout,frame:arranged});
    const frame=enlargement===1?arranged:woodlandSpriteFrame(cameraWidth,height,rank,size,bounds,down,ordered.length===1,enlargement,active.length,referenceHeight);
-   const left=cameraOffset+(forward===1?frame.left:cameraWidth-frame.left-frame.width);
-   for(const [key,value] of Object.entries({position:'absolute',left:left+'px',top:frame.top+'px',bottom:'auto',width:frame.width+'px',height:frame.height+'px','max-width':'none','max-height':'none','z-index':String(i+1)}))node.style.setProperty(key,value,'important');
+   const fullLeft=cameraOffset+(forward===1?frame.left:cameraWidth-frame.left-frame.width);
+   const clipLeft=forward===1?frame.clipStart:frame.clipEnd,clipRight=forward===1?frame.clipEnd:frame.clipStart;
+   const left=fullLeft+clipLeft,visibleWidth=Math.max(0,frame.width-clipLeft-clipRight);
+   for(const [key,value] of Object.entries({position:'absolute',left:left+'px',top:frame.top+'px',bottom:'auto',width:visibleWidth+'px',height:frame.height+'px','max-width':'none','max-height':'none','z-index':String(i+1)}))node.style.setProperty(key,value,'important');
    // Stable per-actor key prevents an unrelated sprite from inheriting the
    // animation when another encounter replaces the stage.
    const key=img?.src&&node.dataset?(forward+':'+(node.dataset.spriteHero??node.dataset.spriteEnemy)+':'+img.src):null;
@@ -2889,7 +2892,7 @@ function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=
    if(img){
     // Clip only the image; status badges and hit effects remain outside the crop.
     const cropBottom=Math.max(0,h-y-frame.height/frame.scale);
-    for(const [key,value] of Object.entries({position:'absolute',left:-x*frame.scale+'px',top:-y*frame.scale+'px',bottom:'auto',width:w*frame.scale+'px',height:h*frame.scale+'px','max-width':'none','max-height':'none',transform:'none',animation:'none','clip-path':'inset('+(y*frame.scale)+'px '+((w-x-bounds.width)*frame.scale)+'px '+(cropBottom*frame.scale)+'px '+(x*frame.scale)+'px)'}))img.style.setProperty(key,value,'important');
+    for(const [key,value] of Object.entries({position:'absolute',left:(-x*frame.scale-clipLeft)+'px',top:-y*frame.scale+'px',bottom:'auto',width:w*frame.scale+'px',height:h*frame.scale+'px','max-width':'none','max-height':'none',transform:'none',animation:'none','clip-path':'inset('+(y*frame.scale)+'px '+((w-x-bounds.width)*frame.scale+clipRight)+'px '+(cropBottom*frame.scale)+'px '+(x*frame.scale+clipLeft)+'px)'}))img.style.setProperty(key,value,'important');
     if(previous!==undefined&&previous!==enlargement&&img.animate&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
      img.animate([{scale:String(previous/enlargement)},{scale:'1'}],{duration:320,easing:'ease-out'});
     }
