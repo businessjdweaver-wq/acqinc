@@ -475,21 +475,33 @@ test('ordinary Woodland tile symbols use only tile-relative shades for every ros
 test('framed HUD uses genuine nine-slice stepped artwork and reserves a border around the board',()=>{
  const frame=css.slice(css.indexOf('/* Woodland heraldry and framed HUD'));
  const png=Buffer.from(frame.match(/--wood-panel-frame:url\("data:image\/png;base64,([^"]+)"\)/)[1],'base64');
- assert.equal(png.readUInt32BE(16),16);
- assert.equal(png.readUInt32BE(20),16);
+ assert.equal(png.readUInt32BE(16),24);
+ assert.equal(png.readUInt32BE(20),24);
  assert.equal(png[25],6);
  const data=png.subarray(41,41+png.readUInt32BE(33));
  const raw=require('node:zlib').inflateSync(data);
- const pixel=(x,y)=>raw.subarray(y*65+1+x*4,y*65+1+x*4+4);
+ const pixel=(x,y)=>raw.subarray(y*97+1+x*4,y*97+1+x*4+4);
  assert.equal(pixel(0,0)[3],0,'transparent stepped corner');
- assert.equal(pixel(8,8)[3],0,'transparent interior');
- assert.equal(pixel(8,1)[3],255,'highlight rim');
- assert.notDeepEqual(pixel(8,1),pixel(8,2),'different bevel tones');
+ assert.equal(pixel(12,12)[3],0,'transparent interior');
+ assert.equal(pixel(12,1)[3],255,'highlight rim');
+ assert.notDeepEqual(pixel(12,1),pixel(12,2),'different bevel tones');
  assert.match(frame,/:is\(#combatHealthRow,#board,#rqSupportSlot\)/);
  assert.match(frame,/#combatHealthRow #rqCombatPauseButton/);
  assert.match(frame,/:is\(\.member\.hero-card,\.member\.hero-card\.front,\.member\.hero-card:last-child\)/);
- assert.match(frame,/border-image:var\(--wood-panel-frame\) 5 stretch/);
+ assert.match(frame,/border-image:var\(--wood-panel-frame\) 9 stretch/);
  assert.match(frame,/#game #board \{\s*border-width:5px/);
+ assert.match(frame,/border-image-width:9px/);
+ assert.match(frame,/border-width:4px;border-image-width:8px/);
+ assert.equal(pixel(4,0)[3],0);
+ assert.equal(pixel(6,0)[3],255);
  assert.match(frame,/#rqVisibleBuild \{\s*border:4px solid/);
  assert.doesNotMatch(frame,/clip-path:[^;]*#[^;]*board/);
+});
+
+test('Woodland resource markers distinguish charging, ready and passive powers',()=>{
+ const markers=css.slice(css.indexOf('/* Uncharged and disabled:'));
+ assert.match(markers,/\.mini-power:not\(\.passive-power\)::after \{[\s\S]*?clip-path:polygon\(0 40%,100% 40%,100% 60%,0 60%\);animation:none/);
+ assert.match(markers,/\.mini-power.ready:not\(:disabled\):not\(\.passive-power\)::after \{[\s\S]*?animation:woodlandBoltPulse 1.3s steps\(2,end\) infinite/);
+ assert.match(markers,/@media \(prefers-reduced-motion:reduce\) \{[\s\S]*?animation:none;opacity:1/);
+ assert.match(source,/isPassivePower\(i,j\)\?'passive-power':energy\[pw\[1\]\]>=cost\(i,j\)\?'ready'/);
 });
