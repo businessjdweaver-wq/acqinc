@@ -147,3 +147,24 @@ test('rank transition animates from measured former position and honors reduced 
  ctx.woodlandAnimateRank(node,img,0,current,60,previous);
  assert.equal(animations.length,1);
 });
+
+test('second rank is tucked toward its bottom outer corner without changing rank scale',()=>{
+ for(const width of [320,375,390,430]){
+  const bounds={width:70,height:100,headCenter:.55,faceY:.34};
+  const front=ctx.woodlandSpriteFrame(width,176,0,1,bounds);
+  const mid=ctx.woodlandSpriteFrame(width,176,1,1,bounds);
+  const rear=ctx.woodlandSpriteFrame(width,176,2,1,bounds);
+  assert.ok(mid.left<=width*.075);
+  assert.ok(mid.top>rear.top+10);
+  assert.ok(mid.top+mid.height<=176);
+  const layer={bounds,frame:mid,shape:null,forward:1,x:0,y:0,count:3};
+  const placed=ctx.woodlandPlaceRear(layer,[{...layer,frame:front}],width/2,176,1);
+  assert.ok(placed.left<=width*.075+.001);
+  assert.ok(placed.top>=mid.top-10-.001);
+  assert.ok(placed.top+placed.height<=176+.001);
+  assert.equal(placed.scale,mid.scale);
+  assert.ok(Math.abs(mid.scale/front.scale-.65)<.000001);
+  assert.ok(Math.abs(rear.scale/front.scale-.45)<.000001);
+ }
+ assert.match(css,/html\[data-rq-theme="paper"\] #game #spriteStage \.sprite-figure\.sprite-front:not\(\.sprite-down\)\s*\{\s*filter:drop-shadow/);
+});
