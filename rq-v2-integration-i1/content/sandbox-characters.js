@@ -8,9 +8,14 @@
   const presetSources = ['sandbox-iron-brood','sandbox-drowned-hunt','sandbox-fallen-constellation'];
   const presetTitles = ['Three-star · Siege Line','Three-star · Veiled Hunt','Three-star · Thunder Court'];
 
-  function threeStarHeroes() {
-    return new Map(root.RQThreeStar.roster.map(record =>
-      [record.id, root.RQThreeStar.character(record,catalog.tileColorNames)]));
+  // Temporary, sandbox-only artwork preview. Leave the canonical roster and asset intact.
+  const nacrePreviewSprite = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-preview-idle.png';
+  function threeStarHeroes({previewNacre=false}={}) {
+    return new Map(root.RQThreeStar.roster.map(record => {
+      const hero = root.RQThreeStar.character(record,catalog.tileColorNames);
+      if (previewNacre && record.id === 'nacre-of-reeds') hero.sandboxSprite = nacrePreviewSprite;
+      return [record.id,hero];
+    }));
   }
 
   function describeThreeStar(power,level,mastery) {
@@ -78,7 +83,7 @@
       }
     }
     if (root.RQThreeStar) {
-      for (const [id,hero] of threeStarHeroes()) heroes.set(id,hero);
+      for (const [id,hero] of threeStarHeroes({previewNacre:includeModular})) heroes.set(id,hero);
       for (const [index,id] of threeStarPresets.entries()) {
         const source = enemyParties.get(presetSources[index]);
         if (!source) continue;
