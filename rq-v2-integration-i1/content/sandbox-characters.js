@@ -8,37 +8,9 @@
   const presetSources = ['sandbox-iron-brood','sandbox-drowned-hunt','sandbox-fallen-constellation'];
   const presetTitles = ['Three-star · Siege Line','Three-star · Veiled Hunt','Three-star · Thunder Court'];
 
-  // Temporary, sandbox-only artwork previews. Leave canonical roster and assets intact.
-  const artworkPreviews = new Map([
-    ['nacre-of-reeds','assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png'],
-    ['cress','assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png'],
-    ['soma','assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png'],
-    ['latch','assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png'],
-    ['hale','assets/sprites/three-star/rqv2-hale-compact-56-preview-idle.png'],
-    ['juniper','assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png'],
-    ['yarrow','assets/sprites/three-star/rqv2-yarrow-compact-88-preview-idle.png'],
-    ['vesper','assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png'],
-    ['ossa','assets/sprites/three-star/rqv2-ossa-compact-88-preview-idle.png'],
-    ['bramblemane','assets/sprites/three-star/rqv2-bramblemane-compact-88-preview-idle.png'],
-    ['kesh','assets/sprites/three-star/rqv2-kesh-compact-60-preview-idle.png'],
-    ['gannet','assets/sprites/three-star/rqv2-gannet-compact-88-preview-idle.png'],
-    ['wren','assets/sprites/three-star/rqv2-wren-compact-61-preview-idle.png'],
-    ['umber','assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png'],
-    ['tamar','assets/sprites/three-star/rqv2-tamar-compact-89-preview-idle.png'],
-    ['dorrin','assets/sprites/three-star/rqv2-dorrin-compact-87-preview-idle.png'],
-    ['zuri','assets/sprites/three-star/rqv2-zuri-compact-91-preview-idle.png'],
-    ['rell','assets/sprites/three-star/rqv2-rell-compact-90-preview-idle.png'],
-    ['puddlewick','assets/sprites/three-star/rqv2-puddlewick-compact-86-preview-idle.png'],
-    ['fen','assets/sprites/three-star/rqv2-fen-compact-100-preview-idle.png']
-  ]);
-  function threeStarHeroes({previewArtwork=false,previewNacre=false}={}) {
-    return new Map(root.RQThreeStar.roster.map(record => {
-      const hero = root.RQThreeStar.character(record,catalog.tileColorNames);
-      if ((previewArtwork || (previewNacre && record.id === 'nacre-of-reeds')) && artworkPreviews.has(record.id)) hero.sandboxSprite = artworkPreviews.get(record.id);
-      // The sandbox is evaluating Kesh as small alongside Hale and Wren.
-      if (previewArtwork && record.id === 'kesh') hero.creatureSize = 'small';
-      return [record.id,hero];
-    }));
+  // Standard, sandbox and modular templates share the canonical approved artwork.
+  function threeStarHeroes() {
+    return new Map(root.RQThreeStar.roster.map(record => [record.id,root.RQThreeStar.character(record,catalog.tileColorNames)]));
   }
 
   function describeThreeStar(power,level,mastery) {
@@ -106,7 +78,7 @@
       }
     }
     if (root.RQThreeStar) {
-      for (const [id,hero] of threeStarHeroes({previewArtwork:includeModular})) heroes.set(id,hero);
+      for (const [id,hero] of threeStarHeroes()) heroes.set(id,hero);
       for (const [index,id] of threeStarPresets.entries()) {
         const source = enemyParties.get(presetSources[index]);
         if (!source) continue;
