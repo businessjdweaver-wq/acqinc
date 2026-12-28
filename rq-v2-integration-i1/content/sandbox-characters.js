@@ -23,7 +23,13 @@
     ['kesh','assets/sprites/three-star/rqv2-kesh-compact-60-preview-idle.png'],
     ['gannet','assets/sprites/three-star/rqv2-gannet-compact-88-preview-idle.png'],
     ['wren','assets/sprites/three-star/rqv2-wren-compact-61-preview-idle.png'],
-    ['umber','assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png']
+    ['umber','assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png'],
+    ['tamar','assets/sprites/three-star/rqv2-tamar-compact-89-preview-idle.png'],
+    ['dorrin','assets/sprites/three-star/rqv2-dorrin-compact-87-preview-idle.png'],
+    ['zuri','assets/sprites/three-star/rqv2-zuri-compact-91-preview-idle.png'],
+    ['rell','assets/sprites/three-star/rqv2-rell-compact-90-preview-idle.png'],
+    ['puddlewick','assets/sprites/three-star/rqv2-puddlewick-compact-86-preview-idle.png'],
+    ['fen','assets/sprites/three-star/rqv2-fen-compact-100-preview-idle.png']
   ]);
   function threeStarHeroes({previewArtwork=false,previewNacre=false}={}) {
     return new Map(root.RQThreeStar.roster.map(record => {
