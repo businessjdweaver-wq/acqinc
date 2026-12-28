@@ -1009,7 +1009,7 @@ function powerPatternPreview(i,j){
  return '<span style="display:flex;gap:12px;flex-wrap:wrap;margin:4px 0">'+variants.map(([label,c])=>{
  const xs=c.cells.map(t=>t.x),ys=c.cells.map(t=>t.y),left=Math.min(0,...xs),right=Math.max(0,...xs),top=Math.min(0,...ys),bottom=Math.max(0,...ys);let html='';
  for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){const hit=c.cells.some(t=>t.x===x&&t.y===y),anchor=x===0&&y===0;html+='<span style="width:17px;height:17px;border-radius:3px;display:grid;place-items:center;background:'+(hit?'#b64c5d':'#344157')+';border:'+(anchor?'2px solid #ffdc79':'1px solid #54647a')+';font-size:11px">'+(anchor?'•':'')+'</span>';}
- return '<span style="display:flex;flex-direction:column;gap:3px"><small>'+label+'</small><span style="display:grid;grid-template-columns:repeat('+(right-left+1)+',17px);gap:2px">'+html+'</span></span>';}).join('')+'</span>';
+ return '<span style="display:flex;flex-direction:column;gap:3px"><small>'+(c.unlockRepeats>1?'Choose '+c.unlockRepeats+' centers · pattern per center':label)+'</small><span style="display:grid;grid-template-columns:repeat('+(right-left+1)+',17px);gap:2px">'+html+'</span></span>';}).join('')+'</span>';
 }
 function powerDetail(i,j){const p=modularPowerDisplay(i,j),n=level(i,j),type=p[4];
  if(p[4]==='modular-three-star')return RQSandboxCharacters.describeModular(p,n,isAirborne(party[i]));
@@ -1058,7 +1058,7 @@ function powerDetail(i,j){const p=modularPowerDisplay(i,j),n=level(i,j),type=p[4
  if(type==='friendly-rats')return 'Choose '+(n+1)+' distinct columns to release friendly rats from the bottom; each rat deals '+[0,0,2,3][n-1]+' base damage per advance and '+[12,16,20,24][n-1]+' when it exits the top row.';
  if(type==='card-pattern'){const c=progressedPattern(i,j),nTiles=c.cells.length,v=c.amount,e=c.effect;let d='';
  if(e==='create')d='Create '+nTiles+' '+(c.fortifyCreated?'Fortified ':'')+(c.special==='defense'?'Defense':'Attack')+' tiles (strength '+v+' each).';
- else if(e==='unlock')d='Unlock up to '+nTiles+' tiles'+(c.unlockRepeats>1?' ('+c.unlockRepeats+' passes)':'')+'.'+(c.unlockHeal?' Heal '+c.unlockHeal+' HP per released lock.':'')+(c.unlockDamage?' Deal '+c.unlockDamage+' damage per released lock.':'');
+ else if(e==='unlock')d='Unlock up to '+(nTiles*(c.unlockRepeats||1))+' tiles'+(c.unlockRepeats>1?' across '+c.unlockRepeats+' separately selected pattern centers (overlap counts once)':'')+'.'+(c.unlockHeal?' Heal '+c.unlockHeal+' HP per released lock.':'')+(c.unlockDamage?' Deal '+c.unlockDamage+' damage per released lock.':'');
  else if(e==='lock')d='Lock up to '+nTiles+' tiles; prevent movement and matching.';
  else if(e==='fortify')d='Fortify up to '+nTiles+' tiles; protection must be broken first.';
  else if(e==='amplify')d='Increase special strength by '+v+' on up to '+nTiles+' tiles.'+(c.fortifyAmplified?' Fortify affected defense tiles.':'');
@@ -1826,7 +1826,7 @@ async function applyCardPattern(config,who='player'){
  for(const t of highlighted)t.el.classList.add('card-pattern-preview');
  try{await wait(420);}finally{for(const t of highlighted)t.el?.classList.remove('card-pattern-preview');}
  if(config.effect==='create'&&!([...affected].some(i=>ordinaryNewHeroTile(tiles[i]))))throw Error('No eligible placement remains.');
- if(config.unlockRepeats){let total=0;for(let rep=0;rep<config.unlockRepeats;rep++){const center=rep===0?centers[0]:{x:Math.min(7,centers[0].x+2),y:centers[0].y};const positions=CARD_MECHANICS.patternTargets(8,8,config.cells,center);total+=unlockTiles(positions.map(pos=>tiles[pos.y*8+pos.x]));}if(total&&config.unlockDamage)damageEnemy(total*config.unlockDamage);if(total&&config.unlockHeal)heal(total*config.unlockHeal);render();return;}
+ if(config.unlockRepeats){const total=unlockTiles([...affected].map(index=>tiles[index]));if(total&&config.unlockDamage)damageEnemy(total*config.unlockDamage);if(total&&config.unlockHeal)heal(total*config.unlockHeal);render();return;}
  const result=CARD_MECHANICS.applyPattern(tiles,8,8,{
   cells:config.cells,count:centers.length,centerMode:'selected',
   center:centers[0],centers,gainResources:config.gainResources,
@@ -5637,7 +5637,7 @@ function chooseCardPatternCenter(config,who='player',power=null){
  if(pendingCardPattern||busy||ended||side!=='player')return false;
  pendingCardPattern={config,who,power};
  $('targetPanel').classList.remove('hidden');
- $('targetText').textContent='Choose the center tile for this pattern. Cancel is free.';
+ $('targetText').textContent=config.unlockRepeats>1?'Choose pattern center 1 of '+config.unlockRepeats+'. Cancel is free.':'Choose the center tile for this pattern. Cancel is free.';
  if(config.effect==='twilight-absolution'){previewAbsolution();$('targetText').textContent='Choose a pattern center to purify. Cancel is free.';}
  say('Select the center tile for the pattern.');banner('CHOOSE PATTERN CENTER');
  return true;
@@ -5645,7 +5645,8 @@ function chooseCardPatternCenter(config,who='player',power=null){
 function ivoryTransformEligible(t){return ordinaryNewHeroTile(t);}
 function cardPatternCanChange(config,center){
  if(!CARD_MECHANICS)return true;
- const centers=config.centerMode==='selected'?[center]:Array.from({length:Math.max(1,Math.min(100,Number(config.count)||1))},()=>null);
+ const centers=config.centerMode==='selected'?(config.centers||[center]):Array.from({length:Math.max(1,Math.min(100,Number(config.count)||1))},()=>null);
+ if(config.unlockRepeats>1&&(centers.length!==config.unlockRepeats||centers.some(c=>!c)||new Set(centers.map(c=>c.x+','+c.y)).size!==centers.length))return false;
  if(centers.some(c=>!c))return config.effect!=='create'||tiles.some(ordinaryNewHeroTile); // Random patterns cannot be predicted reliably.
  const positions=new Set();
  for(const c of centers)for(const pos of CARD_MECHANICS.patternTargets(8,8,config.cells,c))positions.add(pos.y*8+pos.x);
@@ -5656,7 +5657,7 @@ function cardPatternCanChange(config,center){
    case 'amplify':return !!t.special&&amount>0;
    case 'dampen':return !!t.special&&amount>0&&Math.max(0,Number(t.specialStrength??1))>0;
    case 'lock':return !t.locked&&!t.effectFortified&&!t.fortified&&!t.fortifyLayers&&!t.loreFortified;
-   case 'unlock':return !!(t.locked||t.sluiceWaterlock||(t.lore&&t.loreFortified&&!t.loreUnlocked)||(groveMode&&t.groveRoot&&!t.grovePetrified));
+   case 'unlock':return !t.grovePetrified&&!t.towerBrazier&&!!(t.locked||t.sluiceWaterlock||(t.lore&&t.loreFortified&&!t.loreUnlocked)||(groveMode&&t.groveRoot));
    case 'fortify':return !t.locked&&!t.fortified&&!t.fortifyLayers&&(t.lore?!t.loreFortified:!t.effectFortified);
    case 'destroy':return !lumbermillMode||!t.lumberFire;
    case 'transform':return ((config.color!==6&&!config.ordinaryOnly)||ivoryTransformEligible(t))&&(!lumbermillMode||!t.lumberFire)&&t.v!==Number(config.color);
@@ -5718,12 +5719,26 @@ async function commitCardPatternCenter(t){
   if(!cardPatternCanChange(pending.config,pending.config.center)){say('Choose a center with an eligible ordinary tile; no energy spent.');return false;}
   pending.bulwarkSecond=true;$('targetText').textContent='Choose one additional tile to Fortify. Cancel is free.';banner('SELECT EXTRA FORTIFICATION');return true;
  }
- const selectedConfig={...pending.config,centerMode:'selected',center:pending.bulwarkSecond?pending.config.center:{x:t.c,y:t.r}};
+ let selectedConfig={...pending.config,centerMode:'selected',center:pending.bulwarkSecond?pending.config.center:{x:t.c,y:t.r}};
+ if(pending.config.unlockRepeats>1){
+  const previous=pending.unlockCenters||[],next={x:t.c,y:t.r};
+  if(previous.some(c=>c.x===next.x&&c.y===next.y)){say('Choose a different pattern center. No energy spent.');return false;}
+  const centers=[...previous,next];
+  if(centers.length<pending.config.unlockRepeats){
+   pending.unlockCenters=centers;
+   for(const pos of CARD_MECHANICS.patternTargets(8,8,pending.config.cells,next))tiles[pos.y*8+pos.x]?.el?.classList.add('card-pattern-preview');
+   t.el?.classList.add('charge-preview-origin');
+   $('targetText').textContent='Choose pattern center '+(centers.length+1)+' of '+pending.config.unlockRepeats+'. Cancel is free.';
+   banner('CHOOSE NEXT PATTERN CENTER');return true;
+  }
+  selectedConfig={...selectedConfig,center:centers[0],centers,count:centers.length};
+ }
  if(pending.bulwarkSecond){
   const extra=t;if(extra.effectFortified||extra.loreFortified||extra.lumberFire||extra.groveRoot||extra.grovePetrified||extra.sluiceGear||extra.towerBrazier){say('Select an eligible tile that is not already Fortified.');return false;}
   selectedConfig.bulwarkExtraTarget=extra;
  }
- if(!cardPatternCanChange(selectedConfig,selectedConfig.center)){say('Those tiles already have the target color. Choose another center; no energy spent.');banner('NO VALID TARGET');return false;}
+ if(!cardPatternCanChange(selectedConfig,selectedConfig.center)){say(selectedConfig.effect==='unlock'?'No eligible locks in the selected pattern(s). Choose another center or cancel; no energy spent.':'Those tiles already have the target color. Choose another center; no energy spent.');banner('NO VALID TARGET');return false;}
+ if(selectedConfig.unlockRepeats>1)tiles.forEach(q=>q?.el?.classList.remove('card-pattern-preview','charge-preview-origin'));
  pendingCardPattern=null;
  $('targetPanel').classList.add('hidden');
  try{const changed=await executeCardPattern(selectedConfig,pending.who,pending.power);if(changed&&selectedConfig.modronMarch)say('⚙️ Modron March transforms ordinary tiles through Elowen’s Ivory Mirage pattern.');}

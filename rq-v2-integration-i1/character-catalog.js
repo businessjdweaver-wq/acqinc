@@ -7,7 +7,7 @@ const right=[{x:0,y:0},{x:1,y:0}], corner=[...right,{x:0,y:1}];
 const markerCells=[...right,{x:-1,y:0},{x:0,y:1}];
 const withMastery=(p,patternLevels)=>{p[5].patternLevels=patternLevels;return p;};
 const unlockMastery=(key,amounts)=>amounts.map((amount,k)=>({
- cells:k<2?cell:cross,unlockRepeats:k===1||k===3?2:1,
+ cells:k<2?cell:cross,count:k===1||k===3?2:1,unlockRepeats:k===1||k===3?2:1,
  unlockHeal:key==='unlockHeal'?amount:0,unlockDamage:key==='unlockDamage'?amount:0
 }));
 const characters=[
