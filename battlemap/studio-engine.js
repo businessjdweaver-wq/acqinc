@@ -8948,7 +8948,7 @@ function draw(action,reusePan=false){
  }
 }
 let movementRenderCache=null;
-let focusCutaway=null;
+let focusCutaway=null,focusCutawayToken=null;
 let playerCameraCutaway=null;
 function nearbyPlayerStair(stair,footprint){
  const [w,d,h]=dimensions(stair),[x,y,z]=basePoint(footprint);
@@ -8995,7 +8995,11 @@ function playerCameraTerrainMode(piece,rays){
  return fade?'fade':null;
 }
 function playerCameraCutawayToken(){
- if(!playing||roomProfile?.gm!==false)return null;
+ if(!playing)return null;
+ if(roomProfile?.gm!==false){
+  const focused=focusCutawayToken&&tokens.includes(focusCutawayToken)&&!standeeHidden(focusCutawayToken)?focusCutawayToken:null;
+  return focused||(selected?.type==='standee'&&tokens.includes(selected)&&!standeeHidden(selected)?selected:null);
+ }
  const owned=tokens.filter(token=>ownsRoomStandee(token)&&!token.incognito&&!token.conditions?.includes('dead'));
  return (owned.includes(carry?.piece)&&carry.piece)||(owned.includes(selected)&&selected)||
   owned.find(actor=>actor.roomId===roomProfile.characterKey)||owned[0]||null;
@@ -9036,6 +9040,7 @@ function buildPlayerCameraCutaway(token=playerCameraCutawayToken()){
  return {terrain,stairs,stairCells,token,cutawayWallIds};
 }
 function setFocusCutaway(token){
+ focusCutawayToken=token&&tokens.includes(token)?token:null;
  focusCutaway=null;
  if(!token||topDown)return;
  const base=basePoint(token);
@@ -12372,6 +12377,7 @@ canvas.onpointerdown=e=>{
  }
  if(f?.p?.type==='standee'&&(roomProfile?.gm!==false||playing&&!roomState.paused&&ownsRoomStandee(f.p))){
   selected=f.p;window.updateCharacterResourceBar?.();
+  if(playing&&roomProfile?.gm!==false)setFocusCutaway(f.p);
   if(playing)recordStandeeInput(e,selected);
   closeStandeeHud();
   drag={standee:selected,grabPlane:f.shadow?f.shadowLevel:selected.z,x,y,previewVision:gmVisionArmed};
