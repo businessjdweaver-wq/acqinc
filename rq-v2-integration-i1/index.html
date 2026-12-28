@@ -1409,7 +1409,7 @@ const launchReview=()=>{if(location.hash.startsWith('#daily-review')&&!document.
 if(location.hash.startsWith('#daily-review'))setTimeout(launchReview,900);
 window.addEventListener('hashchange',launchReview);
 })();
-</script><script>RQRelease.loadScripts("adventure-path.js","minion-waves.js");</script><script>
+</script><script>RQRelease.loadScripts("adventure-path.js","minion-waves.js","character-catalog.js","adventure-reward.js");</script><script>
 (function(){
  const reportCombatLaunch=window.reportCombatLaunch||(()=>{});
  const navigateCombatWithoutHistory=window.navigateCombatWithoutHistory;
@@ -1504,10 +1504,68 @@ window.addEventListener('hashchange',launchReview);
  let adventureSettlement=null;
  const settleNotice=document.createElement('div');
  settleNotice.setAttribute('role','status');
- settleNotice.style.cssText='padding:12px;margin:8px 0;border:1px solid #c7a96b;border-radius:8px;background:#243246;color:#fff';
+ settleNotice.style.cssText='flex:0 0 auto;max-height:48vh;overflow:auto;padding:10px;margin:4px 0;border:2px solid #67937a;background:#153629;color:#f9efd5;box-shadow:inset 0 0 0 2px #0c2119';
  function showSettlement(message){settleNotice.textContent=message;if(!settleNotice.isConnected)battle.prepend(settleNotice);}
+ let settlementLocked=false;
+ battle.addEventListener('cancel',event=>{if(settlementLocked)event.preventDefault();});
  function settlementControls(locked){
+  settlementLocked=locked;
   for(const id of ['closeBattle','finishBattle']){const button=document.getElementById(id);if(button)button.disabled=locked;}
+ }
+ function mountAdventurePull(admission,userId){
+  const panel=document.createElement('section');
+  panel.style.cssText='margin-top:8px;padding-top:8px;border-top:1px solid #67937a';
+  settleNotice.append(panel);
+  const line=(text,tag='div')=>{const n=document.createElement(tag);n.textContent=text;return n;};
+  const button=(text,action)=>{const n=line(text,'button');n.type='button';n.style.margin='5px 6px 0 0';n.onclick=action;return n;};
+  function reveal(result){
+   if(!panel.isConnected)return;
+   const card=result.card;
+   panel.replaceChildren();
+   if(!card){panel.append(line('This encounter pull has already been redeemed. Check your power-card inbox.'));return;}
+   const catalog=window.RQCharacterCatalog,hero=catalog?.characters?.[card.character],power=hero?.powers?.[card.slot];
+   const color=catalog?.tileColorNames?.[power?.[1]],rarity=card.rarity||'Encounter';
+   const title=line(rarity[0].toUpperCase()+rarity.slice(1)+' power card','strong');
+   title.style.color='#e8d29a';
+   const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:12px;margin-top:6px';
+   if(hero){
+    const slug=String(hero.spriteKey||hero.name||'').split(' · ')[0].toLowerCase().replace(/[^a-z0-9]+/g,'-');
+    const img=document.createElement('img');img.alt=hero.name;img.src=RQRelease.url(hero.sandboxSprite||'assets/sprites/clean/'+(slug==='corvin'?'corvin_final_transparent.png':'rqv2-'+(slug==='merrix-duran'?'merrix':slug)+'-idle.png'));img.style.cssText='width:80px;height:88px;object-fit:contain;image-rendering:pixelated;flex:none';img.onerror=()=>img.remove();row.append(img);
+   }
+   const details=document.createElement('div');
+   details.append(line((hero?.name||'Power card')+(hero?.starTier?' · '+'★'.repeat(hero.starTier):''),'strong'),line((power?.[0]||'New power')+(color?' · '+color:'')+' · Lv '+(card.level||1)));
+   const members=(result.state?.rosterMembers||[]).filter(m=>Number(m.archetype)===Number(card.character));
+   if(result.state){
+    if(!members.length)details.append(line('Available for recruitment, subject to roster space.'));
+    else if(members.some(m=>!(m.powers||[]).includes(card.slot)))details.append(line('Can unlock this power.'));
+    else if(members.some(m=>Number(m.powerLevels?.[card.slot]||1)<4))details.append(line('Can contribute to power progression.'));
+   }
+   details.append(line('Added to your power-card inbox.'));row.append(details);panel.append(title,row);
+  }
+  function showError(message,action){
+   if(!panel.isConnected)return;
+   panel.replaceChildren(line(message),button('Retry',action),button('Save for later',later));
+  }
+  function later(){panel.replaceChildren(line('Your encounter reward can be opened in Card Collection.'));}
+  async function lookup(){
+   if(!panel.isConnected)return;
+   panel.replaceChildren(line('Checking your encounter card reward…'));
+   try{
+    const token=await RQAdventureReward.findToken(api,admission,userId);
+    if(!panel.isConnected)return;
+    if(!token){panel.replaceChildren(line('No card pull is available for this encounter.'));return;}
+    if(token.redeemed_at){reveal(await RQAdventureReward.redeem(api,admission,userId,token));return;}
+    async function pull(){
+     if(!panel.isConnected||settlementLocked)return;
+     settlementControls(true);panel.replaceChildren(line('Opening your encounter card…'));
+     try{reveal(await RQAdventureReward.redeem(api,admission,userId,token));}
+     catch(error){showError('Could not confirm the card pull: '+error.message+'. Retry checks this same reward.',lookup);}
+     finally{settlementControls(false);}
+    }
+    panel.replaceChildren(line('Your '+token.rarity+' card pull is ready.'),button('Pull card now',pull),button('Save for later',later));
+   }catch(error){showError('Could not load the encounter card reward: '+error.message,lookup);}
+  }
+  void lookup();
  }
  async function settleAdventureVictory(id){
   if(adventureSettlement)return adventureSettlement;
@@ -1522,9 +1580,10 @@ window.addEventListener('hashchange',launchReview);
     const reward=(labels[data?.reward]||'Unknown reward')+(data?.support?' ('+data.support+')':'');
     activeAdmission=null;
     const first=!!data?.first_clear;
-    showSettlement((first?'Adventure Path clear recorded; next branch unlocked. ':'Adventure Path replay recorded. ')+(data?.already_granted?'Previously awarded: ':'Reward credited: ')+reward+'.'+(data?.reward?.includes('pull')?' Open Card Collection → Card Pull to redeem your card.':'')+' Combat results are client-reported in this test build.');
+    showSettlement((first?'Adventure Path clear recorded; next branch unlocked. ':'Adventure Path replay recorded. ')+(data?.already_granted?'Previously awarded: ':'Reward credited: ')+reward+'.'+' Combat results are client-reported in this test build.');
     status.textContent='Adventure Path reward saved in Supabase (client-reported victory test mode).';
     frame.contentWindow?.postMessage({type:'rq-v2-adventure-settlement-ack',admission:id,ok:true},location.origin);
+    if(data?.reward?.includes('pull'))mountAdventurePull(id,activeAdventureUser);
    }catch(err){
     const message='Could not settle Adventure Path reward: '+err.message+'. Keep this battle open and tap Retry save.';
     showSettlement(message);status.textContent=message;
