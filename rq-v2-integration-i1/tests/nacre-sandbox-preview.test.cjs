@@ -13,7 +13,7 @@ const canonical = 'assets/sprites/three-star/rqv2-nacre-of-reeds-idle.png';
 const preview = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png';
 const cressCanonical = 'assets/sprites/three-star/rqv2-cress-idle.png';
 const cressPreview = 'assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png';
-const newPreviews = [["soma","assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png",488,492],["latch","assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png",440,440],["hale","assets/sprites/three-star/rqv2-hale-compact-88-preview-idle.png",520,516],["juniper","assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png",472,476],["yarrow","assets/sprites/three-star/rqv2-yarrow-compact-88-preview-idle.png",544,500],["vesper","assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png",512,476],["ossa","assets/sprites/three-star/rqv2-ossa-compact-88-preview-idle.png",544,516],["bramblemane","assets/sprites/three-star/rqv2-bramblemane-compact-88-preview-idle.png",568,520],["kesh","assets/sprites/three-star/rqv2-kesh-compact-88-preview-idle.png",520,532],["gannet","assets/sprites/three-star/rqv2-gannet-compact-88-preview-idle.png",520,460],["wren","assets/sprites/three-star/rqv2-wren-compact-88-preview-idle.png",520,480],["umber","assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png",544,532]];
+const newPreviews = [["soma","assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png",488,492],["latch","assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png",440,440],["hale","assets/sprites/three-star/rqv2-hale-compact-56-preview-idle.png",336,332],["juniper","assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png",472,476],["yarrow","assets/sprites/three-star/rqv2-yarrow-compact-88-preview-idle.png",544,500],["vesper","assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png",512,476],["ossa","assets/sprites/three-star/rqv2-ossa-compact-88-preview-idle.png",544,516],["bramblemane","assets/sprites/three-star/rqv2-bramblemane-compact-88-preview-idle.png",568,520],["kesh","assets/sprites/three-star/rqv2-kesh-compact-88-preview-idle.png",520,532],["gannet","assets/sprites/three-star/rqv2-gannet-compact-88-preview-idle.png",520,460],["wren","assets/sprites/three-star/rqv2-wren-compact-88-preview-idle.png",520,480],["umber","assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png",544,532]];
 const previews = new Map([['nacre-of-reeds',preview],['cress',cressPreview],...newPreviews.map(([id,path])=>[id,path])]);
 const root = join(__dirname, '..');
 const source = readFileSync(join(root, 'content/sandbox-characters.js'), 'utf8');
@@ -107,4 +107,37 @@ test('Fourteen artwork previews only change the sandbox sprite path for the thre
   assert.deepEqual([...cressPng.subarray(0,8)],[137,80,78,71,13,10,26,10]);
   assert.equal(cressPng.readUInt32BE(16),496);
   assert.equal(cressPng.readUInt32BE(20),532);
+});
+
+test('Hale retains small-creature size and matches medium logical pixel pitch', () => {
+  const {api}=fixture();
+  const hale=api.threeStarHeroes({previewArtwork:true}).get('hale');
+  assert.equal(hale.creatureSize,'small');
+  const registryScope={};
+  runInNewContext(readFileSync(join(root,'content/registry.js'),'utf8'),registryScope);
+  const scale=registryScope.RQContentRegistry.creatureSizeMultiplier(hale);
+  assert.equal(scale,.70);
+  const png=readFileSync(join(root,hale.sandboxSprite));
+  const width=png.readUInt32BE(16),height=png.readUInt32BE(20);
+  const idat=[];
+  for (let off=8;off+12<=png.length;) {
+    const length=png.readUInt32BE(off);
+    if (png.toString('ascii',off+4,off+8)==='IDAT') idat.push(png.subarray(off+8,off+8+length));
+    off+=length+12;
+  }
+  const raw=require('node:zlib').inflateSync(Buffer.concat(idat));
+  const stride=width*4+1;
+  let first=height,last=-1;
+  for(let y=0;y<height;y++){
+    assert.equal(raw[y*stride],0,'deterministic exporter uses unfiltered RGBA rows');
+    for(let x=0;x<width;x++) if(raw[y*stride+1+x*4+3]>=128){
+      first=Math.min(first,y);last=Math.max(last,y);break;
+    }
+  }
+  const visibleLogicalHeight=(last-first+1)/4;
+  assert.equal(visibleLogicalHeight,73);
+  // Median alpha-bounds height of the twelve medium 4x sandbox previews at I1.16.572.
+  const mediumLogicalHeight=104.5;
+  const relativePixelPitch=scale*mediumLogicalHeight/visibleLogicalHeight;
+  assert.ok(Math.abs(relativePixelPitch-1)<.03);
 });

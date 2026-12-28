@@ -14,7 +14,7 @@
     ['cress','assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png'],
     ['soma','assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png'],
     ['latch','assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png'],
-    ['hale','assets/sprites/three-star/rqv2-hale-compact-88-preview-idle.png'],
+    ['hale','assets/sprites/three-star/rqv2-hale-compact-56-preview-idle.png'],
     ['juniper','assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png'],
     ['yarrow','assets/sprites/three-star/rqv2-yarrow-compact-88-preview-idle.png'],
     ['vesper','assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png'],
