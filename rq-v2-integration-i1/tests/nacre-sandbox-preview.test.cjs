@@ -13,7 +13,7 @@ const canonical = 'assets/sprites/three-star/rqv2-nacre-of-reeds-idle.png';
 const preview = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png';
 const cressCanonical = 'assets/sprites/three-star/rqv2-cress-idle.png';
 const cressPreview = 'assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png';
-const newPreviews = [["soma","assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png",488,492],["latch","assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png",440,440],["hale","assets/sprites/three-star/rqv2-hale-compact-88-preview-idle.png",520,516],["juniper","assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png",472,476]];
+const newPreviews = [["soma","assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png",488,492],["latch","assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png",440,440],["hale","assets/sprites/three-star/rqv2-hale-compact-88-preview-idle.png",520,516],["juniper","assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png",472,476],["yarrow","assets/sprites/three-star/rqv2-yarrow-compact-88-preview-idle.png",544,500],["vesper","assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png",512,476],["ossa","assets/sprites/three-star/rqv2-ossa-compact-88-preview-idle.png",544,516],["bramblemane","assets/sprites/three-star/rqv2-bramblemane-compact-88-preview-idle.png",568,520]];
 const previews = new Map([['nacre-of-reeds',preview],['cress',cressPreview],...newPreviews.map(([id,path])=>[id,path])]);
 const root = join(__dirname, '..');
 const source = readFileSync(join(root, 'content/sandbox-characters.js'), 'utf8');
@@ -53,7 +53,7 @@ function fixture() {
   return {api:window.RQSandboxCharacters,heads};
 }
 
-test('Six artwork previews only change the sandbox sprite path for the three-star test mode', async () => {
+test('Ten artwork previews only change the sandbox sprite path for the three-star test mode', async () => {
   const {api,heads} = fixture();
   const standard = await api.load({includeModular:false});
   const sandbox = await api.load({includeModular:true});
