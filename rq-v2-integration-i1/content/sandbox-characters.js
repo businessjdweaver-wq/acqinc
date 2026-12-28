@@ -11,7 +11,11 @@
   // Temporary, sandbox-only artwork previews. Leave canonical roster and assets intact.
   const artworkPreviews = new Map([
     ['nacre-of-reeds','assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png'],
-    ['cress','assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png']
+    ['cress','assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png'],
+    ['soma','assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png'],
+    ['latch','assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png'],
+    ['hale','assets/sprites/three-star/rqv2-hale-compact-88-preview-idle.png'],
+    ['juniper','assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png']
   ]);
   function threeStarHeroes({previewArtwork=false,previewNacre=false}={}) {
     return new Map(root.RQThreeStar.roster.map(record => {

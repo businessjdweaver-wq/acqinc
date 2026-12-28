@@ -13,11 +13,12 @@ const canonical = 'assets/sprites/three-star/rqv2-nacre-of-reeds-idle.png';
 const preview = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png';
 const cressCanonical = 'assets/sprites/three-star/rqv2-cress-idle.png';
 const cressPreview = 'assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png';
-const previews = new Map([['nacre-of-reeds',preview],['cress',cressPreview]]);
+const newPreviews = [["soma","assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png",488,492],["latch","assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png",440,440],["hale","assets/sprites/three-star/rqv2-hale-compact-88-preview-idle.png",520,516],["juniper","assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png",472,476]];
+const previews = new Map([['nacre-of-reeds',preview],['cress',cressPreview],...newPreviews.map(([id,path])=>[id,path])]);
 const root = join(__dirname, '..');
 const source = readFileSync(join(root, 'content/sandbox-characters.js'), 'utf8');
 const published = JSON.parse(readFileSync(join(root, 'content/three-star-redesign-drafts.json'), 'utf8'));
-const allowed = new Set(roster.roster.map(record => roster.character(record,catalog.tileColorNames).sandboxSprite).concat(preview,cressPreview));
+const allowed = new Set(roster.roster.map(record => roster.character(record,catalog.tileColorNames).sandboxSprite).concat([...previews.values()]));
 
 function fixture() {
   const heads = [];
@@ -52,7 +53,7 @@ function fixture() {
   return {api:window.RQSandboxCharacters,heads};
 }
 
-test('Nacre and Cress previews only change the sandbox sprite path for the three-star test mode', async () => {
+test('Six artwork previews only change the sandbox sprite path for the three-star test mode', async () => {
   const {api,heads} = fixture();
   const standard = await api.load({includeModular:false});
   const sandbox = await api.load({includeModular:true});
@@ -82,6 +83,21 @@ test('Nacre and Cress previews only change the sandbox sprite path for the three
     assert.equal(hero.spriteKey,row.spriteKey);
     assert.equal(hero.sandboxSprite, previews.get(row.spriteKey)||standard.heroes.get(row.spriteKey).sandboxSprite);
     assert.equal(hero.max,row.baseHp);
+  }
+  for (const [id,path,width,height] of newPreviews) {
+    const original = standard.heroes.get(id).sandboxSprite;
+    assert.notEqual(original,path);
+    assert.equal(api.threeStarHeroes().get(id).sandboxSprite,original);
+    assert.equal(api.threeStarHeroes({previewNacre:true}).get(id).sandboxSprite,original);
+    assert.equal(sandbox.heroes.get(id).sandboxSprite,path);
+    assert.equal(sandbox.publishedDrafts.get('sandbox-redesign-'+id).sandboxSprite,path);
+    assert.ok(heads.includes(path));
+    assert.ok(!heads.includes(original));
+    const image=readFileSync(join(root,path));
+    assert.deepEqual([...image.subarray(0,8)],[137,80,78,71,13,10,26,10]);
+    assert.equal(image.readUInt32BE(16),width);
+    assert.equal(image.readUInt32BE(20),height);
+    assert.equal(image[25],6,'RGBA PNG');
   }
   const png=readFileSync(join(root,preview));
   assert.deepEqual([...png.subarray(0,8)],[137,80,78,71,13,10,26,10]);
