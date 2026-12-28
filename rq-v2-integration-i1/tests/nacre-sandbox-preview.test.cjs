@@ -13,7 +13,7 @@ const canonical = 'assets/sprites/three-star/rqv2-nacre-of-reeds-idle.png';
 const preview = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png';
 const cressCanonical = 'assets/sprites/three-star/rqv2-cress-idle.png';
 const cressPreview = 'assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png';
-const newPreviews = [["soma","assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png",488,492],["latch","assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png",440,440],["hale","assets/sprites/three-star/rqv2-hale-compact-56-preview-idle.png",336,332],["juniper","assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png",472,476],["yarrow","assets/sprites/three-star/rqv2-yarrow-compact-88-preview-idle.png",544,500],["vesper","assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png",512,476],["ossa","assets/sprites/three-star/rqv2-ossa-compact-88-preview-idle.png",544,516],["bramblemane","assets/sprites/three-star/rqv2-bramblemane-compact-88-preview-idle.png",568,520],["kesh","assets/sprites/three-star/rqv2-kesh-compact-60-preview-idle.png",360,368],["gannet","assets/sprites/three-star/rqv2-gannet-compact-88-preview-idle.png",520,460],["wren","assets/sprites/three-star/rqv2-wren-compact-61-preview-idle.png",368,336],["umber","assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png",544,532]];
+const newPreviews = [["soma","assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png",488,492],["latch","assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png",440,440],["hale","assets/sprites/three-star/rqv2-hale-compact-56-preview-idle.png",336,332],["juniper","assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png",472,476],["yarrow","assets/sprites/three-star/rqv2-yarrow-compact-88-preview-idle.png",544,500],["vesper","assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png",512,476],["ossa","assets/sprites/three-star/rqv2-ossa-compact-88-preview-idle.png",544,516],["bramblemane","assets/sprites/three-star/rqv2-bramblemane-compact-88-preview-idle.png",568,520],["kesh","assets/sprites/three-star/rqv2-kesh-compact-60-preview-idle.png",360,368],["gannet","assets/sprites/three-star/rqv2-gannet-compact-88-preview-idle.png",520,460],["wren","assets/sprites/three-star/rqv2-wren-compact-61-preview-idle.png",368,336],["umber","assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png",544,532],["tamar","assets/sprites/three-star/rqv2-tamar-compact-89-preview-idle.png",504,508],["dorrin","assets/sprites/three-star/rqv2-dorrin-compact-87-preview-idle.png",472,468],["zuri","assets/sprites/three-star/rqv2-zuri-compact-91-preview-idle.png",504,504],["rell","assets/sprites/three-star/rqv2-rell-compact-90-preview-idle.png",488,496],["puddlewick","assets/sprites/three-star/rqv2-puddlewick-compact-86-preview-idle.png",480,472],["fen","assets/sprites/three-star/rqv2-fen-compact-100-preview-idle.png",536,532]];
 const previews = new Map([['nacre-of-reeds',preview],['cress',cressPreview],...newPreviews.map(([id,path])=>[id,path])]);
 const root = join(__dirname, '..');
 const source = readFileSync(join(root, 'content/sandbox-characters.js'), 'utf8');
@@ -53,7 +53,7 @@ function fixture(localRows=[]) {
   return {api:window.RQSandboxCharacters,heads};
 }
 
-test('Fourteen previews preserve canonical artwork and small-creature sizing is sandbox-only', async () => {
+test('Twenty previews preserve canonical artwork and small-creature sizing is sandbox-only', async () => {
   const {api,heads} = fixture();
   const standard = await api.load({includeModular:false});
   const sandbox = await api.load({includeModular:true});
@@ -101,6 +101,7 @@ test('Fourteen previews preserve canonical artwork and small-creature sizing is 
     assert.equal(image.readUInt32BE(20),height);
     assert.equal(image[25],6,'RGBA PNG');
   }
+  assert.equal(previews.size,roster.roster.length,'every three-star hero has a sandbox preview');
   const png=readFileSync(join(root,preview));
   assert.deepEqual([...png.subarray(0,8)],[137,80,78,71,13,10,26,10]);
   assert.equal(png.readUInt32BE(16),520);
@@ -146,7 +147,7 @@ test('Hale, Kesh and Wren match medium pixel pitch in normal and redesigned sand
   }
   const visibleLogicalHeight=(last-first+1)/4;
   assert.equal(visibleLogicalHeight,73);
-  // Median alpha-bounds height of the eleven medium 4x sandbox previews (Kesh now small).
+  // Median alpha-bounds height of the seventeen medium 4x sandbox previews (Kesh now small).
   const mediumLogicalHeight=104;
   const relativePixelPitch=scale*mediumLogicalHeight/visibleLogicalHeight;
   assert.ok(Math.abs(relativePixelPitch-1)<.03);
