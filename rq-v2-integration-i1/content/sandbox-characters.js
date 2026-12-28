@@ -20,15 +20,17 @@
     ['vesper','assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png'],
     ['ossa','assets/sprites/three-star/rqv2-ossa-compact-88-preview-idle.png'],
     ['bramblemane','assets/sprites/three-star/rqv2-bramblemane-compact-88-preview-idle.png'],
-    ['kesh','assets/sprites/three-star/rqv2-kesh-compact-88-preview-idle.png'],
+    ['kesh','assets/sprites/three-star/rqv2-kesh-compact-60-preview-idle.png'],
     ['gannet','assets/sprites/three-star/rqv2-gannet-compact-88-preview-idle.png'],
-    ['wren','assets/sprites/three-star/rqv2-wren-compact-88-preview-idle.png'],
+    ['wren','assets/sprites/three-star/rqv2-wren-compact-61-preview-idle.png'],
     ['umber','assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png']
   ]);
   function threeStarHeroes({previewArtwork=false,previewNacre=false}={}) {
     return new Map(root.RQThreeStar.roster.map(record => {
       const hero = root.RQThreeStar.character(record,catalog.tileColorNames);
       if ((previewArtwork || (previewNacre && record.id === 'nacre-of-reeds')) && artworkPreviews.has(record.id)) hero.sandboxSprite = artworkPreviews.get(record.id);
+      // The sandbox is evaluating Kesh as small alongside Hale and Wren.
+      if (previewArtwork && record.id === 'kesh') hero.creatureSize = 'small';
       return [record.id,hero];
     }));
   }
@@ -121,6 +123,7 @@
         publishedDrafts=root.RQModularDrafts.templates(rows,draftContext,catalog.tileColorNames);
         for(const [id,hero] of publishedDrafts){
           hero.name=hero.name.replace(/^Draft · /,'Redesign · ');
+          hero.creatureSize=heroes.get(hero.spriteKey)?.creatureSize??hero.creatureSize;
           heroes.set(id,hero);
           draftContext.reserved.add(id);
         }
@@ -129,7 +132,10 @@
         const rows=root.RQModularDrafts.read(root.localStorage,draftContext);
         await root.RQModularDrafts.verifySprites(rows,draftContext,checkDraftSprite);
         drafts=root.RQModularDrafts.templates(rows,draftContext,catalog.tileColorNames);
-        for(const [id,hero] of drafts)heroes.set(id,hero);
+        for(const [id,hero] of drafts){
+          hero.creatureSize=heroes.get(hero.spriteKey)?.creatureSize??hero.creatureSize;
+          heroes.set(id,hero);
+        }
       }catch(error){draftError=error.message;}
     }
     return { heroes, enemyParties, encounters, magicItems, draftContext, draftError, drafts, publishedDrafts, publishedDraftError };
