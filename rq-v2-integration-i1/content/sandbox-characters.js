@@ -8,12 +8,15 @@
   const presetSources = ['sandbox-iron-brood','sandbox-drowned-hunt','sandbox-fallen-constellation'];
   const presetTitles = ['Three-star · Siege Line','Three-star · Veiled Hunt','Three-star · Thunder Court'];
 
-  // Temporary, sandbox-only artwork preview. Leave the canonical roster and asset intact.
-  const nacrePreviewSprite = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png';
-  function threeStarHeroes({previewNacre=false}={}) {
+  // Temporary, sandbox-only artwork previews. Leave canonical roster and assets intact.
+  const artworkPreviews = new Map([
+    ['nacre-of-reeds','assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png'],
+    ['cress','assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png']
+  ]);
+  function threeStarHeroes({previewArtwork=false,previewNacre=false}={}) {
     return new Map(root.RQThreeStar.roster.map(record => {
       const hero = root.RQThreeStar.character(record,catalog.tileColorNames);
-      if (previewNacre && record.id === 'nacre-of-reeds') hero.sandboxSprite = nacrePreviewSprite;
+      if ((previewArtwork || (previewNacre && record.id === 'nacre-of-reeds')) && artworkPreviews.has(record.id)) hero.sandboxSprite = artworkPreviews.get(record.id);
       return [record.id,hero];
     }));
   }
@@ -83,7 +86,7 @@
       }
     }
     if (root.RQThreeStar) {
-      for (const [id,hero] of threeStarHeroes({previewNacre:includeModular})) heroes.set(id,hero);
+      for (const [id,hero] of threeStarHeroes({previewArtwork:includeModular})) heroes.set(id,hero);
       for (const [index,id] of threeStarPresets.entries()) {
         const source = enemyParties.get(presetSources[index]);
         if (!source) continue;
