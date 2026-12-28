@@ -10,7 +10,7 @@ const roster = require('../content/three-star-roster.js');
 const drafts = require('../content/modular-drafts.js');
 
 const canonical = 'assets/sprites/three-star/rqv2-nacre-of-reeds-idle.png';
-const preview = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-preview-idle.png';
+const preview = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png';
 const root = join(__dirname, '..');
 const source = readFileSync(join(root, 'content/sandbox-characters.js'), 'utf8');
 const published = JSON.parse(readFileSync(join(root, 'content/three-star-redesign-drafts.json'), 'utf8'));
@@ -74,6 +74,6 @@ test('Nacre preview only changes the sandbox sprite path for the three-star test
   }
   const png=readFileSync(join(root,preview));
   assert.deepEqual([...png.subarray(0,8)],[137,80,78,71,13,10,26,10]);
-  assert.equal(png.readUInt32BE(16),392);
-  assert.equal(png.readUInt32BE(20),396);
+  assert.equal(png.readUInt32BE(16),520);
+  assert.equal(png.readUInt32BE(20),524);
 });

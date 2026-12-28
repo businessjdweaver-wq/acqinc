@@ -9,7 +9,7 @@
   const presetTitles = ['Three-star · Siege Line','Three-star · Veiled Hunt','Three-star · Thunder Court'];
 
   // Temporary, sandbox-only artwork preview. Leave the canonical roster and asset intact.
-  const nacrePreviewSprite = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-preview-idle.png';
+  const nacrePreviewSprite = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png';
   function threeStarHeroes({previewNacre=false}={}) {
     return new Map(root.RQThreeStar.roster.map(record => {
       const hero = root.RQThreeStar.character(record,catalog.tileColorNames);
