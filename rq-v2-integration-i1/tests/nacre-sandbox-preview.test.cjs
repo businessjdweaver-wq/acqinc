@@ -13,14 +13,14 @@ const canonical = 'assets/sprites/three-star/rqv2-nacre-of-reeds-idle.png';
 const preview = 'assets/sprites/three-star/rqv2-nacre-of-reeds-compact-88-preview-idle.png';
 const cressCanonical = 'assets/sprites/three-star/rqv2-cress-idle.png';
 const cressPreview = 'assets/sprites/three-star/rqv2-cress-compact-88-preview-idle.png';
-const newPreviews = [["soma","assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png",488,492],["latch","assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png",440,440],["hale","assets/sprites/three-star/rqv2-hale-compact-56-preview-idle.png",336,332],["juniper","assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png",472,476],["yarrow","assets/sprites/three-star/rqv2-yarrow-compact-88-preview-idle.png",544,500],["vesper","assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png",512,476],["ossa","assets/sprites/three-star/rqv2-ossa-compact-88-preview-idle.png",544,516],["bramblemane","assets/sprites/three-star/rqv2-bramblemane-compact-88-preview-idle.png",568,520],["kesh","assets/sprites/three-star/rqv2-kesh-compact-88-preview-idle.png",520,532],["gannet","assets/sprites/three-star/rqv2-gannet-compact-88-preview-idle.png",520,460],["wren","assets/sprites/three-star/rqv2-wren-compact-88-preview-idle.png",520,480],["umber","assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png",544,532]];
+const newPreviews = [["soma","assets/sprites/three-star/rqv2-soma-compact-88-preview-idle.png",488,492],["latch","assets/sprites/three-star/rqv2-latch-compact-88-preview-idle.png",440,440],["hale","assets/sprites/three-star/rqv2-hale-compact-56-preview-idle.png",336,332],["juniper","assets/sprites/three-star/rqv2-juniper-compact-88-preview-idle.png",472,476],["yarrow","assets/sprites/three-star/rqv2-yarrow-compact-88-preview-idle.png",544,500],["vesper","assets/sprites/three-star/rqv2-vesper-compact-88-preview-idle.png",512,476],["ossa","assets/sprites/three-star/rqv2-ossa-compact-88-preview-idle.png",544,516],["bramblemane","assets/sprites/three-star/rqv2-bramblemane-compact-88-preview-idle.png",568,520],["kesh","assets/sprites/three-star/rqv2-kesh-compact-60-preview-idle.png",360,368],["gannet","assets/sprites/three-star/rqv2-gannet-compact-88-preview-idle.png",520,460],["wren","assets/sprites/three-star/rqv2-wren-compact-61-preview-idle.png",368,336],["umber","assets/sprites/three-star/rqv2-umber-compact-88-preview-idle.png",544,532]];
 const previews = new Map([['nacre-of-reeds',preview],['cress',cressPreview],...newPreviews.map(([id,path])=>[id,path])]);
 const root = join(__dirname, '..');
 const source = readFileSync(join(root, 'content/sandbox-characters.js'), 'utf8');
 const published = JSON.parse(readFileSync(join(root, 'content/three-star-redesign-drafts.json'), 'utf8'));
 const allowed = new Set(roster.roster.map(record => roster.character(record,catalog.tileColorNames).sandboxSprite).concat([...previews.values()]));
 
-function fixture() {
+function fixture(localRows=[]) {
   const heads = [];
   const window = {
     RQCharacterCatalog: catalog,
@@ -33,7 +33,7 @@ function fixture() {
       creatureSizeMetadata: () => ({})
     },
     RQRelease: {url: path => path},
-    localStorage: {getItem: () => null}
+    localStorage: {getItem: () => localRows.length?JSON.stringify(localRows):null}
   };
   const fetch = async (path, opts) => {
     if (opts?.method === 'HEAD') {
@@ -53,7 +53,7 @@ function fixture() {
   return {api:window.RQSandboxCharacters,heads};
 }
 
-test('Fourteen artwork previews only change the sandbox sprite path for the three-star test mode', async () => {
+test('Fourteen previews preserve canonical artwork and small-creature sizing is sandbox-only', async () => {
   const {api,heads} = fixture();
   const standard = await api.load({includeModular:false});
   const sandbox = await api.load({includeModular:true});
@@ -76,13 +76,15 @@ test('Fourteen artwork previews only change the sandbox sprite path for the thre
   for (const [id,hero] of standard.heroes) {
     const current = sandbox.heroes.get(id);
     assert.equal(current.sandboxSprite, previews.get(id)||hero.sandboxSprite);
-    assert.equal(JSON.stringify({...current,sandboxSprite:hero.sandboxSprite}),JSON.stringify(hero));
+    assert.equal(current.creatureSize,id==='kesh'?'small':hero.creatureSize);
+    assert.equal(JSON.stringify({...current,sandboxSprite:hero.sandboxSprite,creatureSize:hero.creatureSize}),JSON.stringify(hero));
   }
   for (const row of published) {
     const hero = sandbox.publishedDrafts.get(row.id);
     assert.equal(hero.spriteKey,row.spriteKey);
     assert.equal(hero.sandboxSprite, previews.get(row.spriteKey)||standard.heroes.get(row.spriteKey).sandboxSprite);
     assert.equal(hero.max,row.baseHp);
+    assert.equal(hero.creatureSize,sandbox.heroes.get(row.spriteKey).creatureSize);
   }
   for (const [id,path,width,height] of newPreviews) {
     const original = standard.heroes.get(id).sandboxSprite;
@@ -109,10 +111,18 @@ test('Fourteen artwork previews only change the sandbox sprite path for the thre
   assert.equal(cressPng.readUInt32BE(20),532);
 });
 
-test('Hale retains small-creature size and matches medium logical pixel pitch', () => {
-  const {api}=fixture();
-  const hale=api.threeStarHeroes({previewArtwork:true}).get('hale');
+test('Hale, Kesh and Wren match medium pixel pitch in normal and redesigned sandbox templates', async () => {
+  const ids=['hale','kesh','wren'];
+  const locals=published.filter(row=>ids.includes(row.spriteKey)).map(row=>({...row,id:'local-size-'+row.spriteKey}));
+  const {api}=fixture(locals);
+  const sandbox=await api.load({includeModular:true});
+  assert.equal(sandbox.draftError,'');
+  assert.equal(api.threeStarHeroes().get('kesh').creatureSize,'medium','canonical metadata unchanged');
+  for(const id of ids){
+  const hale=sandbox.heroes.get(id);
   assert.equal(hale.creatureSize,'small');
+  assert.equal(sandbox.publishedDrafts.get('sandbox-redesign-'+id).creatureSize,'small');
+  assert.equal(sandbox.drafts.get('local-size-'+id).creatureSize,'small');
   const registryScope={};
   runInNewContext(readFileSync(join(root,'content/registry.js'),'utf8'),registryScope);
   const scale=registryScope.RQContentRegistry.creatureSizeMultiplier(hale);
@@ -136,8 +146,9 @@ test('Hale retains small-creature size and matches medium logical pixel pitch', 
   }
   const visibleLogicalHeight=(last-first+1)/4;
   assert.equal(visibleLogicalHeight,73);
-  // Median alpha-bounds height of the twelve medium 4x sandbox previews at I1.16.572.
-  const mediumLogicalHeight=104.5;
+  // Median alpha-bounds height of the eleven medium 4x sandbox previews (Kesh now small).
+  const mediumLogicalHeight=104;
   const relativePixelPitch=scale*mediumLogicalHeight/visibleLogicalHeight;
   assert.ok(Math.abs(relativePixelPitch-1)<.03);
+  }
 });
