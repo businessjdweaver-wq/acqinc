@@ -6,7 +6,7 @@
     tamar: "🔥", cress: "🪭", "nacre-of-reeds": "✉️", juniper: "🏹", dorrin: "🔔",
     zuri: "☀️", rell: "⚡", puddlewick: "🧪", latch: "🛡️", fen: "💠"
   });
-  const smallSpecies = new Set(["Fairy", "Harengon"]);
+  const smallSpecies = new Set(["Fairy", "Harengon", "Kobold"]);
   const roster = [
     ["Yarrow Shellback","Tortle","Creation Bard",246,"01-yarrow-shellback",[
       ["Set the Stage","red",5,"Convert up to two adjacent ordinary tiles to a chosen non-red color.",["convert",2]],
