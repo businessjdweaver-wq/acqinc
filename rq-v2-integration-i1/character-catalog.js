@@ -28,7 +28,7 @@ const characters=[
 ,{name:'Seren · Twilight Cleric',icon:'🌙',background:'Acolyte',max:103,powers:[
  ['Moonlit Benediction',2,6,'Heal a wounded ally; at higher levels revive an unconscious ally.','twilight-heal',{healingProfile:{amounts:[24,36,44,56],revive:[0,0,20,35]}}],
  ['Sanctuary at Dusk',6,7,'Create protective defense tiles, fortified at level four.','twilight-sanctuary'],
- ['Twilight Absolution',3,5,'Purify minion countdowns, locks, hostile fortification and enemy special strength.','twilight-absolution']]}
+ ['Twilight Absolution',3,5,'Purify minion countdowns, enemy spores and fungal network anchors, locks, hostile fortification and enemy special strength.','twilight-absolution']]}
 ,{name:'Morrow · Fungus Druid',icon:'🍄',background:'Hermit',max:95,powers:[
  ['Mycelial Network',4,6,'Grow a capped healing network; recasting strengthens existing network healing by 50% without removing tiles.','mycelial-network'],
  ['Spore of Slumber',3,6,'Plant a delayed spore that cascades stun through enemies.','spore-slumber'],
