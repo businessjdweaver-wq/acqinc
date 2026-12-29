@@ -2112,28 +2112,73 @@ function clearDefeatedAntagonistTiles(index){let count=0;for(const t of tiles){i
 function assignEnemyTileLink(t,enemyIndex,independent=false){t.linkedEnemy=Number.isInteger(enemyIndex)?enemyIndex:null;t.independent=!!independent;paint(t);}
 function linkStartingEnemyEffects(random){const eligible=tiles.filter(t=>t&&(t.rat||(t.trap>0&&t.trapOwner!=='player')||(t.special&&t.specialOwner==='enemy')));const linked=Math.round(eligible.length*.5);const shuffled=[...eligible];if(random){for(let i=shuffled.length-1;i>0;i--){const j=random(i+1);[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}}else shuffled.sort(()=>Math.random()-.5);for(let i=0;i<shuffled.length;i++)assignEnemyTileLink(shuffled[i],i<linked?i%enemies.length:null,i>=linked);}
 let defeatedEnemyVisualHold=null;
+// Original RQV2 defeat cue: a brief, low filtered noise impact and decaying echo.
+let defeatAudioContext=null;
+function primeDefeatAudio(){
+ try{
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+  if(!AudioContextClass)return;
+  if(!defeatAudioContext)defeatAudioContext=new AudioContextClass();
+  if(defeatAudioContext.state==='suspended')void defeatAudioContext.resume().catch(()=>{});
+ }catch{}
+}
+document.addEventListener('pointerdown',primeDefeatAudio,{passive:true});
+document.addEventListener('keydown',primeDefeatAudio);
+function playEnemyDefeatCue(){
+ try{
+  const ctx=defeatAudioContext;if(!ctx||ctx.state!=='running')return;
+  const length=Math.floor(ctx.sampleRate*.22),buffer=ctx.createBuffer(1,length,ctx.sampleRate),samples=buffer.getChannelData(0);
+  for(let i=0;i<length;i++)samples[i]=(Math.random()*2-1)*Math.pow(1-i/length,2);
+  const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain(),delay=ctx.createDelay(.3),feedback=ctx.createGain(),echo=ctx.createGain();
+  source.buffer=buffer;filter.type='lowpass';filter.frequency.setValueAtTime(560,ctx.currentTime);filter.frequency.exponentialRampToValueAtTime(85,ctx.currentTime+.22);filter.Q.value=1.6;
+  gain.gain.value=.32;feedback.gain.value=.24;echo.gain.value=.5;delay.delayTime.value=.13;
+  source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);gain.connect(delay);delay.connect(feedback);feedback.connect(delay);delay.connect(echo);echo.connect(ctx.destination);
+  source.start();setTimeout(()=>{for(const node of [source,filter,gain,delay,feedback,echo])node.disconnect();},1200);
+ }catch{} // An unavailable or blocked audio device must never affect combat.
+}
+function enemyDefeatPresentation(actor,instantDeath=false,reducedMotion=false){
+ // Reserve named story captains and explicit boss classifications for future boss choreography.
+ const boss=actor?.boss===true||actor?.isBoss===true||actor?.rank==='boss'||actor?.name==='Captain Varkesh'||actor?.name==='Captain Mordrath';
+ const red='brightness(.76) sepia(1) saturate(10) hue-rotate(315deg)';
+ if(boss)return {duration:1020,sound:false,frames:[{opacity:1,offset:0},{opacity:1,offset:.7},{opacity:0,offset:1}]};
+ if(reducedMotion)return {duration:150,sound:!instantDeath,frames:[{opacity:1},{opacity:0}]};
+ if(instantDeath)return {duration:240,sound:false,frames:[{opacity:1,filter:red},{opacity:0,filter:red}]};
+ return {duration:920,sound:true,frames:[
+  {opacity:1,filter:'none',offset:0},
+  {opacity:1,filter:red,offset:.12},
+  {opacity:1,filter:red,offset:.28},
+  {opacity:1,filter:'none',offset:.36},
+  {opacity:0,filter:'none',offset:1}
+ ]};
+}
 // Front-to-rear visual ranks remain fixed only while the defeat effect plays.
 function visualEnemyLineup(){return defeatedEnemyVisualHold?.lineup||livingEnemyLineup();}
-function holdEnemyVisualFormation(index){
+function holdEnemyVisualFormation(index,duration=1020){
  const lineup=visualEnemyLineup().slice();
  if(!lineup.includes(index))return;
- const token=Symbol('defeat');
- defeatedEnemyVisualHold={token,lineup};
- setTimeout(()=>{if(defeatedEnemyVisualHold?.token!==token)return;defeatedEnemyVisualHold=null;lastSpriteSignature='';render();},1050);
+ const token=Symbol('defeat'),until=Math.max(Date.now()+duration+30,defeatedEnemyVisualHold?.until||0);
+ defeatedEnemyVisualHold={token,lineup,until};
+ setTimeout(()=>{if(defeatedEnemyVisualHold?.token!==token)return;defeatedEnemyVisualHold=null;lastSpriteSignature='';render();},Math.max(0,until-Date.now()));
 }
-function preserveDefeatedEnemySprite(index){
+function preserveDefeatedEnemySprite(index,presentation){
  const target=combatSpriteTarget('enemy',index);
  if(!target||!target.getClientRects().length)return null;
- const rect=target.getBoundingClientRect();
+ // Snapshot the visible artwork, not its HUD, so the fade remains aligned after rank shifts.
+ const visual=target.querySelector('.merrix-plant-overlay')||target.querySelector('img')||target;
+ const rect=visual.getBoundingClientRect();
  if(rect.width<2||rect.height<2)return null;
- const ghost=target.cloneNode(true);
- ghost.removeAttribute('id');
+ const style=getComputedStyle(visual),ghost=visual.cloneNode(true);
+ ghost.removeAttribute('id');ghost.removeAttribute('class');ghost.removeAttribute('data-sprite-enemy');ghost.removeAttribute('data-art-enemy');ghost.removeAttribute('data-enemy');
  ghost.querySelectorAll('[id]').forEach(node=>node.removeAttribute('id'));
- ghost.style.cssText='position:fixed!important;left:'+rect.left+'px!important;top:'+rect.top+'px!important;width:'+rect.width+'px!important;height:'+rect.height+'px!important;margin:0!important;transform:none!important;animation:none!important;transition:opacity .24s ease-out!important;pointer-events:none!important;z-index:9997!important;';
- ghost.querySelectorAll('img').forEach(img=>{img.style.animation='none';});
+ ghost.setAttribute('aria-hidden','true');ghost.dataset.rqDefeatGhost='1';
+ ghost.style.cssText='position:fixed;left:'+rect.left+'px;top:'+rect.top+'px;width:'+rect.width+'px;height:'+rect.height+'px;margin:0;max-width:none;max-height:none;animation:none;pointer-events:none;z-index:9997;object-fit:'+style.objectFit+';object-position:'+style.objectPosition+';image-rendering:pixelated;clip-path:'+style.clipPath+';font-size:'+style.fontSize+';line-height:'+style.lineHeight+';';
+ // getBoundingClientRect already includes scaling; keep horizontal mirroring only.
+ if(style.transform&&style.transform!=='none'&&style.transform.startsWith('matrix(')&&parseFloat(style.transform.slice(7))<0)ghost.style.transform='scaleX(-1)';
+ target.style.visibility='hidden';
  document.body.appendChild(ghost);
- setTimeout(()=>{ghost.style.opacity='0';},720);
- setTimeout(()=>ghost.remove(),1020);
+ if(ghost.animate)ghost.animate(presentation.frames,{duration:presentation.duration,easing:'linear',fill:'forwards'});
+ else{ghost.style.transition='opacity '+presentation.duration+'ms linear';requestAnimationFrame(()=>{ghost.style.opacity='0';});}
+ setTimeout(()=>ghost.remove(),presentation.duration+20);
  return ghost;
 }
 const malvekClaims=new Map();let malvekBargainUsed=false;
@@ -2151,7 +2196,7 @@ function stunVulnerability(amount,stunned,name){
  if(increased>amount)say(name+' is vulnerable while stunned: +'+(increased-amount)+' damage (25%).');
  return increased;
 }
-function damageEnemy(n,index=null,{shoveBehind,bypassDefense=false,fixedDamage=false,wovenShare=false,singleTarget=false,swarmBites=1}={}){if(puzzleMode)return;
+function damageEnemy(n,index=null,{shoveBehind,bypassDefense=false,fixedDamage=false,wovenShare=false,singleTarget=false,swarmBites=1,instantDeath=false}={}){if(puzzleMode)return;
  if(singleTarget&&side==='player'&&enemyMerrixConfusion?.round===round&&targetable(party[enemyMerrixConfusion.target])){
   damageParty(n,{areaTarget:enemyMerrixConfusion.target});return;
  }
@@ -2219,7 +2264,7 @@ function damageEnemy(n,index=null,{shoveBehind,bypassDefense=false,fixedDamage=f
   const reviver=enemies.find(actor=>actor.merrixReincarnation&&actor.hp>0);
   if(reviver){delete reviver.merrixReincarnation;hit=Math.max(0,e.hp-1);say(e.name+' reincarnates at 1 HP.');}
  }
- const finishHit=(alreadyApplied=0,lastBite=hit)=>{const defeated=hit>0&&hit-alreadyApplied>=e.hp;const defeatedSprite=defeated?preserveDefeatedEnemySprite(i):null;if(defeated)holdEnemyVisualFormation(i);if(side==='player'&&hit>0){if(e.temporalDamageRound!==round){e.temporalDamageRound=round;e.temporalDamage=0;}e.temporalDamage+=hit;}e.hp-=hit-alreadyApplied;
+ const finishHit=(alreadyApplied=0,lastBite=hit)=>{const defeated=hit>0&&hit-alreadyApplied>=e.hp;const presentation=defeated?enemyDefeatPresentation(e,instantDeath,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches):null;const defeatedSprite=defeated?preserveDefeatedEnemySprite(i,presentation):null;if(defeated){holdEnemyVisualFormation(i,presentation.duration);if(presentation.sound)playEnemyDefeatCue();}if(side==='player'&&hit>0){if(e.temporalDamageRound!==round){e.temporalDamageRound=round;e.temporalDamage=0;}e.temporalDamage+=hit;}e.hp-=hit-alreadyApplied;
  if(side==='player'&&e.hp>0&&hit>0&&e.sandboxPowers?.some(p=>p.effect==='rage-engine'))e.ragePending=(e.ragePending||0)+hit;
  monsterStatusLedger?.prune();
  if(e.hp===0&&hit>0){clearDefeatedAntagonistTiles(i);const claim=malvekClaims.get(i);if(claim){malvekClaims.delete(i);const available=tiles.filter(t=>monsterTileEligible(t,'ordinary'));if(available.length){const t=available[Math.floor(Math.random()*available.length)];RQPatronDebt.attach(t,claim.owner,claim.level,2);paint(t);say('Patron\'s Claim creates a delayed debt.');}}}
@@ -2228,7 +2273,7 @@ function damageEnemy(n,index=null,{shoveBehind,bypassDefense=false,fixedDamage=f
  }
  enemyHP=enemies.reduce((sum,x)=>sum+x.hp,0);
  render();
- if(defeatedSprite)showCombatDamage(defeatedSprite,'−'+lastBite,'#ffbf70');
+ if(defeatedSprite)float(defeatedSprite,'−'+lastBite,'#ffbf70',.2);
  else void showDamageAfterFormation('enemy',i,'−'+lastBite,'#ffbf70');
  say(e.name+' takes '+hit+' damage'+(index===null?' on the front line.':'.'));if(retaliation&&hit>0&&e.hp>0&&!ended&&enemyHP>0){say(e.name+' retaliates.');damageParty(retaliation.amount);}
  if(enemyHP===0&&!ended){if(minionWaveDefinition&&advanceMinionWave()){render();return;}if(towerMode&&!towerExtinguished&&!towerFired)say('Defenders defeated! Extinguish the brazier with '+(3-towerDisruptions)+' more adjacent match(es) to win.');else finish(true);}render();};
@@ -3435,7 +3480,7 @@ function renderPixelSpriteStage(){
   if(!hasPreparedSprite)return '<div class="sprite-figure sprite-fallback '+(front?'sprite-front ':'')+(down?'sprite-down':'')+'" data-sprite-hero="'+i+'" style="--sprite-index:'+i+'"><div class="sprite-fallback-art" aria-label="'+hero.name+' sprite not yet available"><span class="sprite-fallback-initial">'+hero.name.slice(0,1).toUpperCase()+'</span><small>'+hero.name+'</small></div></div>';
   const url=RQRelease.url(hero.sandboxSprite||spriteAssetsRoot+'clean/'+(name==='corvin'?'corvin_final_transparent.png':'rqv2-'+name+'-idle.png')); // Existing extracted down frames are not usable as full-body atlases; show a prone pose using the verified idle asset.
   return '<div class="sprite-figure '+(front?'sprite-front ':'')+(down?'sprite-down':'')+'" data-sprite-hero="'+i+'" style="--sprite-index:'+i+'"><img src="'+url+'" data-sprite-src="'+url+'" alt="'+hero.name+' pixel sprite" loading="eager"><span>'+hero.name+'</span></div>';
- }).join('')+merchantEnemies.map(({enemy,i,file},slot)=>'<div class="sprite-figure sprite-enemy '+(enemyVisualRanks[0]===i?'sprite-front':'')+'" data-sprite-enemy="'+i+'" style="--enemy-index:'+slot+'"><img src="'+RQRelease.url(enemy.sandboxSprite||spriteAssetsRoot+file)+'" alt="'+enemy.name+' adversary"><span title="'+enemy.name+'">'+enemy.name+'</span></div>').join('');
+ }).join('')+merchantEnemies.map(({enemy,i,file},slot)=>'<div class="sprite-figure sprite-enemy '+(enemyVisualRanks[0]===i?'sprite-front':'')+'" data-sprite-enemy="'+i+'" style="--enemy-index:'+slot+';'+(enemy.hp<=0?'visibility:hidden;':'')+'"><img src="'+RQRelease.url(enemy.sandboxSprite||spriteAssetsRoot+file)+'" alt="'+enemy.name+' adversary"><span title="'+enemy.name+'">'+enemy.name+'</span></div>').join('');
  stage.querySelectorAll('img[data-sprite-src]').forEach(img=>{
   img.addEventListener('load',()=>{if(img.src===new URL(img.dataset.spriteSrc,location.href).href)requestAnimationFrame(layoutPixelSpriteStage)},{once:true});
   img.addEventListener('error',()=>{img.closest('.sprite-figure')?.classList.add('sprite-unavailable');console.warn('RQV2 sprite load failed:',img.dataset.spriteSrc);if(!stage.querySelector('.sprite-figure:not(.sprite-enemy)')){stage.hidden=true;if(art)art.style.display='';}},{once:true});
@@ -8237,7 +8282,7 @@ function showEncounterPowerExceptions(){
  openModal('Encounter-specific power exceptions',rules.join('  •  '),'These abilities work differently in this encounter.',true,()=>{});
  $('modalActivate').textContent='Begin encounter';
 }
-function start(){merrixPendingRolls.clear();resetThreeStarCombat();const initialRandom=sandboxEncounter?RQSandboxCharacters.seededRandom(sandboxEncounter.board.seed):rnd;malvekClaims.clear();malvekBargainUsed=false;if(!combatSandbox&&new URLSearchParams(location.search).has('adventureAdmission')&&!adventureAttemptAuthorized&&!restoringAdventureCheckpoint){requestAdventureAttempt();return;}if(new URLSearchParams(location.search).has('adventureAdmission')&&!restoringAdventureCheckpoint){adventureAttemptAuthorized=false;adventureAttemptNumber++;}if(combatSandbox||new URLSearchParams(location.search).has('adventureAdmission')){const challenges={grove:0,harvest:0,lore:1,merchant:2,granary:3,crisis:4,lumbermill:0,sluice:0,scavengers:2,tower:2,captain:4};const node=new URLSearchParams(location.search).get('adventureNode');if(!Object.hasOwn(challenges,node)&&!minionWaveDefinition){alert('This adventure encounter is not implemented.');return;}$('enemyCount').value=String(minionWaveDefinition?2:challenges[node]);$('enemyCount').disabled=true;}rewardEncounterId=null;if(!combatSandbox&&window.parent===window&&!new URLSearchParams(location.search).has('ticketEncounter')&&!new URLSearchParams(location.search).has('encounter')){location.assign('./index.html?launchMatch3=1');return;}standaloneTicketKey='battle:'+crypto.randomUUID();pendingCardPattern=null;if(!monsterPowerTestParties&&party.every(p=>p.hp<=0)){alert('Your entire party is unconscious. Use a Restorative Elixir or take a long rest before entering combat.');healthView();return}if(combatSandbox)Object.assign(inventory,initialSupportInventory);supportSlotUsed=[false,false,false];ratSpawnBonus=0;puzzleMode=groveMode||lumbermillMode||sluiceMode||Number($('enemyCount').value)<=1;loreMode=Number($('enemyCount').value)===1;storeMode=!minionWaveDefinition&&!ashenMode&&sandboxEnemyParty?.ai!=='monster'&&!towerMode&&!scavengersMode&&Number($('enemyCount').value)===2;enemyStunRounds=0;druidStuns.clear();druidStunLastTurn=new Set();merrixPlantTurns.clear();merrixPlantLastTurn.clear();ratMode=Number($('enemyCount').value)===3;hayLeft=0;loreLeft=0;turnsUsed=0;turnLimit=sandboxEncounter?.turnLimit??(loreMode?18:15);inspectedPower=null;$('tileInspector').classList.add('hidden');convertTarget=null;backgroundTarget=null;generation++;encounterSpriteCamera=null;encounterSpriteAnchors=null;lastTileRosterSignature="";chosenHero=0;lineTarget=null;party.forEach(p=>{p.away=0;});heroOrder=selectedCloudFront===null?party.map((_,i)=>i).reverse():[0,1,2].filter(i=>i!==selectedCloudFront).concat(selectedCloudFront);guard=null;enemyTarget=null;$('targetEnemyPanel').classList.add('hidden');minionWaveIndex=0;currentEncounter=selectedEncounterDefinition();{
+function start(){defeatedEnemyVisualHold=null;document.querySelectorAll('[data-rq-defeat-ghost]').forEach(node=>node.remove());lastSpriteSignature='';merrixPendingRolls.clear();resetThreeStarCombat();const initialRandom=sandboxEncounter?RQSandboxCharacters.seededRandom(sandboxEncounter.board.seed):rnd;malvekClaims.clear();malvekBargainUsed=false;if(!combatSandbox&&new URLSearchParams(location.search).has('adventureAdmission')&&!adventureAttemptAuthorized&&!restoringAdventureCheckpoint){requestAdventureAttempt();return;}if(new URLSearchParams(location.search).has('adventureAdmission')&&!restoringAdventureCheckpoint){adventureAttemptAuthorized=false;adventureAttemptNumber++;}if(combatSandbox||new URLSearchParams(location.search).has('adventureAdmission')){const challenges={grove:0,harvest:0,lore:1,merchant:2,granary:3,crisis:4,lumbermill:0,sluice:0,scavengers:2,tower:2,captain:4};const node=new URLSearchParams(location.search).get('adventureNode');if(!Object.hasOwn(challenges,node)&&!minionWaveDefinition){alert('This adventure encounter is not implemented.');return;}$('enemyCount').value=String(minionWaveDefinition?2:challenges[node]);$('enemyCount').disabled=true;}rewardEncounterId=null;if(!combatSandbox&&window.parent===window&&!new URLSearchParams(location.search).has('ticketEncounter')&&!new URLSearchParams(location.search).has('encounter')){location.assign('./index.html?launchMatch3=1');return;}standaloneTicketKey='battle:'+crypto.randomUUID();pendingCardPattern=null;if(!monsterPowerTestParties&&party.every(p=>p.hp<=0)){alert('Your entire party is unconscious. Use a Restorative Elixir or take a long rest before entering combat.');healthView();return}if(combatSandbox)Object.assign(inventory,initialSupportInventory);supportSlotUsed=[false,false,false];ratSpawnBonus=0;puzzleMode=groveMode||lumbermillMode||sluiceMode||Number($('enemyCount').value)<=1;loreMode=Number($('enemyCount').value)===1;storeMode=!minionWaveDefinition&&!ashenMode&&sandboxEnemyParty?.ai!=='monster'&&!towerMode&&!scavengersMode&&Number($('enemyCount').value)===2;enemyStunRounds=0;druidStuns.clear();druidStunLastTurn=new Set();merrixPlantTurns.clear();merrixPlantLastTurn.clear();ratMode=Number($('enemyCount').value)===3;hayLeft=0;loreLeft=0;turnsUsed=0;turnLimit=sandboxEncounter?.turnLimit??(loreMode?18:15);inspectedPower=null;$('tileInspector').classList.add('hidden');convertTarget=null;backgroundTarget=null;generation++;encounterSpriteCamera=null;encounterSpriteAnchors=null;lastTileRosterSignature="";chosenHero=0;lineTarget=null;party.forEach(p=>{p.away=0;});heroOrder=selectedCloudFront===null?party.map((_,i)=>i).reverse():[0,1,2].filter(i=>i!==selectedCloudFront).concat(selectedCloudFront);guard=null;enemyTarget=null;$('targetEnemyPanel').classList.add('hidden');minionWaveIndex=0;currentEncounter=selectedEncounterDefinition();{
  const asset=selectedEncounterBackground();
  for(const id of ['spriteStage','combatArtStage']){
   const stage=document.getElementById(id);
