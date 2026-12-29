@@ -2137,10 +2137,13 @@ function preserveDefeatedEnemySprite(index){
  return ghost;
 }
 const malvekClaims=new Map();let malvekBargainUsed=false;
-// Current stun state, not a stale last-turn visual marker.
+// A potted creature remains transformed through the following player turn.
+function enemyPlantStunActive(index){
+ return (merrixPlantTurns.get(index)||0)>0||merrixPlantLastTurn.has(index);
+}
 function enemyIsStunned(index){
  return (druidStuns.get(index)||0)>0||(enemyStunRounds>0&&enemyStunTarget===index)||
-  (merrixPlantTurns.get(index)||0)>0||(side==='enemy'&&(druidStunLastTurn.has(index)||merrixPlantLastTurn.has(index)));
+  enemyPlantStunActive(index)||(side==='enemy'&&druidStunLastTurn.has(index));
 }
 function stunVulnerability(amount,stunned,name){
  if(!stunned||amount<=0)return amount;
@@ -3280,7 +3283,7 @@ function merrixPlantVisuals(){
  for(const el of document.querySelectorAll('[data-sprite-enemy],[data-art-enemy],[data-sprite-hero],[data-art-hero]')){
   const enemy=(el.dataset.spriteEnemy??el.dataset.artEnemy)!==undefined;
   const index=Number(el.dataset.spriteEnemy??el.dataset.artEnemy??el.dataset.spriteHero??el.dataset.artHero);
-  const active=enemy?((merrixPlantTurns.get(index)||0)>0||merrixPlantLastTurn.has(index))&&enemies[index]?.hp>0:party[index]?.hp>0&&!!monsterStatusLedger?.active('hero-stun',party[index]).some(status=>status.plant);
+  const active=enemy?enemyPlantStunActive(index)&&enemies[index]?.hp>0:party[index]?.hp>0&&!!monsterStatusLedger?.active('hero-stun',party[index]).some(status=>status.plant);
   el.classList.toggle('merrix-potted',active);
   let pot=el.querySelector('.merrix-plant-overlay');
   if(active&&!pot){pot=document.createElement('img');pot.className='merrix-plant-overlay';pot.src=merrixPottedPlantUrl;pot.alt='Potted plant — stunned';pot.title='Wild Magic: potted plant (stunned)';el.appendChild(pot);}
@@ -3309,7 +3312,7 @@ function combatConditions(actor,enemy,index){
  const add=(key,name,glyph,detail)=>out.push({key,name,glyph,detail});
  const roundText=ward=>Math.max(0,ward.expires-round+1-(enemy&&side==='enemy'?1:0))+' round(s) remaining. ';
  const stun=enemy?Math.max(druidStuns.get(index)||0,enemyStunTarget===index?enemyStunRounds:0,merrixPlantTurns.get(index)||0):Math.max(0,...(monsterStatusLedger?.active('hero-stun',actor)||[]).map(x=>x.remaining||0));
- if(stun>0||(enemy&&(side==='enemy'&&druidStunLastTurn.has(index)||merrixPlantLastTurn.has(index)))||!enemy&&heroStunned(actor)){
+ if(enemy?enemyIsStunned(index):heroStunned(actor)){
   add('stunned','Stunned','', (stun?stun+' round(s) remaining. ':'')+(enemy?'Cannot activate powers or reactively evade/intercept while stunned; takes 25% more damage. Other opponents may still act.':'Cannot activate powers or reactively evade/intercept while stunned; takes 25% more damage. If every active ally is stunned, the player turn is skipped.'));
  }
  const invis=merrixProtection(team,'invisibility',index),modular=enemy?[]:modularPersistentTiles('invisibility',index);
@@ -3456,7 +3459,7 @@ function render(){
  if(sandboxEnemyParty?.ai==='monster')RQMonsterHunt.syncFleetFoot({
   tiles:()=>tiles,enemies:()=>enemies,enemyOrder:()=>enemyOrder,enemyEnergy:()=>enemyEnergy,
   targetable,ended:()=>ended,canReorder:enemyRankOrderAllowed,eligibleTile:fleetFootTileEligible,linkTile:assignEnemyTileLink,paint,randomIndex:rnd,
-  stunned:index=>druidStuns.get(index)>0||enemyStunRounds>0&&enemyStunTarget===index||merrixPlantLastTurn.has(index)
+  stunned:enemyIsStunned
  });
  if(sandboxEnemyParty?.ai==='monster')for(const tile of tiles){
   if(tile?.special==='watcher'&&tile.specialOwner==='enemy'&&!tile.watcherReady&&tile.counterRound!==round){
@@ -8234,7 +8237,7 @@ function showEncounterPowerExceptions(){
  openModal('Encounter-specific power exceptions',rules.join('  •  '),'These abilities work differently in this encounter.',true,()=>{});
  $('modalActivate').textContent='Begin encounter';
 }
-function start(){merrixPendingRolls.clear();resetThreeStarCombat();const initialRandom=sandboxEncounter?RQSandboxCharacters.seededRandom(sandboxEncounter.board.seed):rnd;malvekClaims.clear();malvekBargainUsed=false;if(!combatSandbox&&new URLSearchParams(location.search).has('adventureAdmission')&&!adventureAttemptAuthorized&&!restoringAdventureCheckpoint){requestAdventureAttempt();return;}if(new URLSearchParams(location.search).has('adventureAdmission')&&!restoringAdventureCheckpoint){adventureAttemptAuthorized=false;adventureAttemptNumber++;}if(combatSandbox||new URLSearchParams(location.search).has('adventureAdmission')){const challenges={grove:0,harvest:0,lore:1,merchant:2,granary:3,crisis:4,lumbermill:0,sluice:0,scavengers:2,tower:2,captain:4};const node=new URLSearchParams(location.search).get('adventureNode');if(!Object.hasOwn(challenges,node)&&!minionWaveDefinition){alert('This adventure encounter is not implemented.');return;}$('enemyCount').value=String(minionWaveDefinition?2:challenges[node]);$('enemyCount').disabled=true;}rewardEncounterId=null;if(!combatSandbox&&window.parent===window&&!new URLSearchParams(location.search).has('ticketEncounter')&&!new URLSearchParams(location.search).has('encounter')){location.assign('./index.html?launchMatch3=1');return;}standaloneTicketKey='battle:'+crypto.randomUUID();pendingCardPattern=null;if(!monsterPowerTestParties&&party.every(p=>p.hp<=0)){alert('Your entire party is unconscious. Use a Restorative Elixir or take a long rest before entering combat.');healthView();return}if(combatSandbox)Object.assign(inventory,initialSupportInventory);supportSlotUsed=[false,false,false];ratSpawnBonus=0;puzzleMode=groveMode||lumbermillMode||sluiceMode||Number($('enemyCount').value)<=1;loreMode=Number($('enemyCount').value)===1;storeMode=!minionWaveDefinition&&!ashenMode&&sandboxEnemyParty?.ai!=='monster'&&!towerMode&&!scavengersMode&&Number($('enemyCount').value)===2;enemyStunRounds=0;druidStuns.clear();druidStunLastTurn=new Set();ratMode=Number($('enemyCount').value)===3;hayLeft=0;loreLeft=0;turnsUsed=0;turnLimit=sandboxEncounter?.turnLimit??(loreMode?18:15);inspectedPower=null;$('tileInspector').classList.add('hidden');convertTarget=null;backgroundTarget=null;generation++;encounterSpriteCamera=null;encounterSpriteAnchors=null;lastTileRosterSignature="";chosenHero=0;lineTarget=null;party.forEach(p=>{p.away=0;});heroOrder=selectedCloudFront===null?party.map((_,i)=>i).reverse():[0,1,2].filter(i=>i!==selectedCloudFront).concat(selectedCloudFront);guard=null;enemyTarget=null;$('targetEnemyPanel').classList.add('hidden');minionWaveIndex=0;currentEncounter=selectedEncounterDefinition();{
+function start(){merrixPendingRolls.clear();resetThreeStarCombat();const initialRandom=sandboxEncounter?RQSandboxCharacters.seededRandom(sandboxEncounter.board.seed):rnd;malvekClaims.clear();malvekBargainUsed=false;if(!combatSandbox&&new URLSearchParams(location.search).has('adventureAdmission')&&!adventureAttemptAuthorized&&!restoringAdventureCheckpoint){requestAdventureAttempt();return;}if(new URLSearchParams(location.search).has('adventureAdmission')&&!restoringAdventureCheckpoint){adventureAttemptAuthorized=false;adventureAttemptNumber++;}if(combatSandbox||new URLSearchParams(location.search).has('adventureAdmission')){const challenges={grove:0,harvest:0,lore:1,merchant:2,granary:3,crisis:4,lumbermill:0,sluice:0,scavengers:2,tower:2,captain:4};const node=new URLSearchParams(location.search).get('adventureNode');if(!Object.hasOwn(challenges,node)&&!minionWaveDefinition){alert('This adventure encounter is not implemented.');return;}$('enemyCount').value=String(minionWaveDefinition?2:challenges[node]);$('enemyCount').disabled=true;}rewardEncounterId=null;if(!combatSandbox&&window.parent===window&&!new URLSearchParams(location.search).has('ticketEncounter')&&!new URLSearchParams(location.search).has('encounter')){location.assign('./index.html?launchMatch3=1');return;}standaloneTicketKey='battle:'+crypto.randomUUID();pendingCardPattern=null;if(!monsterPowerTestParties&&party.every(p=>p.hp<=0)){alert('Your entire party is unconscious. Use a Restorative Elixir or take a long rest before entering combat.');healthView();return}if(combatSandbox)Object.assign(inventory,initialSupportInventory);supportSlotUsed=[false,false,false];ratSpawnBonus=0;puzzleMode=groveMode||lumbermillMode||sluiceMode||Number($('enemyCount').value)<=1;loreMode=Number($('enemyCount').value)===1;storeMode=!minionWaveDefinition&&!ashenMode&&sandboxEnemyParty?.ai!=='monster'&&!towerMode&&!scavengersMode&&Number($('enemyCount').value)===2;enemyStunRounds=0;druidStuns.clear();druidStunLastTurn=new Set();merrixPlantTurns.clear();merrixPlantLastTurn.clear();ratMode=Number($('enemyCount').value)===3;hayLeft=0;loreLeft=0;turnsUsed=0;turnLimit=sandboxEncounter?.turnLimit??(loreMode?18:15);inspectedPower=null;$('tileInspector').classList.add('hidden');convertTarget=null;backgroundTarget=null;generation++;encounterSpriteCamera=null;encounterSpriteAnchors=null;lastTileRosterSignature="";chosenHero=0;lineTarget=null;party.forEach(p=>{p.away=0;});heroOrder=selectedCloudFront===null?party.map((_,i)=>i).reverse():[0,1,2].filter(i=>i!==selectedCloudFront).concat(selectedCloudFront);guard=null;enemyTarget=null;$('targetEnemyPanel').classList.add('hidden');minionWaveIndex=0;currentEncounter=selectedEncounterDefinition();{
  const asset=selectedEncounterBackground();
  for(const id of ['spriteStage','combatArtStage']){
   const stage=document.getElementById(id);
