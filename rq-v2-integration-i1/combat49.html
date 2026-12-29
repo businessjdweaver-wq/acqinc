@@ -2868,7 +2868,7 @@ function woodlandPlaceRear(layer,nearer,half,stageHeight,rank){
  }
  return best;
 }
-function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=>1){
+function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=>1,groundedOf=()=>false){
  const history=woodlandRankHistory.get(stage)||new Map(),nextHistory=new Map();
  const cameraWidth=Math.min(width,430);
  const cameraOffset=(width-cameraWidth)/2;
@@ -2890,7 +2890,8 @@ function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=
    }
    const spriteFile=(img?.src||'').split('?')[0].split('/').pop();
    const granary=forward===-1?granarySpriteProfiles[spriteFile]:null;
-   if(granary)bounds.granaryGround=true;
+   // Countdown minions use full-body ground frames instead of hero portrait crops.
+   if(granary||groundedOf(node))bounds.granaryGround=true;
    const calibrated=woodlandPortraitAnchors[spriteFile];
    if(calibrated){bounds.headCenter=forward===1?calibrated[0]:1-calibrated[0];bounds.faceY=calibrated[1];}
   measurements.set(node,{img,shape,x,y,w,h,bounds,size:granary??sizeOf(node)});
@@ -2966,7 +2967,7 @@ function layoutPixelSpriteStage(){
  const enlargementOf=node=>(activeTransformation(creatureOf(node))?.scalePercent||100)/100;
  const sizeOf=node=>nativeSizeOf(node)*enlargementOf(node);
  if(document.documentElement?.dataset.rqTheme==='paper'&&!spriteLab.enabled){
-  layoutWoodlandSpriteStage(stage,factions,width,nativeSizeOf,enlargementOf);
+  layoutWoodlandSpriteStage(stage,factions,width,nativeSizeOf,enlargementOf,node=>!!creatureOf(node).minionPower);
   return;
  }
  // Restore legacy framing when leaving Woodland or opening the layout lab.
@@ -5146,7 +5147,7 @@ const beforePowers=actions?moveTotals():beforeTurn;if(ashenMode){await advanceAs
 }else if(sandboxEnemyParty?.ai==='monster'){await activateMonsterPowers(stunnedEnemy,sporeStunned);}else if(minionWaveDefinition){
  await castMinionCountdowns(stunnedEnemy,sporeStunned);
  if(!ended)await castReturningWavePowers(stunnedEnemy,sporeStunned);
-}else{if(!storeMode&&stunnedEnemy!==0&&!sporeStunned.has(0)&&!scavengersMode&&!ratMode&&!ended&&enemies[0]?.hp>0&&enemyEnergy[1]>=5){const available=tiles.filter(t=>monsterTileEligible(t,'ordinary'));if(available.length){enemyEnergy[1]-=5;await enemyPowerActivation(currentEncounter.skills[0]+' countdown creation',async()=>{const t=available[rnd(available.length)];if(!tiles.includes(t)||!ordinaryNewHeroTile(t)){enemyEnergy[1]+=5;return;}delete t.irisExtension;t.trap=2;t.trapOwner=0;t.fresh=true;assignEnemyTileLink(t,0);banner((currentEncounter.skills?.[0]||'Ambush').toUpperCase());say(currentEncounter.skills[0]+' creates a countdown complication.');await wait(850);});}}if(storeMode&&round%(enemies[0]?.sandboxPower?.interval??2)===0&&stunnedEnemy!==0&&!sporeStunned.has(0)&&shopkeeperFeeReady())await enemyPowerActivation('shopkeeper fee timer',async()=>{spawnShopkeeperFee();await wait(250);});const staminaCost=enemies[1]?.sandboxPower?.cost??6;if(stunnedEnemy!==1&&!sporeStunned.has(1)&&!ended&&enemies[1]?.hp>0&&enemyEnergy[0]>=staminaCost){enemyEnergy[0]-=staminaCost;await enemyPowerActivation(currentEncounter.skills[1]+' stamina drain',async()=>{banner((currentEncounter.skills?.[1]||'Disrupting Strike').toUpperCase());say(currentEncounter.skills[1]+' drains the party’s stamina.');damageParty(20);await wait(600);});}const progressCost=enemies[2]?.sandboxPower?.cost??6;if(stunnedEnemy!==2&&!sporeStunned.has(2)&&!ended&&enemies[2]?.hp>0&&enemyEnergy[3]>=progressCost){enemyEnergy[3]-=progressCost;await enemyPowerActivation(currentEncounter.skills[2]+' progress drain',async()=>{banner((currentEncounter.skills?.[2]||'Heavy Strike').toUpperCase());say(currentEncounter.skills[2]+' slows progress.');damageParty(15);await wait(600);});}}if(!ended&&thornclawActive()&&(round%3===0||round%4===0)&&thornclawPowerReady(stunnedEnemy))await enemyPowerActivation('Thornclaw timed orders',()=>thornclawOrders(stunnedEnemy));if(!ended)await scavengersAdvance(stunnedEnemy,sporeStunned);if(towerMode&&!ended&&enemies[1]?.hp>0&&stunnedEnemy!==1&&!sporeStunned.has(1)){const candidates=tiles.filter(t=>t&&!t.towerBrazier&&!t.locked&&!t.trap&&!t.special&&!t.groveRoot&&!t.groveVillager&&!t.grovePetrified);if(candidates.length&&tiles.filter(t=>t?.trap>0).length<5)await enemyPowerActivation('Saboteur countdown trap',async()=>{const t=candidates[rnd(candidates.length)];if(!tiles.includes(t)||!ordinaryNewHeroTile(t)){enemyEnergy[1]+=5;return;}delete t.irisExtension;t.trap=3;t.trapOwner=0;t.fresh=true;paint(t);say('Saboteur sets another countdown trap.');await wait(250);});}if(towerMode&&!ended&&!towerFired&&!towerExtinguished&&enemies[2]?.hp>0&&stunnedEnemy!==2&&!sporeStunned.has(2)){await enemyPowerActivation('Signal Keeper warning timer',async()=>{towerSignal++;say('Signal Keeper advances the warning: '+towerSignal+'/8.');if(towerSignal>=8){towerFired=true;enemies.push({name:'Tower Reinforcement',icon:'⚔️',max:100,hp:100});enemyOrder.unshift(enemies.length-1);enemyHP+=100;banner('📯 SIGNAL SENT!');say('Tower Reinforcement arrives with 100 HP! The Ashen Captain has been warned. Defeat all remaining enemies to finish; the brazier is no longer required.');render();}});}if(!ended){if(ratMode)await advanceRats();await tickTraps(ratMode);if(minionWaveDefinition&&!ended)await tickMinionCountdowns();}for(const p of party)if(p.corvinVeil>0)p.corvinVeil--;for(const t of tiles)if(Number.isInteger(t?.corvinVeilOwner)&&!party[t.corvinVeilOwner]?.corvinVeil)clearCorvinVeilTile(t);for(let p of party)if(p.away>0){p.away--;if(!p.away)say(p.name+' returns from concealment / flight.');}if(!ended)await tickAlchemistBurns();for(const id of sporeStunned){const n=(druidStuns.get(id)||0)-1;if(n>0)druidStuns.set(id,n);else druidStuns.delete(id);}if(!ended){settleRageEngines();tickCorvinEchoes();tickAsterAura();tickNewHeroCountdowns();}syncTorGrapples();side='player';if(!ended)tickMycelialNetworks();if(!ended&&!allActiveHeroesStunned())await tickBleedOut();recordRewindMove('enemy aftermath',beforePowers);round++;busy=ended;if(ended||!allActiveHeroesStunned()){render();if(!ended)say('Your turn.');}}
+}else{if(!storeMode&&stunnedEnemy!==0&&!sporeStunned.has(0)&&!scavengersMode&&!ratMode&&!ended&&enemies[0]?.hp>0&&enemyEnergy[1]>=5){const available=tiles.filter(t=>monsterTileEligible(t,'ordinary'));if(available.length){enemyEnergy[1]-=5;await enemyPowerActivation(currentEncounter.skills[0]+' countdown creation',async()=>{const t=available[rnd(available.length)];if(!tiles.includes(t)||!ordinaryNewHeroTile(t)){enemyEnergy[1]+=5;return;}delete t.irisExtension;t.trap=2;t.trapOwner=0;t.fresh=true;assignEnemyTileLink(t,0);banner((currentEncounter.skills?.[0]||'Ambush').toUpperCase());say(currentEncounter.skills[0]+' creates a countdown complication.');await wait(850);});}}if(storeMode&&round%(enemies[0]?.sandboxPower?.interval??2)===0&&stunnedEnemy!==0&&!sporeStunned.has(0)&&shopkeeperFeeReady())await enemyPowerActivation('shopkeeper fee timer',async()=>{spawnShopkeeperFee();await wait(250);});const staminaCost=enemies[1]?.sandboxPower?.cost??6;if(stunnedEnemy!==1&&!sporeStunned.has(1)&&!ended&&enemies[1]?.hp>0&&enemyEnergy[0]>=staminaCost){enemyEnergy[0]-=staminaCost;await enemyPowerActivation(currentEncounter.skills[1]+' stamina drain',async()=>{banner((currentEncounter.skills?.[1]||'Disrupting Strike').toUpperCase());say(currentEncounter.skills[1]+' drains the party’s stamina.');damageParty(20);await wait(600);});}const progressCost=enemies[2]?.sandboxPower?.cost??6;if(stunnedEnemy!==2&&!sporeStunned.has(2)&&!ended&&enemies[2]?.hp>0&&enemyEnergy[3]>=progressCost){enemyEnergy[3]-=progressCost;await enemyPowerActivation(currentEncounter.skills[2]+' progress drain',async()=>{banner((currentEncounter.skills?.[2]||'Heavy Strike').toUpperCase());say(currentEncounter.skills[2]+' slows progress.');damageParty(15);await wait(600);});}}if(!ended&&thornclawActive()&&(round%3===0||round%4===0)&&thornclawPowerReady(stunnedEnemy))await enemyPowerActivation('Thornclaw timed orders',()=>thornclawOrders(stunnedEnemy));if(!ended)await scavengersAdvance(stunnedEnemy,sporeStunned);if(towerMode&&!ended&&enemies[1]?.hp>0&&stunnedEnemy!==1&&!sporeStunned.has(1)){const candidates=tiles.filter(t=>t&&!t.towerBrazier&&!t.locked&&!t.trap&&!t.special&&!t.groveRoot&&!t.groveVillager&&!t.grovePetrified);if(candidates.length&&tiles.filter(t=>t?.trap>0).length<5)await enemyPowerActivation('Saboteur countdown trap',async()=>{const t=candidates[rnd(candidates.length)];if(!tiles.includes(t)||!ordinaryNewHeroTile(t)){enemyEnergy[1]+=5;return;}delete t.irisExtension;t.trap=3;t.trapOwner=0;t.fresh=true;paint(t);say('Saboteur sets another countdown trap.');await wait(250);});}if(towerMode&&!ended&&!towerFired&&!towerExtinguished&&enemies[2]?.hp>0&&stunnedEnemy!==2&&!sporeStunned.has(2)){await enemyPowerActivation('Signal Keeper warning timer',async()=>{towerSignal++;say('Signal Keeper advances the warning: '+towerSignal+'/8.');if(towerSignal>=8){towerFired=true;enemies.push({name:'Tower Reinforcement',icon:'⚔️',max:100,hp:100});enemyOrder.unshift(enemies.length-1);enemyHP+=100;banner('📯 SIGNAL SENT!');say('Tower Reinforcement arrives with 100 HP! The Ashen Captain has been warned. Defeat all remaining enemies to finish; the brazier is no longer required.');render();}});}if(!ended){if(ratMode)await advanceRats();await tickTraps(ratMode);if(!ended)await tickMinionCountdowns();}for(const p of party)if(p.corvinVeil>0)p.corvinVeil--;for(const t of tiles)if(Number.isInteger(t?.corvinVeilOwner)&&!party[t.corvinVeilOwner]?.corvinVeil)clearCorvinVeilTile(t);for(let p of party)if(p.away>0){p.away--;if(!p.away)say(p.name+' returns from concealment / flight.');}if(!ended)await tickAlchemistBurns();for(const id of sporeStunned){const n=(druidStuns.get(id)||0)-1;if(n>0)druidStuns.set(id,n);else druidStuns.delete(id);}if(!ended){settleRageEngines();tickCorvinEchoes();tickAsterAura();tickNewHeroCountdowns();}syncTorGrapples();side='player';if(!ended)tickMycelialNetworks();if(!ended&&!allActiveHeroesStunned())await tickBleedOut();recordRewindMove('enemy aftermath',beforePowers);round++;busy=ended;if(ended||!allActiveHeroesStunned()){render();if(!ended)say('Your turn.');}}
 
 const LORE_ENERGY_COLOR=2,LORE_SPAWN_COST=12;
 function loreSpawnFromEnergy(){if(!loreMode||ended)return;let spawned=0;while(enemyEnergy[LORE_ENERGY_COLOR]>=LORE_SPAWN_COST&&spawned<3){const available=tiles.filter(ordinaryNewHeroTile);if(!available.length)break;const t=available[rnd(available.length)];enemyEnergy[LORE_ENERGY_COLOR]-=LORE_SPAWN_COST;t.lore=true;t.loreTimer=3;t.loreLockTimer=0;t.loreUnlocked=false;t.loreFortified=false;t.loreHits=0;t.loreCracked=false;t.loreJustCracked=false;loreLeft++;paint(t);spawned++;say('The archive spends '+LORE_SPAWN_COST+' blue energy to create another moving manuscript.');banner('NEW MANUSCRIPT!')}if(spawned)render();}
@@ -5906,9 +5907,10 @@ async function activateCardPower(i,j){if(heroStunned(party[i])){say(party[i].nam
  const lv=level(i,j),threshold=[2,3,4,6][lv-1],power=lv===4?2:1;
  const enemySpecial=q=>!!(q.special&&q.specialOwner==='enemy');
  const objective=q=>(groveMode&&q.groveRoot)||(sluiceMode&&q.sluiceGear)||(loreMode&&q.lore)||(puzzleMode&&!lumbermillMode&&q.hay)||(lumbermillMode&&q.lumberFire);
- const ordinary=q=>!q.special&&!q.lore&&!q.hay&&!q.rat&&!q.trap&&!q.hiddenTrap&&!q.friendlyRat&&!q.returnShield&&!q.power;
+ const countdown=q=>modularCountdown(q);
+ const ordinary=q=>!countdown(q)&&!q.minionCountdown&&!q.monsterCountdownName&&!q.special&&!q.lore&&!q.hay&&!q.rat&&!q.trap&&!q.hiddenTrap&&!q.friendlyRat&&!q.returnShield&&!q.power;
  // One player-selected tile; status layers take priority over the tile's underlying identity.
- const eligible=q=>!!q&&!q.grovePetrified&&(q.locked||q.effectFortified||q.loreFortified||objective(q)||(q.trap>0&&q.trapOwner!=='player')||q.rat||enemySpecial(q)||ordinary(q));
+ const eligible=q=>!!q&&!q.grovePetrified&&(q.locked||q.effectFortified||q.loreFortified||countdown(q)||objective(q)||(q.trap>0&&q.trapOwner!=='player')||q.rat||enemySpecial(q)||ordinary(q));
  if(!tiles.some(eligible)){say('Magnifying Glass: no eligible targets. No energy spent.');return;}
  const apply=async q=>{
   await animatePowerTile(q,powerEmote('Magnifying Glass'));
@@ -5921,7 +5923,13 @@ async function activateCardPower(i,j){if(heroStunned(party[i])){say(party[i].nam
   }
   // Never recover or destroy the underlying tile in the same use that stripped a layer.
   if(!removed){
-   if(enemySpecial(q)){
+   const cd=countdown(q);
+   if(cd){
+    if(cd.kind==='minion')clearMinionCountdown(q);
+    else if(cd.kind==='ledger')monsterStatusLedger.consume('countdown',q);
+    else{q.trap=0;delete q.irisExtension;q.trapOwner=null;}
+    say('Magnifying Glass disarms an enemy countdown.');
+   }else if(enemySpecial(q)){
     const strength=Math.max(0,Number(q.specialStrength??1));
     if(strength<=threshold){q.special=null;q.specialOwner=null;q.specialStrength=0;say('Magnifying Glass disarms the enemy special (strength '+strength+').');}
     else{q.specialStrength=Math.max(0,strength-power);say('Magnifying Glass dampens enemy special strength '+strength+' → '+q.specialStrength+'.');}
@@ -7420,7 +7428,11 @@ async function runThreeStarPower(i,j,enemyIndex){
   if(op==='delay')eligible=t=>threeStarCountdown(t)&&!t.threeStarDelayed;
   if(op==='disarm')eligible=t=>threeStarCountdown(t);
   if(op==='flip')eligible=t=>enemySpecial(t,'attack')&&!fort(t);
-  if(op==='strip'&&n==='tile')eligible=t=>enemySpecial(t)&&fort(t);
+  if(op==='strip'&&n==='tile'){
+   const hostileFortification=t=>fort(t)&&(enemySpecial(t)||!!modularCountdown(t));
+   // Faultline's damage still resolves when its bonus has no target.
+   if(tiles.some(hostileFortification))eligible=hostileFortification;
+  }
   if(op==='cleanseOrUnlock'&&ally==='tiles')eligible=t=>!!t?.locked;
   if(op==='shift')eligible=t=>t&&!t.locked;
   if(op==='unlock'&&power[0]==='Citrus Tonic'&&tiles.some(t=>t?.locked))eligible=t=>!!t?.locked;

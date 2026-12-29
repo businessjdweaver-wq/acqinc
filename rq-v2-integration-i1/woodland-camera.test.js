@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const source=fs.readFileSync(__dirname+'/combat49.html','utf8');
 const css=fs.readFileSync(__dirname+'/paper-kingdom.css','utf8');
 const snippet=source.slice(source.indexOf('const woodlandGrowthByNode='),source.indexOf('function layoutPixelSpriteStage(){'));
-const ctx=vm.createContext({silhouette:img=>img?.shape||null,merrixPlantVisuals:()=>{}});
+const ctx=vm.createContext({RQContentRegistry:require('./content/registry'),silhouette:img=>img?.shape||null,merrixPlantVisuals:()=>{}});
 vm.runInContext(snippet,ctx);
 const frame=(width,rank,size=1,bounds={width:55,height:100},down=false,solo=false,enlargement=1)=>ctx.woodlandSpriteFrame(width,142,rank,size,bounds,down,solo,enlargement);
 test('front portrait is grounded and supporting ranks are raised at phone widths',()=>{
