@@ -1922,6 +1922,7 @@ function planModularStatus(effect,actorIndex,selection={},random=Math.random){
   const locked=hostile?tiles.find(t=>t?.grimmTrail?.team==='enemy'&&enemies[t.grimmTrail.owner]?.hp>0)?.grimmTrail.owner:heroCountdown('grimmTrail')?.grimmTrail.owner;
   const canSwap=candidate=>other!==undefined&&candidate!==other&&locked!==candidate&&locked!==other&&(hostile?!!enemySwapOrder(candidate,other):(!heroStunned(roster[candidate])&&!heroStunned(roster[other])));
   if(!canSwap(id)){
+   if(effect.ambush)return {hostile,id,actor:roster[id],fromRank:lineup.indexOf(id)+1,ambushInPlace:true};
    // A fallback is not a voluntary alternate cast if a legal swap exists.
    const candidates=effect.target==='selectedEnemy'?lineup:[id];
    if(hostile&&effect.fallbackStunRounds&&!candidates.some(canSwap)&&(druidStuns.get(id)||0)<effect.fallbackStunRounds)
@@ -1956,6 +1957,7 @@ async function applyModularStatus(effect,actorIndex,selection={},random=Math.ran
   const [a,b]=plan.chosen;await swap(a,b,{allowLockedSource:effect.hop===true});changed=1;
   say(effect.hop?'Rabbit Hop exchanges the chosen tiles. The normal move is still available.':'Swapped the chosen tiles. The normal move is still available.');
   if(!ended)await resolve('player',swapAttackColor(a,b),a,b,{hopSource:effect.hop?a:null});
+  if(effect.swaps===2)await optionalModularSecondSwap(effect,actorIndex);
  }else if(effect.component==='matchStrike'){
   modularMatchStrike.set(plan.actor,{perMatch:effect.perMatch,cap:effect.cap});changed=1;
   say(plan.actor.name+' prepares radiant damage for the next successful normal move.');
@@ -1966,6 +1968,8 @@ async function applyModularStatus(effect,actorIndex,selection={},random=Math.ran
  }else if(effect.component==='formationMove'&&plan.fallbackStunRounds){
   changed=applyEnemyStun(plan.id,plan.fallbackStunRounds)?1:0;
   if(changed){say('Formation swap unavailable: '+plan.actor.name+' stunned for '+plan.fallbackStunRounds+' enemy turn(s).');if(effect.sustainIvory&&plan.fromRank===effect.rank)bindUndertow(plan.actor,actorIndex,plan.fromRank,effect.sustainIvory);}
+ }else if(effect.component==='formationMove'&&plan.ambushInPlace){
+  changed=1;
  }else if(effect.component==='formationMove'){
   formationBefore=captureModularFormation(plan);
   if(plan.hostile){
@@ -1994,13 +1998,36 @@ async function applyModularStatus(effect,actorIndex,selection={},random=Math.ran
   say(changed+' concealed trap(s) placed'+(effect.duration===null?' until triggered or removed.':' for '+effect.duration+' enemy turns.'));
  }
  render();
- if(effect.component==='formationMove'&&changed&&!plan.fallbackStunRounds){
+ if(effect.component==='formationMove'&&changed&&!plan.fallbackStunRounds&&!plan.ambushInPlace){
   const order=plan.hostile?enemyOrder:heroOrder,roster=plan.hostile?enemies:party;
   const lineup=order.slice().reverse().filter(id=>roster[id]&&targetable(roster[id]));
   if(lineup[effect.rank-1]!==plan.id)changed=0;
   if(changed){say(plan.actor.name+' moves from rank '+plan.fromRank+' to rank '+plan.toRank+'; '+plan.destination.name+' moves to rank '+plan.fromRank+'.');if(effect.healAmount&&targetable(plan.actor))healHero(plan.actor,effect.healAmount);await animateModularFormation(plan,formationBefore);}
  }
+ if(effect.ambush&&!ended&&side==='player'&&enemies[plan.id]===plan.actor&&targetable(plan.actor)){
+  const bonus=effect.ambush;
+  const color=labels.indexOf(bonus.energyColor),before=energy[color];
+  charge(color,bonus.energy,'player');
+  say('Crossroads Ambush: '+bonus.damage+' damage before mitigation; '+(energy[color]-before)+' '+bonus.energyColor+' energy gained.');
+  await damageEnemy(bonus.damage,plan.id,{singleTarget:true});
+  if(!ended&&enemies[plan.id]===plan.actor&&targetable(plan.actor))applyEnemyStun(plan.id,bonus.stunRounds);
+  changed=1;render();
+ }
  return {changed,added};
+}
+async function optionalModularSecondSwap(effect,actorIndex){
+ const actor=party[actorIndex],active=()=>!ended&&side==='player'&&party[actorIndex]===actor&&targetable(actor)&&!heroStunned(actor);
+ const firstEligible=t=>tiles.some(other=>modularSwapPairEligible(t,other,effect));
+ if(!active()||!tiles.some(firstEligible))return false;
+ const decision=await malvekChoice('The Hidden Road','First swap resolved. Make a second free swap, or finish and keep your normal move.',[{label:'Choose second swap',value:'swap'},{label:'Finish',value:'finish'}]);
+ if(decision!=='swap'||!active())return false;
+ const first=await chooseThreeStarTile('Second swap: choose first tile',firstEligible,[],'Choose an eligible tile, or cancel the optional swap.','No eligible second swap.');
+ if(!first||!active())return false;
+ const second=await chooseThreeStarTile('Second swap: choose destination',t=>modularSwapPairEligible(first,t,effect),[first],'Choose an eligible destination, or cancel the optional swap.','No eligible destination.');
+ if(!second||!active()||!modularSwapPairEligible(first,second,effect))return false;
+ await swap(first,second);say('The Hidden Road: second swap. The normal move is still available.');
+ if(!ended)await resolve('player',swapAttackColor(first,second),first,second);
+ return true;
 }
 function placeCardTrap(tile,definition){
  if(!CARD_MECHANICS||!ordinaryNewHeroTile(tile))throw Error('Trap unavailable');
@@ -7280,7 +7307,7 @@ function modularCastFingerprint(family,plan,effect,selection){
   if(plan.actor)refs.push(plan.actor);
   if(plan.destination)refs.push(plan.destination);
   if(plan.info){refs.push(plan.info.timer);key.push(plan.info.kind,plan.info.remaining);}
-  key.push(plan.id,plan.other,plan.added,plan.fromRank,plan.toRank,plan.fallbackStunRounds,plan.remaining);
+  key.push(plan.id,plan.other,plan.added,plan.fromRank,plan.toRank,plan.fallbackStunRounds,plan.remaining,plan.ambushInPlace);
  }else{
   refs.push(...plan.chosen);key.push(plan.target,...plan.chosen.map(t=>t.r*8+t.c));
   if(plan.target!==null)refs.push(party[plan.target]);
@@ -7352,7 +7379,10 @@ async function prepareModularCastEffect(effect,i,power,price,ordinal,compound=fa
   const answer=await malvekChoice(power[0],description,options,{best,bestLabel:'Most damaged'});
   return answer===null?null:Number(answer);
  };
- if(effect.component==='formationMove'){
+ if(effect.component==='formationMove'&&effect.ambush){
+  selection.selectedEnemy=await choose(enemies,(a,id)=>targetable(a)&&!!planModularStatus(effect,i,{selectedEnemy:id}), 'Choose an enemy to pull forward, damage and stun.');
+  if(selection.selectedEnemy===null)return null;
+ }else if(effect.component==='formationMove'){
   const hostile=target==='frontEnemy'||target==='selectedEnemy',roster=hostile?enemies:party,order=hostile?enemyOrder:heroOrder;
   const lineup=order.slice().reverse().filter(id=>roster[id]&&targetable(roster[id]));
   const selected=target==='selectedEnemy'||target==='selectedAlly';
