@@ -1,0 +1,15 @@
+# Woodland player interface
+
+Use retro-fantasy.css for player screens. Scope rules by data-rq-retro and the owning section. The battle dialog, combat page, embedded combat controls and sandbox HUD have independent styling. Keep their geometry, typography, effects and resource colors intact.
+
+## Visual language
+
+Use Helvetica with Arial and sans-serif fallbacks. Pair ivory text (#fff2d8) with pine (#10271d) and raised moss (#2e4a3b). Use gold trim (#e5c889) for landmarks and honey fills with dark text for the main action. Preserve semantic colors, affordability, selection, rarity and disabled states. Use crisp pixel emblems beside text labels.
+
+## Layout and interaction
+
+- Keep Focus quiet with a single parchment mission. Use compact task rows in Manage.
+- In Play, lead with the illustrated path. Stack destinations on phones and show three columns from 760px. Keep descriptions and visible keyboard focus.
+- Keep the path banner out of party selection. Give roster cards depth, the shop a warm background and reward reveals a gold frame.
+- Aim for 44px primary touch targets. Preserve keyboard activation, existing links and dialog behavior. Keep feedback immediate without moving adjacent controls.
+- Run node tests/woodland-player.cjs from this directory after changes. Check the shared release marker and versioned stylesheet URL.
