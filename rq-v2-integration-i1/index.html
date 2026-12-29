@@ -1409,7 +1409,7 @@ const launchReview=()=>{if(location.hash.startsWith('#daily-review')&&!document.
 if(location.hash.startsWith('#daily-review'))setTimeout(launchReview,900);
 window.addEventListener('hashchange',launchReview);
 })();
-</script><script>RQRelease.loadScripts("adventure-path.js","minion-waves.js","character-catalog.js","adventure-reward.js");</script><script>
+</script><script>RQRelease.loadScripts("adventure-path.js","minion-waves.js","character-catalog.js","adventure-reward.js","encounter-randomizer.js");</script><script>
 (function(){
  const reportCombatLaunch=window.reportCombatLaunch||(()=>{});
  const navigateCombatWithoutHistory=window.navigateCombatWithoutHistory;
@@ -1602,14 +1602,14 @@ window.addEventListener('hashchange',launchReview);
   activeAdventureResult=event.data.encounterResult||null;
   void settleAdventureVictory(activeAdmission);
  });
- function launchStoryPreview(node,ids,frontId){
+ function launchStoryPreview(node,ids,frontId,randomParams){
   activeStoryPreview=true;
   modal.close();
   document.getElementById('battleReward').hidden=true;
   frame.hidden=false;
   frame.style.display='block';
   window.rqCheckBattleResult=null;
-  navigateCombatWithoutHistory(frame,RQRelease.url('combat49.html?adventurePreview='+encodeURIComponent(node.encounterId)+'&adventureParty='+encodeURIComponent(ids.join(','))+'&adventureFront='+encodeURIComponent(frontId)));
+  navigateCombatWithoutHistory(frame,RQRelease.url(randomParams?'combat49.html?'+randomParams:'combat49.html?adventurePreview='+encodeURIComponent(node.encounterId)+'&adventureParty='+encodeURIComponent(ids.join(','))+'&adventureFront='+encodeURIComponent(frontId)));
   battle.showModal();
  }
  battle.addEventListener('close',()=>{delete battle.dataset.rqTheme;delete battle.dataset.combatActive;delete battle.dataset.compactHud;reportCombatLaunch('battle CLOSE event','admission='+Boolean(activeAdmission)+'; returnValue='+battle.returnValue);if(activeAdmission){void cancelAdmission();}reportCombatLaunch('iframe BLANK requested by battle close');delete frame.dataset.launchToken;frame.removeAttribute('srcdoc');replaceEmbeddedView(frame,'about:blank');adventureSettlement=null;settleNotice.remove();if(activeStoryPreview){activeStoryPreview=false;modal.showModal();}});
@@ -1730,6 +1730,26 @@ window.addEventListener('hashchange',launchReview);
     }
     host.append(legend);
    }
+   const random=document.createElement('button');
+   random.textContent='Encounter randomizer';
+   random.style.cssText='width:100%;margin-bottom:14px';
+   random.onclick=async()=>{
+    random.disabled=true;
+    status.textContent='Loading your roster…';
+    try{
+     const result=await api.schema('public').rpc('rq_v2_initialize');
+     if(!host.contains(random))return;
+     if(result.error)throw result.error;
+     mapObserver?.disconnect();
+     status.textContent='Encounter randomizer · Temporary guest and full health. No tickets, rewards or campaign progress.';
+     RQRandomizer.show(host,result.data.rosterMembers,params=>launchStoryPreview(null,null,null,params),()=>showAdventurePath(pathId));
+     modal.scrollTop=0;
+    }catch(error){
+     status.textContent='Could not prepare encounter. '+error.message;
+     random.disabled=false;
+    }
+   };
+   host.prepend(random);
    requestAnimationFrame(paintLinks);
    if(typeof ResizeObserver!=='undefined'){mapObserver=new ResizeObserver(paintLinks);mapObserver.observe(mapGrid);}
    status.textContent=isStoryPreview?'Two-star preview · Choose three recruited two-star heroes. Battles award no rewards.':pathId==='ashes_01'?(previewUnlocked?'Chapter II · ★★ Ashes of the Raid':'Chapter II · ★★ Ashes of the Raid · Defeat The Ashen Captain to unlock Chapter III.'):'Chapter I · ★ Background-rank party required · Finish either branch to reach Village Crisis.';
