@@ -1055,7 +1055,7 @@ function powerDetail(i,j){const p=modularPowerDisplay(i,j),n=level(i,j),type=p[4
  if(type==='rook-shove')return 'Deal '+p[5].damage[n-1]+' impact damage before modifiers. If the frontline enemy survives, swap them with the next living enemy.'+(rookPowerHasTarget(type)?'':' Requires a combat encounter.');
  if(type==='twilight-heal')return n>=3?'Heal a wounded ally or revive an unconscious ally; revival becomes available at level 3.':'Heal a wounded ally; revival unlocks at level 3.';
  if(type==='twilight-sanctuary')return 'Create '+tileCount(i,j)+' friendly Defense tiles.'+(n>=4?' Fortified at level 4, so they resist their first removal.':'');
- if(type==='twilight-absolution')return 'Target an eligible tile to purify minion countdowns, hostile locks, fortification, enemy special strength or mobile black fire.';
+ if(type==='twilight-absolution')return 'Target an eligible tile to purify minion countdowns, enemy spores and fungal network anchors, hostile locks, fortification, enemy special strength or mobile black fire.';
  if(type==='mycelial-network')return 'Create a capped healing mycelium network. Recasting increases existing network healing by 50% without removing tiles, capped at 9/15/21/27 HP per turn by mastery.';
  if(type==='spore-bloom')return 'Plant a spore on an ordinary tile; matching it releases friendly Attack tiles.';
  if(type==='unstoppable-charge')return 'Choose the start of a charging strike that destroys ordinary tiles and breaks Fortification; affected path scales with level.';
@@ -4876,7 +4876,7 @@ function createCombatMonsterHandlers(ledger){
   }),
 
   ...RQMonsterClericIllusionist.createHandlers({
-   ledger,tiles:()=>tiles,sanctuaryEligible:sanctuaryTileEligible,absolutionEligible:t=>!t?.minionCountdown&&absolutionEligible(t,1),
+   ledger,tiles:()=>tiles,sanctuaryEligible:sanctuaryTileEligible,absolutionEligible:t=>!t?.minionCountdown&&absolutionEligible(t,1,false),
    ivoryEligible:ivoryTransformEligible,random:rnd,
    createSpecial:(t,type,n,a)=>{if(!tiles.includes(t)||!ordinaryNewHeroTile(t))return false;t.special=type;t.specialOwner='enemy';t.specialStrength=n;assignEnemyTileLink(t,enemies.indexOf(a));},
    captureSpecial:(t,a)=>{t.specialOwner='enemy';assignEnemyTileLink(t,enemies.indexOf(a));},
@@ -5666,7 +5666,8 @@ board.addEventListener('pointercancel',()=>{cancelSpecialHold();
 let pendingCardPattern=null;
 function absolutionFortified(t){return !!t&&!t.patronDebt?.fortified&&(t.effectFortified||t.fortified||Number(t.fortifyLayers)>0);}
 function absolutionAllied(t){return !!t&&(t.specialOwner==='player'||Number.isInteger(t.mycelialNetwork)||Number.isInteger(t.corvinVeilOwner)||t.returnShield||t.friendlyRat||t.auraSentinel&&t.auraSentinel.team!=='enemy'||t.merrixProtection&&t.merrixProtection.team!=='enemy'||t.sporeSlumber&&t.sporeSlumber.team!=='enemy'||t.sporeBloom&&t.sporeBloom.team!=='enemy'||t.wovenLife&&t.wovenLife.team!=='enemy'||t.grimmTrail&&t.grimmTrail.team!=='enemy'||t.threeStarStatus&&t.threeStarStatus.team==='player'||t.lockSource==='player');}
-function absolutionEligible(t,lv){return !!t&&!absolutionAllied(t)&&!t.grovePetrified&&!t.towerBrazier&&(t.minionCountdown||(ashenMode&&isAshenFire(t))||(smokeTileRules&&t.smoke)||t.locked||(lv>=2&&absolutionFortified(t))||(lv>=4&&t.special&&t.specialOwner==='enemy'));}
+function absolutionHostileFungus(t){return !!t&&(t.sporeSlumber?.team==='enemy'||t.sporeBloom?.team==='enemy'||!!t.enemyMycelium&&!t.enemyMycelium.flumphs);}
+function absolutionEligible(t,lv,includeHostileFungus=true){return !!t&&!absolutionAllied(t)&&!t.grovePetrified&&!t.towerBrazier&&(t.minionCountdown||includeHostileFungus&&absolutionHostileFungus(t)||(ashenMode&&isAshenFire(t))||(smokeTileRules&&t.smoke)||t.locked||(lv>=2&&absolutionFortified(t))||(lv>=4&&t.special&&t.specialOwner==='enemy'));}
 function sporeTargetEligible(t){return ordinaryNewHeroTile(t);}
 function commitSelectedSpore(t,pending){const {i,j}=pending.power,p=party[i].powers[j],lv=level(i,j),kind=pending.config.effect;if(!sporeTargetEligible(t)){say('Choose an ordinary, unprotected tile. No energy spent.');return false;}if(energy[p[1]]<cost(i,j))return false;if(!commitHeroEnergy(p,cost(i,j)))return true;for(const tile of tiles){if(kind==='spore-bloom'&&tile?.sporeBloom?.owner===i){delete tile.sporeBloom;paint(tile);}if(kind==='spore-slumber'&&tile?.sporeSlumber?.owner===i){delete tile.sporeSlumber;paint(tile);}}if(kind==='spore-bloom')t.sporeBloom={owner:i,level:lv};else t.sporeSlumber={owner:i,level:lv,remaining:lv===1?3:2};paint(t);say(kind==='spore-bloom'?'Spore Bloom planted on selected tile.':'Spore of Slumber planted on selected tile.');render();return true;}
 function absolutionTargets(t,lv){if(!t)return [];const neighbors=lv>=3?tiles.filter(q=>q&&Math.abs(q.r-t.r)+Math.abs(q.c-t.c)===1&&absolutionEligible(q,lv)):[];return [...(absolutionEligible(t,lv)?[t]:[]),...(lv===3?neighbors.slice(0,1):neighbors)];}
@@ -5680,6 +5681,9 @@ function commitTwilightAbsolution(t,pending){
  for(const q of targets){
   const effects=[];
   if(q.minionCountdown){clearMinionCountdown(q);effects.push('countdown removed');removed++;}
+  if(q.sporeSlumber?.team==='enemy'){delete q.sporeSlumber;monsterStatusLedger?.prune();effects.push('enemy Spore of Slumber removed');removed++;}
+  if(q.sporeBloom?.team==='enemy'){delete q.sporeBloom;effects.push('enemy Spore Bloom removed');removed++;}
+  if(q.enemyMycelium&&!q.enemyMycelium.flumphs){delete q.enemyMycelium;effects.push('enemy mycelium anchor removed');removed++;}
   if(ashenMode&&isAshenFire(q)){clearAshenFire(q);effects.push('fire extinguished');removed++;}
   if(smokeTileRules&&q.smoke){q.smoke=false;effects.push('smoke cleared');removed++;}
   if(q.locked){q.locked=false;effects.push('lock removed');removed++;}
