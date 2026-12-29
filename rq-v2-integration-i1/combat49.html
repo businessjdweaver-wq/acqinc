@@ -5606,7 +5606,7 @@ async function commitJuggernautCharge(t,pending){
  if(merrix)merrixSheepAnimation();
  if(!juggernautChargeEligible(t)){say('Choose an ordinary, unlocked tile for Unstoppable Charge. No energy spent.');return false;}
  if(energy[p[1]]<cost(i,j))return false;
- if(!commitHeroEnergy(p,cost(i,j)))return true;busy=true;
+ const proceeds=commitHeroEnergy(p,cost(i,j));if(merrix)consumeMerrixRoll(i,j);if(!proceeds)return true;busy=true;
  try{
   const targets=juggernautChargeTargets(t,lv);
   await showJuggernautChargePreview(targets,merrix?'🐑':'🔨');
@@ -5672,7 +5672,7 @@ function cardPatternCanChange(config,center){
 async function executeCardPattern(config,who='player',power=null){
  if(busy||ended)return false;
  if(!cardPatternCanChange(config,config.center)){say('No effect: the selected tiles are not eligible for '+config.effect+'. No energy spent.');banner('NO VALID TARGET');return false;}
- if(power){const p=party[power.i]?.powers[power.j];if(!p||energy[p[1]]<cost(power.i,power.j))return false;energy[p[1]]-=cost(power.i,power.j);if(who==='player'&&monsterCountersPower(p[0]))return true;}
+ if(power){const p=party[power.i]?.powers[power.j];if(!p||energy[p[1]]<cost(power.i,power.j))return false;energy[p[1]]-=cost(power.i,power.j);if(who==='player'&&monsterCountersPower(p[0])){consumeMerrixRoll(power.i,power.j);return true;}}
  busy=true;
  try{
  if(config.effect==='lock'&&power){
@@ -5688,7 +5688,7 @@ async function executeCardPattern(config,who='player',power=null){
    const changed=live&&tileEffect(live,{type:'fortify'});
    if(changed){paint(live);say('Bran fortifies one additional selected tile.');}
    else say('Bran could not fortify the selected tile; its state changed before the power resolved.');
-  }render();return true;}
+  }if(power)consumeMerrixRoll(power.i,power.j);render();return true;}
  catch(err){if(power){const p=party[power.i].powers[power.j];energy[p[1]]+=cost(power.i,power.j);}say('Pattern failed: '+err.message);render();return false;}
  finally{busy=false;render();}
 }
@@ -6417,7 +6417,7 @@ async function merrixChooseLightningRow(t){
  const x=merrixLightningTarget;if(!x||busy||ended||side!=='player')return;
  if(!tiles.some(q=>q&&q.r===t.r&&!q.locked)){say('Choose a row containing removable tiles.');return;}
  const p=party[x.i]?.powers[x.j];if(!p||!targetable(party[x.i])||energy[p[1]]<x.price){merrixLightningTarget=null;$('targetPanel').classList.add('hidden');render();return;}
- merrixLightningTarget=null;$('targetPanel').classList.add('hidden');if(!commitHeroEnergy(p,x.price))return;busy=true;if(x.kind==='sheep'){banner('🐑 SHEEP CHARGE!');merrixSheepAnimation();}else banner('⚡ WILD LIGHTNING STRIKE!');
+ merrixLightningTarget=null;$('targetPanel').classList.add('hidden');const proceeds=commitHeroEnergy(p,x.price);consumeMerrixRoll(x.i,x.j);if(!proceeds)return;busy=true;if(x.kind==='sheep'){banner('🐑 SHEEP CHARGE!');merrixSheepAnimation();}else banner('⚡ WILD LIGHTNING STRIKE!');
  let cleared=0;for(let c=0;c<8&&!ended;c++){const q=tiles[t.r*8+c];if(!q||q.locked)continue;if(q.loreFortified){q.loreFortified=false;q.loreCracked=true;q.loreHits=1;paint(q);continue;}if(q.effectFortified){q.effectFortified=false;paint(q);continue;}await collapseRemovedTile(q);cleared++;}
  say((x.kind==='sheep'?'Sheep Charge':'Wild Lightning')+' destroyed '+cleared+' tiles in row '+(t.r+1)+'; fortified tiles lost protection.');busy=ended;render();
 }
@@ -6482,6 +6482,7 @@ const merrixFireballStyle=document.createElement('style');
 merrixFireballStyle.textContent='@keyframes merrixFireballBurst{0%{opacity:0;transform:scale(.35) rotate(-12deg)}25%{opacity:1;transform:scale(1.1) rotate(7deg)}70%{opacity:1;transform:scale(1.25) rotate(-4deg)}100%{opacity:0;transform:scale(1.6) rotate(5deg)}}';
 document.head.appendChild(merrixFireballStyle);
 const merrixPendingRolls=new Map();
+function consumeMerrixRoll(i,j){const p=party[i]?.powers[j];if(p?.[4]?.startsWith('merrix-'))merrixPendingRolls.delete(i+':'+j+':'+p[4]+':'+level(i,j));}
 async function useMerrixPower(i,j){
  if(heroStunned(party[i]))return;
  const p=party[i].powers[j],type=p[4],lv=level(i,j),price=cost(i,j);
@@ -8183,7 +8184,7 @@ function showEncounterPowerExceptions(){
  openModal('Encounter-specific power exceptions',rules.join('  •  '),'These abilities work differently in this encounter.',true,()=>{});
  $('modalActivate').textContent='Begin encounter';
 }
-function start(){resetThreeStarCombat();const initialRandom=sandboxEncounter?RQSandboxCharacters.seededRandom(sandboxEncounter.board.seed):rnd;malvekClaims.clear();malvekBargainUsed=false;if(!combatSandbox&&new URLSearchParams(location.search).has('adventureAdmission')&&!adventureAttemptAuthorized&&!restoringAdventureCheckpoint){requestAdventureAttempt();return;}if(new URLSearchParams(location.search).has('adventureAdmission')&&!restoringAdventureCheckpoint){adventureAttemptAuthorized=false;adventureAttemptNumber++;}if(combatSandbox||new URLSearchParams(location.search).has('adventureAdmission')){const challenges={grove:0,harvest:0,lore:1,merchant:2,granary:3,crisis:4,lumbermill:0,sluice:0,scavengers:2,tower:2,captain:4};const node=new URLSearchParams(location.search).get('adventureNode');if(!Object.hasOwn(challenges,node)&&!minionWaveDefinition){alert('This adventure encounter is not implemented.');return;}$('enemyCount').value=String(minionWaveDefinition?2:challenges[node]);$('enemyCount').disabled=true;}rewardEncounterId=null;if(!combatSandbox&&window.parent===window&&!new URLSearchParams(location.search).has('ticketEncounter')&&!new URLSearchParams(location.search).has('encounter')){location.assign('./index.html?launchMatch3=1');return;}standaloneTicketKey='battle:'+crypto.randomUUID();pendingCardPattern=null;if(!monsterPowerTestParties&&party.every(p=>p.hp<=0)){alert('Your entire party is unconscious. Use a Restorative Elixir or take a long rest before entering combat.');healthView();return}if(combatSandbox)Object.assign(inventory,initialSupportInventory);supportSlotUsed=[false,false,false];ratSpawnBonus=0;puzzleMode=groveMode||lumbermillMode||sluiceMode||Number($('enemyCount').value)<=1;loreMode=Number($('enemyCount').value)===1;storeMode=!minionWaveDefinition&&!ashenMode&&sandboxEnemyParty?.ai!=='monster'&&!towerMode&&!scavengersMode&&Number($('enemyCount').value)===2;enemyStunRounds=0;druidStuns.clear();druidStunLastTurn=new Set();ratMode=Number($('enemyCount').value)===3;hayLeft=0;loreLeft=0;turnsUsed=0;turnLimit=sandboxEncounter?.turnLimit??(loreMode?18:15);inspectedPower=null;$('tileInspector').classList.add('hidden');convertTarget=null;backgroundTarget=null;generation++;encounterSpriteCamera=null;encounterSpriteAnchors=null;lastTileRosterSignature="";chosenHero=0;lineTarget=null;party.forEach(p=>{p.away=0;});heroOrder=selectedCloudFront===null?party.map((_,i)=>i).reverse():[0,1,2].filter(i=>i!==selectedCloudFront).concat(selectedCloudFront);guard=null;enemyTarget=null;$('targetEnemyPanel').classList.add('hidden');minionWaveIndex=0;currentEncounter=selectedEncounterDefinition();{
+function start(){merrixPendingRolls.clear();resetThreeStarCombat();const initialRandom=sandboxEncounter?RQSandboxCharacters.seededRandom(sandboxEncounter.board.seed):rnd;malvekClaims.clear();malvekBargainUsed=false;if(!combatSandbox&&new URLSearchParams(location.search).has('adventureAdmission')&&!adventureAttemptAuthorized&&!restoringAdventureCheckpoint){requestAdventureAttempt();return;}if(new URLSearchParams(location.search).has('adventureAdmission')&&!restoringAdventureCheckpoint){adventureAttemptAuthorized=false;adventureAttemptNumber++;}if(combatSandbox||new URLSearchParams(location.search).has('adventureAdmission')){const challenges={grove:0,harvest:0,lore:1,merchant:2,granary:3,crisis:4,lumbermill:0,sluice:0,scavengers:2,tower:2,captain:4};const node=new URLSearchParams(location.search).get('adventureNode');if(!Object.hasOwn(challenges,node)&&!minionWaveDefinition){alert('This adventure encounter is not implemented.');return;}$('enemyCount').value=String(minionWaveDefinition?2:challenges[node]);$('enemyCount').disabled=true;}rewardEncounterId=null;if(!combatSandbox&&window.parent===window&&!new URLSearchParams(location.search).has('ticketEncounter')&&!new URLSearchParams(location.search).has('encounter')){location.assign('./index.html?launchMatch3=1');return;}standaloneTicketKey='battle:'+crypto.randomUUID();pendingCardPattern=null;if(!monsterPowerTestParties&&party.every(p=>p.hp<=0)){alert('Your entire party is unconscious. Use a Restorative Elixir or take a long rest before entering combat.');healthView();return}if(combatSandbox)Object.assign(inventory,initialSupportInventory);supportSlotUsed=[false,false,false];ratSpawnBonus=0;puzzleMode=groveMode||lumbermillMode||sluiceMode||Number($('enemyCount').value)<=1;loreMode=Number($('enemyCount').value)===1;storeMode=!minionWaveDefinition&&!ashenMode&&sandboxEnemyParty?.ai!=='monster'&&!towerMode&&!scavengersMode&&Number($('enemyCount').value)===2;enemyStunRounds=0;druidStuns.clear();druidStunLastTurn=new Set();ratMode=Number($('enemyCount').value)===3;hayLeft=0;loreLeft=0;turnsUsed=0;turnLimit=sandboxEncounter?.turnLimit??(loreMode?18:15);inspectedPower=null;$('tileInspector').classList.add('hidden');convertTarget=null;backgroundTarget=null;generation++;encounterSpriteCamera=null;encounterSpriteAnchors=null;lastTileRosterSignature="";chosenHero=0;lineTarget=null;party.forEach(p=>{p.away=0;});heroOrder=selectedCloudFront===null?party.map((_,i)=>i).reverse():[0,1,2].filter(i=>i!==selectedCloudFront).concat(selectedCloudFront);guard=null;enemyTarget=null;$('targetEnemyPanel').classList.add('hidden');minionWaveIndex=0;currentEncounter=selectedEncounterDefinition();{
  const asset=selectedEncounterBackground();
  for(const id of ['spriteStage','combatArtStage']){
   const stage=document.getElementById(id);
