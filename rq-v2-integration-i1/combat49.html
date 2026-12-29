@@ -693,7 +693,7 @@ html[data-rq-theme="paper"] #game #spriteStage .sprite-figure.rq-depth-rear:not(
  </form>
 </dialog>
 <div id="modal" class="modal hidden"><div class="dialog"><h3 id="modalTitle"></h3><p id="modalDesc"></p><p class="muted" id="modalCost"></p><div class="row"><button class="btn" id="modalCancel">Cancel</button><button class="btn primary" id="modalActivate">Activate</button></div></div></div><dialog class="sandbox-dialog" id="enemyEnergyDialog" aria-labelledby="enemyEnergyTitle"><h3 id="enemyEnergyTitle">Enemy Details</h3><div id="enemyProfile"></div><h4>Shared team resources</h4><p class="small" id="enemyEnergySource">Shared energy available to the opposing team.</p><div id="enemyEnergyBuckets"></div><h4>Powers</h4><div id="enemyPowers"></div><form method="dialog"><button class="btn">Close</button></form></dialog><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>RQRelease.loadScripts("character-catalog.js");</script><script>RQRelease.loadScripts("power-collection.js");</script><script>RQRelease.loadScripts("card-mechanics.js","modular-cast.js");</script><script>RQRelease.loadScripts("lock-visuals.js","ordinary-tile.js","grimm-hester.js","enemy-powers.js","ashen-captain.js","monster-cleric-illusionist.js","monster-hunt.js","monster-tor-vex.js","canonical-rank-one-enemy-powers.js","grimm-corvin-enemies.js","monster-merrix.js");</script><script>RQRelease.loadScripts("patron-debt.js");</script>
-<script>RQRelease.loadScripts("content/registry.js");</script><script>RQRelease.loadScripts("content/modular-drafts.js","content/sandbox-characters.js");</script><script>RQRelease.loadScripts("minion-waves.js");</script>
+<script>RQRelease.loadScripts("content/registry.js");</script><script>RQRelease.loadScripts("content/modular-drafts.js","content/sandbox-characters.js");</script><script>RQRelease.loadScripts("minion-waves.js","encounter-randomizer.js");</script>
 <script>
 window.addEventListener('error',e=>{const box=document.getElementById('combatRuntimeError');if(box){box.hidden=false;box.textContent='Combat startup error: '+(e.message||'Unknown error')+' · line '+(e.lineno||'?')+':'+(e.colno||'?')}});
 window.addEventListener('unhandledrejection',e=>{const box=document.getElementById('combatRuntimeError');if(box){box.hidden=false;box.textContent='Combat promise error: '+String(e.reason?.message||e.reason)}});
@@ -730,6 +730,10 @@ const encounters=[
 {name:'Lark · Entertainer',icon:'🎭',background:'Entertainer',trait:'Always performing',bond:'Prove themself to a famous rival',flaw:'Cannot resist a challenge',feature:'By Popular Demand · finds allies in settlements',max:92,hp:92,powers:[['Traveling Lute',2,6,'Equipment · Create energy-boosting tiles.','spawn-energy'],['Rival’s Challenge',0,5,'Rival/flaw · Remove a selected ordinary tile.','single-remove'],['Crowd Favorite',4,6,'Background feature · Rally allies with defense tiles.','spawn-defense']]}];const sandboxParams=new URLSearchParams(location.search),adventurePreview=RQMinionWaves.findStory(sandboxParams.get('adventurePreview')),combatSandbox=Boolean(adventurePreview)||sandboxParams.get('sandbox')==='1';
 const catalog=window.RQCharacterCatalog?.characters||[];
 const threeStarSandbox=combatSandbox&&sandboxParams.get('sandboxTier')==='3';
+const guestRun=threeStarSandbox&&sandboxParams.has('guestRun')&&!adventurePreview&&
+ sandboxParams.get('adventureNode')==='merchant'&&
+ !['adventureAdmission','ticketEncounter','encounter','enemyParty','sandboxEncounter','sandboxItem','monsterPowerTest'].some(key=>sandboxParams.has(key));
+let guestTeam;
 const partyUsesThreeStar=()=>party.some(hero=>hero.starTier===3);
 const requestedThreeStarLevels=(sandboxParams.get('characterLevels')||'').split(',').map(Number);
  const minionWaveDefinition=adventurePreview||(combatSandbox?RQMinionWaves.find(sandboxParams.get('adventureNode')):null);
@@ -746,9 +750,9 @@ if(combatSandbox){
  const enemyPartyId=sandboxParams.get('enemyParty');
  const encounterId=sandboxParams.get('sandboxEncounter');
  const itemId=sandboxParams.get('sandboxItem');
- const needsRegistry=usesContent||enemyPartyId!==null||encounterId!==null||itemId!==null;
+ const needsRegistry=guestRun||usesContent||enemyPartyId!==null||encounterId!==null||itemId!==null;
  if(needsRegistry)$('start').disabled=true;
- const allowDrafts=threeStarSandbox&&sandboxParams.get('sandbox')==='1'&&!adventurePreview&&
+ const allowDrafts=!guestRun&&threeStarSandbox&&sandboxParams.get('sandbox')==='1'&&!adventurePreview&&
   !['adventureAdmission','ticketEncounter','encounter'].some(key=>sandboxParams.has(key));
  const content=needsRegistry?await RQSandboxCharacters.load({includeModular:allowDrafts}):null;
  sandboxHeroes=content?.heroes||new Map();
@@ -781,7 +785,11 @@ if(combatSandbox){
   monsterPowerTestParties=[...content.enemyParties.values()].filter(record=>record.ai==='monster');
  }
  const selection=ids.map(id=>/^[0-9]+$/.test(id)?Number(id):id);
- if(selection.length===3&&new Set(selection).size===3&&selection.every(id=>
+ if(guestRun){
+  guestTeam=RQRandomizer.build(selection[0],JSON.parse(sandboxParams.get('guestRun')));
+  selectedCharacterIds=guestTeam.map(m=>m.archetype);
+  sandboxEnemyParty=RQRandomizer.encounter(guestTeam,content,RQSandboxCharacters);
+ }else if(selection.length===3&&new Set(selection).size===3&&selection.every(id=>
    (sandboxHeroes.get(id)||catalog[id])?.starTier===(threeStarSandbox?3:2))){
   selectedCharacterIds=selection;
  }else if(usesContent){
@@ -792,6 +800,10 @@ if(combatSandbox){
 }
 try{const saved=JSON.parse(localStorage.getItem('rq-v2-character-selection-v1')||'null');if(Array.isArray(saved)&&saved.length===3&&new Set(saved).size===3&&saved.every(i=>Number.isInteger(i)&&i>=0&&i<(window.RQCharacterCatalog?.characters?.length||6)))if(!combatSandbox)selectedCharacterIds=saved;}catch(e){}const party=selectedCharacterIds.map((i,slot)=>{
  const template=sandboxHeroes?.get(i)||catalog[i]||baseParty[i]||baseParty[0];
+ if(guestRun){
+  const {archetype,level,max}=guestTeam[slot];
+  return {...structuredClone(template),archetype,level,characterLevel:level,max,hp:max};
+ }
  if(threeStarSandbox){
   if(template.starTier!==3)throw Error('Choose a three-star party from the combat sandbox.');
   const requested=requestedThreeStarLevels[slot];
@@ -800,7 +812,9 @@ try{const saved=JSON.parse(localStorage.getItem('rq-v2-character-selection-v1')|
   return {...structuredClone(template),level,max,hp:max};
  }
  return {...structuredClone(template),...(combatSandbox&&typeof i==='number'?{archetype:i}:{}),hp:template.max};
-});const powerCollection=window.RQPowerCollection;let collectionState=null;try{if(!combatSandbox)collectionState=powerCollection?.read();if(collectionState)powerCollection?.expire(collectionState);}catch(e){console.warn('Power collection unavailable',e);}const equipped=party.map((p,i)=>{const record=collectionState?.roster?.[selectedCharacterIds[i]];return record?((record.powers||[]).filter(j=>Number.isInteger(j)&&j>=0&&j<p.powers.length).slice(0,3)):[];});const skillLevels=party.map((p,i)=>p.powers.map((_,j)=>Math.max(1,Math.min(4,Number(collectionState?.roster?.[selectedCharacterIds[i]]?.powerLevels?.[j])||1))));let powerCopies=0;let combatTestMode=false;if(combatSandbox){const levels=(sandboxParams.get('levels')||'4,4,4').split(',').map(value=>/^[1-4]$/.test(value)?Number(value):4);party.forEach((h,i)=>{equipped[i]=[0,1,2];h.powers.forEach((_,j)=>skillLevels[i][j]=Math.max(1,Math.min(4,Number(levels[i])||4)));});combatTestMode=true;powerCopies=99;}
+});const powerCollection=window.RQPowerCollection;let collectionState=null;try{if(!combatSandbox)collectionState=powerCollection?.read();if(collectionState)powerCollection?.expire(collectionState);}catch(e){console.warn('Power collection unavailable',e);}const equipped=party.map((p,i)=>{const record=collectionState?.roster?.[selectedCharacterIds[i]];return record?((record.powers||[]).filter(j=>Number.isInteger(j)&&j>=0&&j<p.powers.length).slice(0,3)):[];});const skillLevels=party.map((p,i)=>p.powers.map((_,j)=>Math.max(1,Math.min(4,Number(collectionState?.roster?.[selectedCharacterIds[i]]?.powerLevels?.[j])||1))));let powerCopies=0;let combatTestMode=false;if(guestRun){
+ guestTeam.forEach((m,i)=>{equipped[i]=m.powers.slice();skillLevels[i]=m.powerLevels.slice();});
+}else if(combatSandbox){const levels=(sandboxParams.get('levels')||'4,4,4').split(',').map(value=>/^[1-4]$/.test(value)?Number(value):4);party.forEach((h,i)=>{equipped[i]=[0,1,2];h.powers.forEach((_,j)=>skillLevels[i][j]=Math.max(1,Math.min(4,Number(levels[i])||4)));});combatTestMode=true;powerCopies=99;}
 let HEALTH_KEY='rq-v2-prototype40-commonfolk-health-'+selectedCharacterIds.join('-');
 const localDay=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 let healthData={hp:party.map(p=>p.max),lastLongRest:localDay(),shortRests:2};
@@ -820,7 +834,7 @@ function shortRest(){if(healthData.shortRests<=0)return;healthData.shortRests--;
 async function longRest(){const button=$('longRest');button.disabled=true;$('restStatus').textContent='Checking remote rest calendar…';try{if(!window.parent||window.parent===window)throw Error('Open combat through the integrated task manager to claim a remote long rest.');const result=await remoteRestRequest('claim');if(!result.claimed){$('restStatus').textContent='Long rest already claimed for '+result.rest_date+'.';return}healthData.lastLongRest=result.rest_date;party.forEach(p=>p.hp=p.max);healthData.shortRests=2;saveHealth();let healed=0;for(const m of cloudRosterMembers){const template=catalog[Number(m.archetype)];if(!m.id||!template)continue;try{localStorage.setItem(characterHealthKey(m.id),String(template.max));healed++}catch(e){console.warn('Could not persist roster rest HP',m.id,e)}}healthView();$('restStatus').textContent='Long rest claimed for '+result.rest_date+' · '+healed+' recruited hero(es) restored (this device).';}catch(e){$('restStatus').textContent='Long rest not claimed: '+e.message}finally{button.disabled=false}}function testLongRest(){party.forEach(p=>p.hp=p.max);healthData.shortRests=2;saveHealth();healthView();}
 
 function level(i,j){return skillLevels[i][j];}
-const testModeToggle=$('combatTestMode');if(combatSandbox&&testModeToggle){testModeToggle.checked=true;testModeToggle.disabled=true;}const setDevVisibility=enabled=>{for(const id of ['devSkillTree','devImportRow']){const el=$(id);if(el)el.hidden=!enabled;}};setDevVisibility(combatSandbox);if(testModeToggle)testModeToggle.onchange=()=>{setDevVisibility(testModeToggle.checked);combatTestMode=testModeToggle.checked;powerCopies=combatTestMode?99:0;if(!combatTestMode){party.forEach((p,i)=>{const r=collectionState?.roster?.[selectedCharacterIds[i]];equipped[i]=(r?.powers||[]).filter(j=>Number.isInteger(j)&&j>=0&&j<p.powers.length).slice(0,3);p.powers.forEach((_,j)=>skillLevels[i][j]=Math.max(1,Math.min(4,Number(r?.powerLevels?.[j])||1)));});}drawSkills();render();};
+const testModeToggle=$('combatTestMode');if(combatSandbox&&testModeToggle){testModeToggle.checked=!guestRun;testModeToggle.disabled=true;}const setDevVisibility=enabled=>{for(const id of ['devSkillTree','devImportRow']){const el=$(id);if(el)el.hidden=!enabled;}};setDevVisibility(combatSandbox&&!guestRun);if(testModeToggle)testModeToggle.onchange=()=>{setDevVisibility(testModeToggle.checked);combatTestMode=testModeToggle.checked;powerCopies=combatTestMode?99:0;if(!combatTestMode){party.forEach((p,i)=>{const r=collectionState?.roster?.[selectedCharacterIds[i]];equipped[i]=(r?.powers||[]).filter(j=>Number.isInteger(j)&&j>=0&&j<p.powers.length).slice(0,3);p.powers.forEach((_,j)=>skillLevels[i][j]=Math.max(1,Math.min(4,Number(r?.powerLevels?.[j])||1)));});}drawSkills();render();};
 function isEquipped(i,j){return equipped[i].includes(j);}
 function isPassivePower(i,j){return ['unlock-theft','uncanny-dodge','rage-engine','rook-intercept','kestrel-fleet'].includes(party[i].powers[j][4]);}
 function cost(i,j){const p=party[i].powers[j],n=level(i,j);const alt=p[5]?.modularLevels?.[n-1]?.transformedPower;if(alt&&activeTransformation(party[i]))return alt.cost;if(p[5]?.costs)return p[5].costs[n-1];if(p[4]==='rook-shove')return p[5].cost[n-1];if(p[4]==='astral-arms')return [6,5,7,6][Math.max(0,Math.min(3,n-1))];if(p[4]==='aster-watcher')return p[5].cost[n-1];return p[4]==='swap'&&n===4?Math.max(3,p[2]-3):p[2];}
@@ -1105,6 +1119,7 @@ function characterStrengths(character){
 }
 const heroStrength=party.map(characterStrengths);
 function sandboxDamageMembers(){
+ if(guestRun)return guestTeam;
  const levels=(sandboxParams.get('characterLevels')||'').split(',').map(Number);
  return party.map((p,i)=>({
   id:selectedCharacterIds[i],
@@ -2340,7 +2355,7 @@ function damageParty(n,{singleTarget=false,areaTarget=null,fixedDamage=false,byp
  }
  say(party[i].name+' takes '+hit+' damage'+(absorbed?' ('+absorbed+' intercepted)':'')+'.');if(party.every(p=>p.hp===0))finish(false);render();}
 function canEditSandboxParty(){
- return combatSandbox&&!busy&&!ended&&side==='player'&&!$('game').classList.contains('hidden');
+ return combatSandbox&&!guestRun&&!busy&&!ended&&side==='player'&&!$('game').classList.contains('hidden');
 }
 
 function openSandboxPartySetup(){
@@ -2397,7 +2412,7 @@ function openSandboxPartySetup(){
  drawRows();
  dialog.showModal();
 }
-$('sandboxPartySetup').hidden=!combatSandbox;
+$('sandboxPartySetup').hidden=!combatSandbox||guestRun;
 $('sandboxPartySetup').onclick=openSandboxPartySetup;
 $('sandboxPartyCancel').onclick=()=>$('sandboxPartyDialog').close();
 
@@ -3745,7 +3760,7 @@ async function resolve(who,chosenColor=null,anchor=null,otherSwapTile=null,{clea
   damage=Math.round((damage+lineClears.size*2)*trailScale);
   if(trail){const baseline=Math.round(baseMatchDamage*(depth>1?1.5:1)+lineClears.size*2);if(damage>baseline)float(combatSpriteTarget('hero',trail.owner),'Crimson Trail +'+(damage-baseline)+' DMG','#ffb1a5',.25,true);say('Crimson Trail: +'+Math.round((trailScale-1)*100)+'% to allied match damage (+'+(damage-baseline)+' raw damage).');}
   say('Match damage: '+portions.join('; ')+'; bonuses '+((info.four?5:0)+(info.five?8:0)+lineClears.size*2)+(depth>1?' · cascade ×1.5':'')+' → '+damage+' raw.');
- }else{if(who==='enemy'&&threeStarSandbox&&RQSandboxCharacters.threeStarPresets.includes(sandboxEnemyParty?.id))damage=matched.length*6;if(depth>1)damage=Math.round(damage*1.5);damage+=lineClears.size*2;}
+ }else{if(who==='enemy'&&guestRun)damage=matched.length*sandboxEnemyParty.matchDamage;else if(who==='enemy'&&threeStarSandbox&&RQSandboxCharacters.threeStarPresets.includes(sandboxEnemyParty?.id))damage=matched.length*6;if(depth>1)damage=Math.round(damage*1.5);damage+=lineClears.size*2;}
  if(!puzzleMode){if(who==='player')damageEnemy(damage,null,{singleTarget:true});
  else{
   const trail=tiles.find(tile=>tile?.grimmTrail?.team==='enemy'&&!tile.locked&&enemies[tile.grimmTrail.owner]?.hp>0)?.grimmTrail;
@@ -4964,6 +4979,7 @@ async function activateMonsterPowers(stunnedEnemy,sporeStunned){
  for(const i of castingOrder){
   if(ended)break;
   const actor=enemies[i];
+  if(guestRun&&!actor.sandboxPowers)continue;
   if(actor.astralCastRound===round||actor.sandboxPowers?.some(power=>power.effect==='astral-arms'))continue;
   await RQEnemyPowers.activateOne({actor,powers:actor.sandboxPowers||[actor.sandboxPower].filter(Boolean),energy:enemyEnergy,blocked:i===stunnedEnemy||sporeStunned.has(i)||merrixPlantLastTurn.has(i)||(merrixPlantTurns.get(i)||0)>0,handlers,ended:()=>ended,activation:(label,effect)=>threeStarMonsterActivation(i,actor,label,effect)});
  }
@@ -5123,7 +5139,11 @@ async function runEnemyTurn(){if(ended)return;
  delete actor.queuedEnemyFlurry;
  if(!ended&&actor.hp>0&&damage)damageParty(damage);
 }
-const beforePowers=actions?moveTotals():beforeTurn;if(ashenMode){await advanceAshenFires();if(!ended)await activateMonsterPowers(stunnedEnemy,sporeStunned);}else if(sandboxEnemyParty?.ai==='monster'){await activateMonsterPowers(stunnedEnemy,sporeStunned);}else if(minionWaveDefinition){
+const beforePowers=actions?moveTotals():beforeTurn;if(ashenMode){await advanceAshenFires();if(!ended)await activateMonsterPowers(stunnedEnemy,sporeStunned);}else if(guestRun){
+ await activateMonsterPowers(stunnedEnemy,sporeStunned);
+ if(!ended)await castMinionCountdowns(stunnedEnemy,sporeStunned);
+ if(!ended)await castReturningWavePowers(stunnedEnemy,sporeStunned);
+}else if(sandboxEnemyParty?.ai==='monster'){await activateMonsterPowers(stunnedEnemy,sporeStunned);}else if(minionWaveDefinition){
  await castMinionCountdowns(stunnedEnemy,sporeStunned);
  if(!ended)await castReturningWavePowers(stunnedEnemy,sporeStunned);
 }else{if(!storeMode&&stunnedEnemy!==0&&!sporeStunned.has(0)&&!scavengersMode&&!ratMode&&!ended&&enemies[0]?.hp>0&&enemyEnergy[1]>=5){const available=tiles.filter(t=>monsterTileEligible(t,'ordinary'));if(available.length){enemyEnergy[1]-=5;await enemyPowerActivation(currentEncounter.skills[0]+' countdown creation',async()=>{const t=available[rnd(available.length)];if(!tiles.includes(t)||!ordinaryNewHeroTile(t)){enemyEnergy[1]+=5;return;}delete t.irisExtension;t.trap=2;t.trapOwner=0;t.fresh=true;assignEnemyTileLink(t,0);banner((currentEncounter.skills?.[0]||'Ambush').toUpperCase());say(currentEncounter.skills[0]+' creates a countdown complication.');await wait(850);});}}if(storeMode&&round%(enemies[0]?.sandboxPower?.interval??2)===0&&stunnedEnemy!==0&&!sporeStunned.has(0)&&shopkeeperFeeReady())await enemyPowerActivation('shopkeeper fee timer',async()=>{spawnShopkeeperFee();await wait(250);});const staminaCost=enemies[1]?.sandboxPower?.cost??6;if(stunnedEnemy!==1&&!sporeStunned.has(1)&&!ended&&enemies[1]?.hp>0&&enemyEnergy[0]>=staminaCost){enemyEnergy[0]-=staminaCost;await enemyPowerActivation(currentEncounter.skills[1]+' stamina drain',async()=>{banner((currentEncounter.skills?.[1]||'Disrupting Strike').toUpperCase());say(currentEncounter.skills[1]+' drains the party’s stamina.');damageParty(20);await wait(600);});}const progressCost=enemies[2]?.sandboxPower?.cost??6;if(stunnedEnemy!==2&&!sporeStunned.has(2)&&!ended&&enemies[2]?.hp>0&&enemyEnergy[3]>=progressCost){enemyEnergy[3]-=progressCost;await enemyPowerActivation(currentEncounter.skills[2]+' progress drain',async()=>{banner((currentEncounter.skills?.[2]||'Heavy Strike').toUpperCase());say(currentEncounter.skills[2]+' slows progress.');damageParty(15);await wait(600);});}}if(!ended&&thornclawActive()&&(round%3===0||round%4===0)&&thornclawPowerReady(stunnedEnemy))await enemyPowerActivation('Thornclaw timed orders',()=>thornclawOrders(stunnedEnemy));if(!ended)await scavengersAdvance(stunnedEnemy,sporeStunned);if(towerMode&&!ended&&enemies[1]?.hp>0&&stunnedEnemy!==1&&!sporeStunned.has(1)){const candidates=tiles.filter(t=>t&&!t.towerBrazier&&!t.locked&&!t.trap&&!t.special&&!t.groveRoot&&!t.groveVillager&&!t.grovePetrified);if(candidates.length&&tiles.filter(t=>t?.trap>0).length<5)await enemyPowerActivation('Saboteur countdown trap',async()=>{const t=candidates[rnd(candidates.length)];if(!tiles.includes(t)||!ordinaryNewHeroTile(t)){enemyEnergy[1]+=5;return;}delete t.irisExtension;t.trap=3;t.trapOwner=0;t.fresh=true;paint(t);say('Saboteur sets another countdown trap.');await wait(250);});}if(towerMode&&!ended&&!towerFired&&!towerExtinguished&&enemies[2]?.hp>0&&stunnedEnemy!==2&&!sporeStunned.has(2)){await enemyPowerActivation('Signal Keeper warning timer',async()=>{towerSignal++;say('Signal Keeper advances the warning: '+towerSignal+'/8.');if(towerSignal>=8){towerFired=true;enemies.push({name:'Tower Reinforcement',icon:'⚔️',max:100,hp:100});enemyOrder.unshift(enemies.length-1);enemyHP+=100;banner('📯 SIGNAL SENT!');say('Tower Reinforcement arrives with 100 HP! The Ashen Captain has been warned. Defeat all remaining enemies to finish; the brazier is no longer required.');render();}});}if(!ended){if(ratMode)await advanceRats();await tickTraps(ratMode);if(minionWaveDefinition&&!ended)await tickMinionCountdowns();}for(const p of party)if(p.corvinVeil>0)p.corvinVeil--;for(const t of tiles)if(Number.isInteger(t?.corvinVeilOwner)&&!party[t.corvinVeilOwner]?.corvinVeil)clearCorvinVeilTile(t);for(let p of party)if(p.away>0){p.away--;if(!p.away)say(p.name+' returns from concealment / flight.');}if(!ended)await tickAlchemistBurns();for(const id of sporeStunned){const n=(druidStuns.get(id)||0)-1;if(n>0)druidStuns.set(id,n);else druidStuns.delete(id);}if(!ended){settleRageEngines();tickCorvinEchoes();tickAsterAura();tickNewHeroCountdowns();}syncTorGrapples();side='player';if(!ended)tickMycelialNetworks();if(!ended&&!allActiveHeroesStunned())await tickBleedOut();recordRewindMove('enemy aftermath',beforePowers);round++;busy=ended;if(ended||!allActiveHeroesStunned()){render();if(!ended)say('Your turn.');}}
@@ -7994,6 +8014,7 @@ function renderSupportPrep(){
 }
 function selectedEncounterDefinition(){let definition=minionWaveDefinition?{title:minionWaveDefinition.title+' · Wave 1/'+minionWaveDefinition.waves.length,intro:minionWaveDefinition.intro,win:minionWaveDefinition.win,loss:minionWaveDefinition.loss,hazards:0,initialTraps:0,foes:RQMinionWaves.waveFoes(minionWaveDefinition,0),skills:[]}:ashenMode?ashenEncounter():towerMode?towerEncounter:groveMode?{...encounters[0],title:'The Ashen Grove',intro:'Break roots with adjacent matches to reveal villagers. Match each freed villager tile on a subsequent turn to rescue them. Roots petrify on their individual countdowns; no overall turn limit.',win:'The rescued villagers escape the grove.',loss:'The roots close around the remaining villagers.'}:scavengersMode?scavengerEncounter:sluiceMode?{...encounters[0],title:'The Broken Sluice',intro:'Repair six jammed gears with adjacent matches. Blue matches also relieve pressure.',win:'The sluice gate is repaired.',loss:'The gate collapses.'}:lumbermillMode?{...encounters[0],title:'The Burning Lumbermill',intro:'Extinguish seven fires. Cool matches and the Bucket Brigade save the mill.',win:'The lumbermill survives.',loss:'The lumbermill burns.'}:encounters[Number($('enemyCount').value)]||encounters[0];if(sandboxEnemyParty&&!ashenMode)definition={...definition,title:sandboxEnemyParty.name,foes:sandboxEnemyParty.foes,...(sandboxEnemyParty.ai==='monster'?{intro:'Defeat the monster party.',win:'Monster party defeated.',loss:'The monster party prevails.'}:{})};if(sandboxEncounter&&!ashenMode)definition={...definition,title:sandboxEncounter.name,intro:sandboxEncounter.intro,win:sandboxEncounter.win,loss:sandboxEncounter.loss};return definition;}
 function selectedEncounterBackground(){
+ if(guestRun)return sandboxEnemyParty.background;
  const backgrounds={"harvest":"bring-in-the-harvest","lore":"research-forgotten-lore","merchant":"bargain-at-the-general-store","granary":"clear-the-granary-rats","crisis":"the-thornclaw-raid","scavengers":"scavengers-in-the-smoke","tower":"the-signal-tower","captain":"the-signal-tower","grove":"the-ashen-grove","sluice":"the-broken-sluice","lumbermill":"the-burning-lumbermill"};
  const node=new URLSearchParams(location.search).get('adventureNode');
  const asset=minionWaveDefinition?.background||(Object.hasOwn(backgrounds,node)?backgrounds[node]:null);
@@ -8036,7 +8057,7 @@ function updateWoodlandBriefing(){
  if(asset)art.style.backgroundImage='linear-gradient(0deg,#142b2866,#142b2800),url("'+RQRelease.url('assets/sprites/battlefield-backgrounds/'+asset+'.png')+'")';
  else art.style.removeProperty('background-image');
 }
-function prepare(){if(combatSandbox){party.forEach(h=>h.hp=h.max);}else applyElapsedRecovery();if(combatSandbox||new URLSearchParams(location.search).has('adventureAdmission')){const node=new URLSearchParams(location.search).get('adventureNode'),challenges={harvest:0,lore:1,merchant:2,granary:3,crisis:4,lumbermill:0,sluice:0,scavengers:2,tower:2,captain:4,grove:0};if(minionWaveDefinition||Object.hasOwn(challenges,node)){$('enemyCount').value=String(minionWaveDefinition?2:challenges[node]);$('enemyCount').disabled=true;const picker=$('challengePickerButton'),choices=$('challengeChoices');if(picker)picker.hidden=true;if(choices)choices.classList.add('hidden');const heading=$('prep').querySelector('h3');if(heading)heading.textContent='Prepare for '+(minionWaveDefinition?.title||sandboxEncounter?.name||({harvest:'Harvest Fields',lore:'Old Archives',merchant:"Merchant’s Shop",granary:'Village Granary',crisis:'The Thornclaw Raid',lumbermill:'The Burning Lumbermill',sluice:'The Broken Sluice',scavengers:'Scavengers in the Smoke',tower:'The Signal Tower',captain:'The Ashen Captain'}[node]||'Adventure Encounter'));const row=$('enemyCount').closest('.row');if(row){row.hidden=true;row.style.setProperty('display','none','important');}const intro=$('prep').querySelector('h3 + p');if(intro){intro.hidden=!ashenMode&&!minionWaveDefinition;if(minionWaveDefinition)intro.textContent=minionWaveDefinition.intro;else if(ashenMode)intro.textContent=ashenFireWarning();}const partyLink=$('prep').querySelector('#rqChooseCharacters');if(partyLink)partyLink.hidden=true;}} $('selectedPartyLabel').textContent=party.map(p=>p.icon+' '+p.name).join(' · ');$('results').classList.add('hidden');$('game').classList.add('hidden');$('prep').classList.remove('hidden');$('loadout').innerHTML=[0,1,2].map(i=>`<label>Support slot ${i+1}<select data-slot="${i}"><option value="">Empty</option>${supports.map(s=>`<option value="${s.id}" ${load[i]===s.id?'selected':''}>${s.icon} ${s.name} (${inventory[s.id]} uses)</option>`).join('')}</select></label>`).join('');document.querySelectorAll('[data-slot]').forEach(el=>el.onchange=()=>{let i=+el.dataset.slot,v=el.value;load[i]=v;saveSupportLoadout();renderSupportPrep();});renderSupportPrep();drawSkills();healthView();$('inventory').textContent='Available charges: '+supports.map(s=>s.icon+' '+inventory[s.id]).join(' · ');updateWoodlandBriefing();}
+function prepare(){if(combatSandbox){party.forEach(h=>h.hp=h.max);}else applyElapsedRecovery();if(combatSandbox||new URLSearchParams(location.search).has('adventureAdmission')){const node=new URLSearchParams(location.search).get('adventureNode'),challenges={harvest:0,lore:1,merchant:2,granary:3,crisis:4,lumbermill:0,sluice:0,scavengers:2,tower:2,captain:4,grove:0};if(minionWaveDefinition||Object.hasOwn(challenges,node)){$('enemyCount').value=String(minionWaveDefinition?2:challenges[node]);$('enemyCount').disabled=true;const picker=$('challengePickerButton'),choices=$('challengeChoices');if(picker)picker.hidden=true;if(choices)choices.classList.add('hidden');const heading=$('prep').querySelector('h3');if(heading)heading.textContent='Prepare for '+((guestRun&&sandboxEnemyParty.name)||minionWaveDefinition?.title||sandboxEncounter?.name||({harvest:'Harvest Fields',lore:'Old Archives',merchant:"Merchant’s Shop",granary:'Village Granary',crisis:'The Thornclaw Raid',lumbermill:'The Burning Lumbermill',sluice:'The Broken Sluice',scavengers:'Scavengers in the Smoke',tower:'The Signal Tower',captain:'The Ashen Captain'}[node]||'Adventure Encounter'));const row=$('enemyCount').closest('.row');if(row){row.hidden=true;row.style.setProperty('display','none','important');}const intro=$('prep').querySelector('h3 + p');if(intro){intro.hidden=!ashenMode&&!minionWaveDefinition;if(minionWaveDefinition)intro.textContent=minionWaveDefinition.intro;else if(ashenMode)intro.textContent=ashenFireWarning();}const partyLink=$('prep').querySelector('#rqChooseCharacters');if(partyLink)partyLink.hidden=true;}} $('selectedPartyLabel').textContent=party.map(p=>p.icon+' '+p.name).join(' · ');$('results').classList.add('hidden');$('game').classList.add('hidden');$('prep').classList.remove('hidden');$('loadout').innerHTML=[0,1,2].map(i=>`<label>Support slot ${i+1}<select data-slot="${i}"><option value="">Empty</option>${supports.map(s=>`<option value="${s.id}" ${load[i]===s.id?'selected':''}>${s.icon} ${s.name} (${inventory[s.id]} uses)</option>`).join('')}</select></label>`).join('');document.querySelectorAll('[data-slot]').forEach(el=>el.onchange=()=>{let i=+el.dataset.slot,v=el.value;load[i]=v;saveSupportLoadout();renderSupportPrep();});renderSupportPrep();drawSkills();healthView();$('inventory').textContent='Available charges: '+supports.map(s=>s.icon+' '+inventory[s.id]).join(' · ');updateWoodlandBriefing();}
 // E3.1: checkpoint only settled player turns; never serialize DOM nodes.
 const checkpointParams=new URLSearchParams(location.search);
 const ADVENTURE_CHECKPOINT_ID=checkpointParams.get('adventureAdmission')&&checkpointParams.get('adventureNode')?'adventure:'+checkpointParams.get('adventureAdmission')+':'+checkpointParams.get('adventureNode'):null;
