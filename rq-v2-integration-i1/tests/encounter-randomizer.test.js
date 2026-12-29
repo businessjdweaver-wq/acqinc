@@ -117,3 +117,28 @@ test('selector events refresh coverage without changing launch eligibility or pa
   global.RQRelease=originalRelease;
  }
 });
+
+test('published redesigns drive guest and owned three-star companions without changing roster IDs',()=>{
+ const published=require('../content/three-star-redesign-drafts.json');
+ const templates=r.publishedTemplates(published);
+ const umber=catalog.characters.findIndex(h=>h.spriteKey==='umber');
+ assert.equal(templates.filter(h=>h.starTier===3&&h.powers.every(p=>p[4]==='modular-three-star')).length,20);
+ assert.deepEqual(templates[umber].powers.map(p=>p[0]),['Soul Extraction','Whispering Snare','Between Worlds']);
+ assert.equal(templates[umber].powers[0][5].modularLevels[3].effects[0].poolCount,6);
+ assert.deepEqual(templates[umber].powers.map(p=>p[5].costs[3]),[7,5,6]);
+ assert.equal(catalog.characters[umber].powers[0][0],'Borrowed Voice');
+ const other=catalog.characters.findIndex(h=>h.spriteKey==='yarrow');
+ const team=r.build(umber,[member(other),member(0)],templates);
+ assert.deepEqual(team[0].powerLevels,[4,4,4]);
+ assert.deepEqual(team[1].powerLevels,[2,1,3]);
+ assert.deepEqual(team[1].powers,[0,2]);
+ assert.equal(team[0].archetype,umber);
+ assert.deepEqual(r.build(umber,JSON.parse(r.params(team).get('guestRun')),templates),team);
+ assert.deepEqual(r.colorCoverage([team[0]],templates).filter(c=>c.count).map(c=>catalog.tileColorNames[c.color]),['red','green','ivory']);
+ assert.throws(()=>r.publishedTemplates(published.filter(p=>p.spriteKey!=='umber')),/Missing published redesign/);
+ const combat=require('node:fs').readFileSync(require.resolve('../combat49.html'),'utf8');
+ assert.match(combat,/guestTemplates=await RQRandomizer.loadPublishedTemplates\(\)/);
+ assert.match(combat,/const template=guestRun\?guestTemplates\[i\]/);
+ const index=require('node:fs').readFileSync(require.resolve('../index.html'),'utf8');
+ assert.match(index,/RQRandomizer.loadPublishedTemplates\(\)/);
+});
