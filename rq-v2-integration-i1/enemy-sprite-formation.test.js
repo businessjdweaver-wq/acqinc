@@ -26,7 +26,7 @@ function harness(storeMode=true,adaptive=false){
   const ctx=vm.createContext({enemies:[{hp:50},{hp:50},{hp:50}],enemyOrder:[2,1,0],party:[{name:'Hero'}],
     targetable:e=>e.hp>0&&!e.away,setTimeout:fn=>pending.push(fn),render:()=>{renders++;draw();},
     document:{getElementById:()=>stage},spritePreviewEnabled:true,storeMode,sandboxEnemyParty:adaptive?{ai:'monster'}:null,
-    RQContentRegistry:{creatureSizeMultiplier:()=>1},activeTransformation:()=>null,silhouette:()=>null,
+    RQContentRegistry:{creatureSizeMultiplier:()=>1,creatureSizeScales:{small:.7}},activeTransformation:()=>null,silhouette:()=>null,
     spriteLab:{enabled:false},pairGap:()=>20,merrixPlantVisuals:()=>{},spriteLabReportUpdate:()=>{}});
   vm.runInContext(holdSource+lineupSource+layoutSource,ctx);
   const run=expr=>vm.runInContext(expr,ctx);
