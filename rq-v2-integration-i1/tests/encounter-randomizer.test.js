@@ -46,3 +46,74 @@ test('mixed enemy rolls match budget and vary background',()=>{
  assert.equal(types.size,3);
  assert.equal(scenes.size,10);
 });
+
+const coverageCounts=team=>Object.fromEntries(r.colorCoverage(team).map(({color,count})=>[catalog.tileColorNames[color],count]));
+test('coverage counts characters rather than powers and excludes passive, locked and support colors',()=>{
+ const guest=r.build(26,[member(0),member(1)])[0];
+ assert.deepEqual(coverageCounts([guest,undefined,undefined]),{red:1,yellow:1,blue:1,purple:0,green:0,ivory:0});
+ // Sable has a green passive, Mira has an unowned purple power.
+ const sable={...member(3),powers:[0,0,2]},mira=member(0);
+ const team=[guest,sable,mira],snapshot=structuredClone(team);
+ assert.deepEqual(coverageCounts(team),{red:2,yellow:2,blue:2,purple:0,green:0,ivory:0});
+ assert.deepEqual(team,snapshot);
+ // A repeated selection or duplicate unlocked slot cannot inflate coverage.
+ assert.deepEqual(coverageCounts([guest,sable,sable]),{red:2,yellow:1,blue:1,purple:0,green:0,ivory:0});
+ const allPowers=archetype=>({...member(archetype),powers:[0,1,2]});
+ assert.deepEqual(coverageCounts(r.build(26,[allPowers(5),allPowers(14)])),
+  {red:3,yellow:1,blue:1,purple:1,green:1,ivory:1});
+});
+
+test('selector events refresh coverage without changing launch eligibility or party budget',()=>{
+ // Small DOM contract stub: exercise the real show/update callbacks without a browser.
+ const originalRandom=Math.random,originalOption=global.Option,originalRelease=global.RQRelease;
+ Math.random=()=>0;
+ global.Option=class{constructor(text,value){this.text=text;this.value=String(value);this.disabled=false;}};
+ global.RQRelease={url:p=>p};
+ let nodes,launchParams;
+ const host={
+  set innerHTML(markup){
+   assert.match(markup,/Second companion"><\/select><section class="rq-party-color-coverage" aria-live="polite"/);
+   const select=()=>({value:'',options:[],style:{},add(o){this.options.push(o);}});
+   nodes={strong:{},img:{},'img + div':{},output:{},'.rq-party-color-coverage':{},selects:[select(),select()],buttons:[{},{},{}]};
+  },
+  querySelector(key){return nodes[key];},
+  querySelectorAll(key){return key==='select'?nodes.selects:nodes.buttons;}
+ };
+ const allPowers=archetype=>({...member(archetype),powers:[0,1,2]});
+ const roster=[allPowers(5),allPowers(14),member(3)];
+ try{
+  r.show(host,roster,p=>{launchParams=p;},()=>{});
+  const read=()=>nodes['.rq-party-color-coverage'].innerHTML;
+  assert.match(read(),/Party color coverage · 3\/6/);
+  assert.match(read(),/green: 0 characters"[^>]*opacity:0.48/);
+  assert.ok(nodes.buttons[0].disabled);
+  nodes.selects[0].value='0';nodes.selects[0].onchange();
+  assert.match(read(),/Party color coverage · 5\/6/);
+  assert.ok(nodes.buttons[0].disabled);
+  assert.equal(nodes.selects[1].options[1].disabled,true);
+  nodes.selects[1].value='1';nodes.selects[1].onchange();
+  assert.match(read(),/Party color coverage · 6\/6/);
+  assert.match(read(),/red: 3 characters"[^>]*opacity:1/);
+  assert.equal(nodes.buttons[0].disabled,false);
+  assert.equal(nodes.output.textContent,'Party challenge '+r.rating(r.build(26,roster.slice(0,2)))+' · Enemies will match this score.');
+  nodes.buttons[0].onclick();
+  assert.equal(launchParams.toString(),r.params(r.build(26,roster.slice(0,2))).toString());
+  nodes.selects[1].value='2';nodes.selects[1].onchange();
+  assert.match(read(),/Party color coverage · 5\/6/);
+  assert.equal(nodes.buttons[0].disabled,false,'incomplete color coverage never blocks a valid party');
+  nodes.selects[0].value='';nodes.selects[0].onchange();
+  assert.match(read(),/Party color coverage · 3\/6/);
+  assert.ok(nodes.buttons[0].disabled);
+  Math.random=()=>.999;
+  nodes.buttons[1].onclick();
+  assert.match(nodes.strong.textContent,/Fen Hollowglass/);
+  assert.match(read(),/Party color coverage · 3\/6/);
+  assert.match(read(),/red: 0 characters"[^>]*opacity:0.48/);
+  assert.match(read(),/ivory: 1 character"[^>]*opacity:1/);
+  assert.ok(nodes.buttons[0].disabled);
+ }finally{
+  Math.random=originalRandom;
+  global.Option=originalOption;
+  global.RQRelease=originalRelease;
+ }
+});
