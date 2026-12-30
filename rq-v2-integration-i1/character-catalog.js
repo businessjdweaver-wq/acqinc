@@ -127,6 +127,8 @@ const characterMaxHp=(character,archetype,level)=>Math.round(character.max*(1+ch
 const tileColors=['#d94d57','#d8ad3c','#388bdc','#8b5fc8','#35a579','#748095','#f0e6ca'];
 const tileColorNames=['red','yellow','blue','purple','green','gray','ivory'];
 if(threeStar)characters.push(...threeStar.roster.map(record=>threeStar.character(record,tileColorNames)));
+// Match damage historically uses 2 damage at strength 10. Keep internal strength separate from HP damage.
+const tileDamageFromStrength = strength => strength / 5;
 function characterCombatStrengths(character, member) {
  const powers=character.powers;
  return tileColorNames.map((_,color)=>{
@@ -136,6 +138,9 @@ function characterCombatStrengths(character, member) {
   const rank=slot<0?0:Math.max(1,Math.min(4,Number(member.powerLevels?.[slot])||1));
   return characterColorStrength(member.archetype,member.level,color,natural,rank);
  });
+}
+function characterTileDamage(character, member) {
+ return characterCombatStrengths(character, member).map(tileDamageFromStrength);
 }
 function grimmHesterPowerDetail(power,level){
  const n=level-1,p=power?.[5];
@@ -152,5 +157,5 @@ function grimmHesterPowerDetail(power,level){
 function fleetFootDetail(power,level){
  return 'At '+power[5].threshold[level-1]+' or more white energy, Kestrel stays in the rear rank. Passively maintains up to five Attack tiles without spending energy. They fade when white energy drops below the threshold.';
 }
-return{characters,fleetFootDetail,grimmHesterPowerDetail,tileColors,tileColorNames,characterCombatStrengths,characterBaseLevel,characterLevelCap,characterLevelProgress,characterDamageMultiplier,characterColorStrength,characterMaxHp,defaultSelection:[0,1,2],storageKey:'rq-v2-character-selection-v1'};
+return{characters,fleetFootDetail,grimmHesterPowerDetail,tileColors,tileColorNames,characterCombatStrengths,characterTileDamage,tileDamageFromStrength,characterBaseLevel,characterLevelCap,characterLevelProgress,characterDamageMultiplier,characterColorStrength,characterMaxHp,defaultSelection:[0,1,2],storageKey:'rq-v2-character-selection-v1'};
 });
