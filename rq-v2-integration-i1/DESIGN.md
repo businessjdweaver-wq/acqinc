@@ -17,3 +17,5 @@ Use Helvetica with Arial and sans-serif fallbacks. Pair ivory text (#fff2d8) wit
 In the power-card inbox, lead with subclass or role, then first name and card counts. Separate rows with thin rules. The sprite opens a full-size preview independently of the power disclosure.
 
 Roster cards, character profiles and inbox sprite previews display the full figure centered within a fixed stage. Measure visible alpha bounds for consistent scale across differently padded source images. Apply the combat creature-size ratios, including Pip’s legacy small size. Original art and battle layout remain untouched.
+
+Keep Economy E1, historical currency reconciliation, the local/server combat ticket breakdown and test-ticket grant, and cloud sync status/actions in collapsible Settings sections. Preserve all maintenance controls and safeguards. Play retains its compact gold/ticket totals, primary Match-3 launch and paid encounter resume, plus battle-specific feedback. The Manage cloud shortcut remains available. Cloud status must not replace the battle status.
