@@ -92,7 +92,7 @@
  }
  // HP-equivalent budget: six turns of three-tile matches and a mastery allowance.
  function rating(team,templates=heroes){
-  const strengths=team.map(m=>catalog.characterCombatStrengths(templates[m.archetype],m));
+  const strengths=team.map(m=>catalog.characterTileDamage(templates[m.archetype],m));
   const colors=catalog.tileColorNames.map((_,i)=>Math.max(...strengths.map(s=>s[i])));
   const match=Math.round(colors.reduce((a,b)=>a+b,0)/6);
   return 18*match+team.reduce((sum,m)=>sum+m.max+m.powers.reduce((a,j)=>a+8*m.powerLevels[j],0),0);
