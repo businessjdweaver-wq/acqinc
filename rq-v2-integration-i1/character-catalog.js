@@ -115,7 +115,9 @@ const characterLevelProgress=(archetype,level)=>{
  return Math.max(0,Math.min(maximum,Math.floor(Number(level)||base)-base));
 };
 // Rank sets the baseline; card mastery and character progression are independent.
-const characterDamageMultiplier=(archetype,level)=>characterBaseLevel(archetype)===200?threeStar.scale(200+characterLevelProgress(archetype,level)):1+characterLevelProgress(archetype,level)*(Number(archetype)>=6?0.005:0.002);
+// One-star adventures reward earned levels with +60% HP and match damage at Lv 100.
+const oneStarGrowthPerLevel=0.60/99;
+const characterDamageMultiplier=(archetype,level)=>characterBaseLevel(archetype)===200?threeStar.scale(200+characterLevelProgress(archetype,level)):1+characterLevelProgress(archetype,level)*(characterBaseLevel(archetype)===1?oneStarGrowthPerLevel:0.005);
 const characterColorStrength=(archetype,level,color,isNatural,powerLevel=0)=>{
  const twoStar=Number(archetype)>=6;
  const base=isNatural?(twoStar?15:10):(twoStar?4:2);
@@ -123,7 +125,7 @@ const characterColorStrength=(archetype,level,color,isNatural,powerLevel=0)=>{
  if(characterBaseLevel(archetype)===200)return threeStar.output(base,200+characterLevelProgress(archetype,level),powerLevel||1);
  return base*mastery*characterDamageMultiplier(archetype,level);
 };
-const characterMaxHp=(character,archetype,level)=>Math.round(character.max*(1+characterLevelProgress(archetype,level)*0.0025));
+const characterMaxHp=(character,archetype,level)=>Math.round(character.max*(1+characterLevelProgress(archetype,level)*(characterBaseLevel(archetype)===1?oneStarGrowthPerLevel:0.0025)));
 const tileColors=['#d94d57','#d8ad3c','#388bdc','#8b5fc8','#35a579','#748095','#f0e6ca'];
 const tileColorNames=['red','yellow','blue','purple','green','gray','ivory'];
 if(threeStar)characters.push(...threeStar.roster.map(record=>threeStar.character(record,tileColorNames)));
