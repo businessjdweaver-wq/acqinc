@@ -17,6 +17,30 @@
   const next=new Date(now);next.setDate(next.getDate()+1);
   return {date:dateKey(next),period:periods[0].start};
  }
+ // A timed snooze is a planner move only if its local wake time is in today's configured section.
+ function snoozeSection(periods,until,now=Date.now()){
+  if(!Number.isFinite(until)||until<=now)return null;
+  const date=dateKey(new Date(now));
+  if(dateKey(new Date(until))!==date)return null;
+  return periods.find(p=>stamp(date,p.start)<=until&&until<stamp(date,p.end))||null;
+ }
+ function snoozeIntoSection(task,periods,until,newSlotId,now=Date.now()){
+  const section=snoozeSection(periods,until,now);
+  if(task.done||!section)return null;
+  const date=dateKey(new Date(now)),period=section.start,slots=task.dayplannerSlots||[];
+  // Move today's occurrence(s), including any unfinished prior-day occurrence
+  // being reviewed. Preserve separately planned future days and existing target identity.
+  const moving=slots.filter(s=>s.date<=date);
+  const existing=moving.find(s=>s.date===date&&s.period===period);
+  const reusable=existing||moving.find(s=>s.date===date)||moving[0];
+  const target={...reusable,id:reusable?.id||newSlotId,date,period,position:existing?.position??slots.length};
+  task.dayplannerSlots=[...slots.filter(s=>s.date>date),target];
+  return section;
+ }
+ // A planner save must not replace an active explicit snooze with a planner-created release.
+ function hasExplicitHold(task,now=Date.now()){
+  return !task.dayplannerReleaseAt&&(Number(task.passiveUntil)>now||!!(task.waitingOn&&!task.passiveUntil));
+ }
  function suggestions(tasks,now=Date.now()){
   return tasks.filter(t=>!t.done&&!(Number(t.passiveUntil)>now)).slice().sort((a,b)=>{
    const aDate=Date.parse(a.createdAt),bDate=Date.parse(b.createdAt);
@@ -45,7 +69,7 @@
   for(const task of captured){try{backup(task.id,task.title)}catch(error){/* Local save remains valid when the backup queue is unavailable. */}}
   return captured;
  }
- const api={shiftForward,saveBatch,dateKey,overdue,destination,suggestions,hasPlan,stage,offerCapture:roll=>roll<0.1};
+ const api={snoozeSection,snoozeIntoSection,hasExplicitHold,shiftForward,saveBatch,dateKey,overdue,destination,suggestions,hasPlan,stage,offerCapture:roll=>roll<0.1};
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.RQPlannerWorkflow=Object.freeze(api);
 })(typeof window==='undefined'?globalThis:window);
