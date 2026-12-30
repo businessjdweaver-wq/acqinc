@@ -147,6 +147,24 @@
   byId('queue').addEventListener('toggle',()=>{
     if(byId('queue').open)byId('focus').classList.remove('large-clock');
   });
+  // Only direct child replacements can change the primary task. Timer ticks
+  // and edits to the same task must leave its illustration in place.
+  const primary = byId('primary');
+  const scenes = ["mira","lark","sable","bran","tobin","nessa"];
+  let remaining = [], lastTask;
+  function updateScene() {
+    const id = primary.querySelector('.task')?.dataset.id;
+    if (!id || id === lastTask) return;
+    lastTask = id;
+    if (!remaining.length) remaining = scenes.slice();
+    const choices = remaining.filter(name => name !== primary.dataset.scene);
+    const next = choices[Math.floor(Math.random() * choices.length)];
+    primary.dataset.scene = next;
+    remaining.splice(remaining.indexOf(next), 1);
+  }
+  new MutationObserver(updateScene).observe(primary, {childList:true});
+  updateScene();
+
   function sync(){
     const current = ['focus','manage','play'].find(id=>!byId(id).hidden);
     document.body.dataset.screen = current || 'focus';
