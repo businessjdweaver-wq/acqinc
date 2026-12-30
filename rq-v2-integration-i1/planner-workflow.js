@@ -3,6 +3,7 @@
  'use strict';
  const dateKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  const stamp=(date,time)=>new Date(date+'T'+time+':00').getTime();
+ const sectionRemaining=(periods,date,now)=>periods.find(p=>stamp(date,p.end)>now);
  function overdue(tasks,periods,now=Date.now()){
   return tasks.filter(t=>!t.done&&!(Number(t.passiveUntil)>now)&&!(t.waitingOn&&!t.passiveUntil)).flatMap(t=>(t.dayplannerSlots||[]).filter(slot=>{
    const period=periods.find(p=>p.start===slot.period);
@@ -12,10 +13,19 @@
  }
  function destination(periods,now=Date.now()){
   const today=dateKey(new Date(now));
-  const period=periods.find(p=>stamp(today,p.end)>now);
+  const period=sectionRemaining(periods,today,now);
   if(period)return {date:today,period:period.start};
   const next=new Date(now);next.setDate(next.getDate()+1);
   return {date:dateKey(next),period:periods[0].start};
+ }
+ // Focus is a placement, not a snooze/move: keep all existing occurrences.
+ // In a gap use the next section; after the final section remain on today.
+ function focusIntoToday(task,periods,newSlotId,now=Date.now()){
+  const date=dateKey(new Date(now)),slots=task.dayplannerSlots||[];
+  if(task.done||!periods.length||slots.some(s=>s.date===date))return null;
+  const section=sectionRemaining(periods,date,now)||periods[periods.length-1];
+  task.dayplannerSlots=[...slots,{id:newSlotId,date,period:section.start,position:slots.length}];
+  return section;
  }
  // A timed snooze is a planner move only if its local wake time is in today's configured section.
  function snoozeSection(periods,until,now=Date.now()){
@@ -69,7 +79,7 @@
   for(const task of captured){try{backup(task.id,task.title)}catch(error){/* Local save remains valid when the backup queue is unavailable. */}}
   return captured;
  }
- const api={snoozeSection,snoozeIntoSection,hasExplicitHold,shiftForward,saveBatch,dateKey,overdue,destination,suggestions,hasPlan,stage,offerCapture:roll=>roll<0.1};
+ const api={focusIntoToday,snoozeSection,snoozeIntoSection,hasExplicitHold,shiftForward,saveBatch,dateKey,overdue,destination,suggestions,hasPlan,stage,offerCapture:roll=>roll<0.1};
  if(typeof module==='object'&&module.exports)module.exports=api;
  else root.RQPlannerWorkflow=Object.freeze(api);
 })(typeof window==='undefined'?globalThis:window);

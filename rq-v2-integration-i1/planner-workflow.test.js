@@ -133,3 +133,55 @@ test('explicit snooze remains authoritative when a planner-created task is saved
  assert.match(html,/if\(t.dayplannerCreated&&!plannerFlow.hasExplicitHold\(t,now\)\)/);
  assert.match(html,/for\(const period of dpPeriods\)\{\s*const wakeAt=dpStamp\(sectionDate,period.start\)/);
 });
+
+test('Manage focus adds one today reference and never clones or reschedules the task',()=>{
+ const t={id:'focused',progress:3,frequency:'weekly',dayplannerSlots:[
+  {id:'old',date:'2026-12-29',period:'17:00',position:4},
+  {id:'future',date:'2026-12-31',period:'07:00',position:2}
+ ]};
+ const original=structuredClone(t);
+ assert.equal(flow.focusIntoToday(t,periods,'new',time('11:00')),periods[1]);
+ assert.deepEqual(t,{...original,dayplannerSlots:[...original.dayplannerSlots,{id:'new',date:'2026-12-30',period:'11:00',position:2}]});
+ const saved=JSON.stringify(t);
+ assert.equal(flow.focusIntoToday(t,periods,'duplicate',time('18:00')),null);
+ assert.equal(JSON.stringify(t),saved);
+ const restored=JSON.parse(saved);
+ assert.equal(flow.focusIntoToday(restored,periods,'reload',time('18:30')),null);
+ assert.deepEqual(restored,t);
+});
+
+test('Manage focus respects existing today placements, custom sections, gaps and the local day',()=>{
+ const existing=task('scheduled','2026-12-30','17:00'),before=JSON.stringify(existing);
+ assert.equal(flow.focusIntoToday(existing,periods,'new',time('08:00')),null);
+ assert.equal(JSON.stringify(existing),before);
+ const custom=[{start:'08:30',end:'10:30'},{start:'14:15',end:'18:45'}];
+ for(const [at,expected] of [['06:00','08:30'],['08:30','08:30'],['10:30','14:15'],['14:15','14:15'],['23:59','14:15']]){
+  const t={id:at};
+  flow.focusIntoToday(t,custom,'new',time(at));
+  assert.deepEqual(t.dayplannerSlots,[{id:'new',date:'2026-12-30',period:expected,position:0}]);
+ }
+ const completed={id:'done',done:true};
+ assert.equal(flow.focusIntoToday(completed,periods,'new',time('12:00')),null);
+ assert.equal(flow.focusIntoToday(completed,[],'new',time('12:00')),null);
+ assert.equal(completed.dayplannerSlots,undefined);
+});
+
+test('Manage focus actions and completion share the existing task mutation and Undo path',()=>{
+ const html=fs.readFileSync(__dirname+'/index.html','utf8');
+ const functions=['placeManageFocus','makeCurrentMission','focusAction','complete'].map(name=>html.split('\n').find(line=>line.startsWith('function '+name+'('))).join('\n');
+ const a={id:'a',title:'A',done:false},b={id:'b',title:'B',done:false};
+ const snapshots=[],saved=[],notices=[],tasks=[a,b];let n=0,credits=0;
+ const context={tasks,mode:'manage',primaryId:null,unattendedFocus:null,plannerFlow:{focusIntoToday:(t,p,id)=>flow.focusIntoToday(t,p,id,time('12:00'))},dpPeriods:periods,uid:()=>String(++n),change:fn=>{snapshots.push(JSON.stringify(tasks));fn();saved.push(JSON.stringify(tasks))},tell:s=>notices.push(s),setMode:m=>context.mode=m,requestAnimationFrame:()=>{},integrationGrant:()=>credits++,queueFocusGoldSync:()=>{}};
+ vm.createContext(context);vm.runInContext(functions,context);
+ context.focusAction(a,'other');
+ assert.equal(a.focus,true);assert.equal(context.primaryId,null);assert.equal(a.dayplannerSlots[0].period,'11:00');assert.equal(JSON.parse(snapshots[0])[0].dayplannerSlots,undefined);
+ assert.deepEqual(JSON.parse(saved[0])[0].dayplannerSlots,a.dayplannerSlots);
+ context.focusAction(a,'main');assert.equal(context.primaryId,a.id);assert.equal(a.dayplannerSlots.length,1);
+ context.focusAction(a,'remove');assert.equal(a.focus,false);assert.equal(a.dayplannerSlots.length,1);
+ context.makeCurrentMission(b);assert.equal(b.focus,true);assert.equal(b.dayplannerSlots[0].period,'11:00');assert.equal(context.mode,'focus');
+ context.complete(b,true);assert.equal(b.done,true);assert.equal(b.focus,false);assert.equal(b.dayplannerSlots.length,1);assert.equal(credits,1);
+ const outside={id:'outside',title:'Outside'};context.focusAction(outside,'main');assert.equal(outside.dayplannerSlots,undefined);
+ context.mode='manage';context.unattendedFocus={id:'active'};const blocked={id:'blocked'};context.focusAction(blocked,'main');assert.equal(blocked.dayplannerSlots,undefined);
+ assert.match(html,/quickFocus.onclick=\(\)=>\{change\(\(\)=>\{[^}]*placeManageFocus\(t\)/);
+ assert.match(html,/const wasFocused=t.focus;t.focus=\$\('editFocus'\).checked;[^}]*if\(!wasFocused\)placeManageFocus\(t\)/);
+});
