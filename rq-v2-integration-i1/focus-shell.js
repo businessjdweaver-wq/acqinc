@@ -9,6 +9,7 @@
   hint.id = 'fanHint';
   fan.querySelector('svg')?.remove();
   const paths = {
+    plannerTab:'M3 5h18v16H3zM3 10h18M7 3v4m10-4v4',
     focusTab:'M12 2a10 10 0 1 0 .01 0 M12 7a5 5 0 1 0 .01 0 M12 12h.1',
     manageTab:'M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13',
     playTab:'M5 6h14l3 12-2 2-5-4H9l-5 4-2-2z M6 11h4m-2-2v4m7-2h.1m2-2h.1',
@@ -21,7 +22,7 @@
   function icon(id) {
     return '<svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[id]+'"/></svg>';
   }
-  for(const id of ['focusTab','manageTab','playTab']) {
+  for(const id of ['plannerTab','focusTab','manageTab','playTab']) {
     byId(id).insertAdjacentHTML('afterbegin',icon(id));
   }
   // Positions in CSS pixels relative to the lower-left toggle.
@@ -166,12 +167,13 @@
   updateScene();
 
   function sync(){
-    const current = ['focus','manage','play'].find(id=>!byId(id).hidden);
+    const current = byId('dayplannerDialog').open ? 'planner' : ['focus','manage','play'].find(id=>!byId(id).hidden);
     document.body.dataset.screen = current || 'focus';
     document.querySelector('.rq-shell-title h1').textContent = current==='focus'?'Focus':'Relentless Quest';
-    for(const id of ['focus','manage','play'])byId(id+'Tab').setAttribute('aria-current',String(id===current));
+    for(const id of ['planner','focus','manage','play'])byId(id+'Tab').setAttribute('aria-current',String(id===current));
   }
   const observer = new MutationObserver(sync);
   for(const id of ['focus','manage','play'])observer.observe(byId(id),{attributes:true,attributeFilter:['hidden']});
+  observer.observe(byId('dayplannerDialog'),{attributes:true,attributeFilter:['open']});
   sync();
 })();

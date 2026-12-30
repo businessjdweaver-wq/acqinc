@@ -1,0 +1,51 @@
+/* Shared launch decisions: local calendar dates and configured section end times. */
+(function(root){
+ 'use strict';
+ const dateKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+ const stamp=(date,time)=>new Date(date+'T'+time+':00').getTime();
+ function overdue(tasks,periods,now=Date.now()){
+  return tasks.filter(t=>!t.done).flatMap(t=>(t.dayplannerSlots||[]).filter(slot=>{
+   const period=periods.find(p=>p.start===slot.period);
+   // Removed sections remain reviewable once their original start has passed.
+   return stamp(slot.date,period?.end||slot.period)<=now;
+  }).map(slot=>({taskId:t.id,slotId:slot.id,date:slot.date,period:slot.period})));
+ }
+ function destination(periods,now=Date.now()){
+  const today=dateKey(new Date(now));
+  const period=periods.find(p=>stamp(today,p.end)>now);
+  if(period)return {date:today,period:period.start};
+  const next=new Date(now);next.setDate(next.getDate()+1);
+  return {date:dateKey(next),period:periods[0].start};
+ }
+ function suggestions(tasks,now=Date.now()){
+  return tasks.filter(t=>!t.done&&!(Number(t.passiveUntil)>now)).slice().sort((a,b)=>{
+   const aDate=Date.parse(a.createdAt),bDate=Date.parse(b.createdAt);
+   // Undated legacy records predate newly timestamped captures.
+   const age=(Number.isFinite(aDate)?aDate:0)-(Number.isFinite(bDate)?bDate:0);
+   return age||(Number(a.order)||0)-(Number(b.order)||0);
+  });
+ }
+ function hasPlan(tasks,date){return tasks.some(t=>!t.done&&(t.dayplannerSlots||[]).some(s=>s.date===date));}
+ function stage(tasks,periods,now=Date.now()){
+  if(overdue(tasks,periods,now).length)return 'overdue';
+  return hasPlan(tasks,destination(periods,now).date)?'ready':'empty';
+ }
+ function shiftForward(task,periods,target,newSlotId,now=Date.now()){
+  if(task.done)return;
+  const ids=new Set(overdue([task],periods,now).map(s=>s.slotId));
+  task.dayplannerSlots=(task.dayplannerSlots||[]).filter(s=>!ids.has(s.id));
+  if(!task.dayplannerSlots.some(s=>s.date===target.date&&s.period===target.period))task.dayplannerSlots.push({id:newSlotId,...target,position:task.dayplannerSlots.length});
+  if(task.dayplannerCreated){const release=stamp(target.date,target.period);task.dayplannerReleaseAt=release>now?release:0;task.bucket=release>now?'waiting':'inbox';task.passiveUntil=release;task.passiveAcknowledged=false;}
+ }
+ async function saveBatch(items,{savePhoto,makeTask,publish,verify,backup}){
+  for(const item of items)await savePhoto(item.id,item.blob);
+  const captured=items.map(item=>makeTask(item.title.trim()||'Photographic reminder',item.id));
+  publish(captured);
+  verify(captured);
+  for(const task of captured){try{backup(task.id,task.title)}catch(error){/* Local save remains valid when the backup queue is unavailable. */}}
+  return captured;
+ }
+ const api={shiftForward,saveBatch,dateKey,overdue,destination,suggestions,hasPlan,stage,offerCapture:roll=>roll<0.1};
+ if(typeof module==='object'&&module.exports)module.exports=api;
+ else root.RQPlannerWorkflow=Object.freeze(api);
+})(typeof window==='undefined'?globalThis:window);
