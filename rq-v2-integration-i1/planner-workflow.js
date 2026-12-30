@@ -4,7 +4,7 @@
  const dateKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
  const stamp=(date,time)=>new Date(date+'T'+time+':00').getTime();
  function overdue(tasks,periods,now=Date.now()){
-  return tasks.filter(t=>!t.done).flatMap(t=>(t.dayplannerSlots||[]).filter(slot=>{
+  return tasks.filter(t=>!t.done&&!(Number(t.passiveUntil)>now)&&!(t.waitingOn&&!t.passiveUntil)).flatMap(t=>(t.dayplannerSlots||[]).filter(slot=>{
    const period=periods.find(p=>p.start===slot.period);
    // Removed sections remain reviewable once their original start has passed.
    return stamp(slot.date,period?.end||slot.period)<=now;

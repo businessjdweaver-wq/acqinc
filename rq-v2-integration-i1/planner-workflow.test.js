@@ -71,3 +71,23 @@ test('all inline application scripts compile and launch integration is present',
  assert.match(html,/view.onclick=\(\)=>plannerShowTask\(entry\)/);
  assert.match(html,/Complete with credit[\s\S]*?complete\(current\)/);
 });
+
+test('custom snoozes suppress overdue review until the exact wake time without losing slots',()=>{
+ const t=task('later','2026-12-29');t.passiveUntil=time('15:27');const before=JSON.stringify(t.dayplannerSlots);
+ assert.equal(flow.overdue([t],periods,time('15:26')).length,0);
+ assert.equal(flow.overdue([t],periods,time('15:27')).length,1);
+ assert.equal(JSON.stringify(t.dayplannerSlots),before);
+ t.passiveUntil=null;assert.equal(flow.overdue([t],periods,time('12:00')).length,1);
+ t.waitingOn='Delivery';assert.equal(flow.overdue([t],periods,time('12:00')).length,0);
+ t.passiveUntil=time('11:00');assert.equal(flow.overdue([t],periods,time('12:00')).length,1);
+});
+test('existing snooze action preserves credit flow, clears obsolete planner release, and resumes review',()=>{
+ const html=fs.readFileSync(__dirname+'/index.html','utf8');
+ const source=html.match(/function snoozeApply\(t,until,waiting\)\{.*?\}\n/)[0];
+ const t={...task('snooze'),dayplannerReleaseAt:time('07:00'),focus:true};let closed=false,claim;
+ const context={Date,primaryId:t.id,change:fn=>fn(),ticketQueue:(task,kind)=>claim=kind,$:()=>({close:()=>closed=true})};
+ vm.createContext(context);vm.runInContext(source,context);context.snoozeApply(t,time('16:15'),'');
+ assert.equal(t.passiveUntil,time('16:15'));assert.equal(t.dayplannerReleaseAt,0);assert.equal(t.focus,false);assert.equal(context.primaryId,null);assert.equal(claim,'snooze');assert.equal(closed,true);
+ assert.match(html,/Custom snooze…[\s\S]*?passiveStart\(current\)/);
+ assert.match(html,/\['afterPhotoDialog','editor','continueDialog','snoozeDialog'\].*addEventListener\('close'/);
+});
