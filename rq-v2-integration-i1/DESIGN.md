@@ -8,7 +8,7 @@ Use Helvetica with Arial and sans-serif fallbacks. Pair ivory text (#fff2d8) wit
 
 ## Layout and interaction
 
-- Use a continuous ivory Focus surface with fixed fern artwork. Tap elapsed time to toggle the large clock. Keep redemption separate. Opening the queue switches to the compact layout. Preserve the bottom tab bar and two-arc quick menu across Focus, Manage and Play. Keep other utilities in the header menu. No seasonal or weather variants. Use compact task rows in Manage.
+- Use a continuous ivory Focus surface with fixed fern artwork. Starting or resuming an active timer opens the fixed dark forest with the large ivory clock and collapses the queue. Pausing returns to the task-first layout. Tap elapsed time to toggle the large clock. Keep redemption separate. Opening the queue switches to the compact layout. Preserve the bottom tab bar and two-arc quick menu across Focus, Manage and Play. Keep other utilities in the header menu. No seasonal or weather variants. Use compact task rows in Manage.
 - In Play, lead with the illustrated path. Stack destinations on phones and show three columns from 760px. Keep descriptions and visible keyboard focus.
 - Keep the path banner out of party selection. Give roster cards depth, the shop a warm background and reward reveals a gold frame.
 - Aim for 44px primary touch targets. Preserve keyboard activation, existing links and dialog behavior. Keep feedback immediate without moving adjacent controls.
