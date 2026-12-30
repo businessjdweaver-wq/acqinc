@@ -308,7 +308,7 @@ function focusAction(t,placement='other'){if(unattendedFocus&&placement!=='remov
 function splitTask(t){if(t.structure!=='checklist'||(t.checklist||[]).length<2){tell('To split a task, first add at least two checklist bites in its editor.');return}const items=t.checklist;const cut=Number(prompt('Split after how many checklist items? (1–'+(items.length-1)+')',Math.floor(items.length/2)));if(!Number.isInteger(cut)||cut<1||cut>=items.length)return;const title=prompt('Name the new task',t.title+' — Part 2');if(!title?.trim())return;change(()=>{const next={...structuredClone(t),id:uid(),title:title.trim(),order:nextOrder(),checklist:items.slice(cut),focus:false,done:false,progress:0};t.checklist=items.slice(0,cut);tasks.push(next)},'Task split into two independent tasks. Undo available.')}
 function passiveReady(t){return !t.done&&Number(t.passiveUntil)>0&&Date.now()>=Number(t.passiveUntil)}
 function passiveUnacknowledged(t){return passiveReady(t)&&!t.passiveAcknowledged}
-let snoozeTaskId=null;function snoozeApply(t,until,waiting){change(()=>{t.passiveUntil=until;t.passiveAcknowledged=false;t.waitingOn=waiting||'';t.bucket=waiting&&!until?'waiting':t.bucket;t.focus=false;if(primaryId===t.id)primaryId=null},until?'⏳ Snoozed until '+new Date(until).toLocaleString(): '⏳ Waiting on '+waiting);ticketQueue(t,'snooze');$('snoozeDialog').close()}
+let snoozeTaskId=null;function snoozeApply(t,until,waiting){change(()=>{t.passiveUntil=until;t.dayplannerReleaseAt=0;t.passiveAcknowledged=false;t.waitingOn=waiting||'';t.bucket=waiting&&!until?'waiting':t.bucket;t.focus=false;if(primaryId===t.id)primaryId=null},until?'⏳ Snoozed until '+new Date(until).toLocaleString(): '⏳ Waiting on '+waiting);ticketQueue(t,'snooze');$('snoozeDialog').close()}
 function passiveStart(t){snoozeTaskId=t.id;$('snoozeTaskTitle').textContent=t.title;$('snoozeWaiting').value=t.waitingOn||'';$('snoozeDate').value='';$('snoozeTime').value='AM';$('snoozeExact').hidden=true;const presets=$('snoozePresets');presets.replaceChildren();for(const mins of [5,10,15,30,60,90,120,180,240,360,720]){const b=el('button','secondary',mins<60?mins+' min':mins/60+' hr');b.type='button';b.onclick=()=>snoozeApply(t,Date.now()+mins*60000,$('snoozeWaiting').value.trim());presets.append(b)}
 const tomorrow=el('button','secondary','Tomorrow · 8 AM');
 tomorrow.type='button';
@@ -1446,7 +1446,7 @@ function showLaunchFlow(){
  const stage=plannerFlow.stage(tasks,dpPeriods);workflowTouched=false;
  workflowDialog.replaceChildren();
  if(stage==='overdue'){
-  workflowDialog.append(el('h2','','Unfinished from earlier sections'),el('p','muted','Move these tasks forward, delete them, or complete them with the usual focus credit and rewards.'));
+  workflowDialog.append(el('h2','','Unfinished from earlier sections'),el('p','muted','Move these tasks forward, snooze until a custom date and time, delete them, or complete them with the usual focus credit and rewards.'));
   const target=plannerFlow.destination(dpPeriods);
   const targetLabel=target.date+' · '+(dpPeriods.find(p=>p.start===target.period)?.label||target.period);
   const overdue=plannerFlow.overdue(tasks,dpPeriods);
@@ -1457,6 +1457,7 @@ function showLaunchFlow(){
     const current=tasks.find(t=>t.id===taskId);if(!current||current.done){showLaunchFlow();return;}
     change(()=>plannerFlow.shiftForward(current,dpPeriods,target,uid()),'Task shifted forward.');plannerReload();showLaunchFlow();
    },row);
+   flowButton('Custom snooze…',()=>{const current=tasks.find(t=>t.id===taskId);if(current&&!current.done)passiveStart(current)},row);
    flowButton('Complete with credit',()=>{const current=tasks.find(t=>t.id===taskId);if(current&&!current.done)complete(current)},row);
    flowButton('Delete',()=>{const current=tasks.find(t=>t.id===taskId);if(current)remove(current);plannerReload();showLaunchFlow()},row);
    workflowDialog.append(row);
@@ -1494,7 +1495,7 @@ workflowDialog.addEventListener('input',()=>workflowTouched=true);
 workflowDialog.addEventListener('change',()=>workflowTouched=true);
 workflowDialog.addEventListener('cancel',e=>{e.preventDefault();launchDismissed=true;finishLaunchFlow()});
 // Completion can include several dialogs. Resume only after the usual flow closes.
-for(const id of ['afterPhotoDialog','editor','continueDialog'])$(id).addEventListener('close',()=>{plannerReload();if(launchPending)setTimeout(showLaunchFlow,0)});
+for(const id of ['afterPhotoDialog','editor','continueDialog','snoozeDialog'])$(id).addEventListener('close',()=>{plannerReload();if(launchPending)setTimeout(showLaunchFlow,0)});
 function batchDiscard(){if(batchBusy||batchAdding)return;if(batchItems.length&&!confirm('Discard these unsaved photographs and notes?'))return;for(const item of batchItems)URL.revokeObjectURL(item.url);batchItems=[];batchDialog.close()}
 function drawBatch(){
  batchDialog.replaceChildren();batchDialog.append(el('h2','','Capture a batch of stash items'),el('p','muted','Walk around and photograph anything that needs attention. Keep taking pictures, then add notes to the stack and save all to Stash / Inbox.'));
@@ -1536,7 +1537,7 @@ batchDialog.addEventListener('cancel',e=>{e.preventDefault();batchDiscard()});
 flowButton('Capture a batch of photos',()=>{$('stashDialog').close();openBatchStash()},$('stashChoices'));
 flowButton('Batch capture',()=>{if(dpDirty){dpSave();if(dpDirty)return;}openBatchStash()},$('dayplannerDialog').querySelector('.dp-actions'));
 $('plannerTab').onclick=dpOpen;
-document.addEventListener('rq-tasks-refreshed',()=>{plannerReload();if(launchPending&&!workflowTouched&&!$('afterPhotoDialog').open)showLaunchFlow()});
+document.addEventListener('rq-tasks-refreshed',()=>{plannerReload();if(launchPending&&!workflowTouched&&!$('afterPhotoDialog').open&&!$('snoozeDialog').open)showLaunchFlow()});
 // Once per page launch: camera returns and ordinary visibility changes do not reroll.
 $('dayplannerDialog').querySelector('h2').append(el('small','muted',' · '+RQRelease.version));
 setMode('manage');dpOpen();
