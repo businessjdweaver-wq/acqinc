@@ -13,3 +13,5 @@ Use Helvetica with Arial and sans-serif fallbacks. Pair ivory text (#fff2d8) wit
 - Keep the path banner out of party selection. Give roster cards depth, the shop a warm background and reward reveals a gold frame.
 - Aim for 44px primary touch targets. Preserve keyboard activation, existing links and dialog behavior. Keep feedback immediate without moving adjacent controls.
 - Run node tests/woodland-player.cjs from this directory after changes. Check the shared release marker and versioned stylesheet URL.
+
+In the power-card inbox, lead with subclass or role, then first name and card counts. Separate rows with thin rules. The sprite opens a full-size preview independently of the power disclosure.

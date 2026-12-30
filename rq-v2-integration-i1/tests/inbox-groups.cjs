@@ -23,3 +23,25 @@ assert.equal(group([],null,catalog).length,0);
 assert.equal(cards.map(c=>c.id).join(),'1,2,3,4,5');
 assert.ok(html.includes('row.append(compact)')&&html.includes('compact.dataset.cardId=c.id'));
 console.log('Inbox grouping, mixed timestamps, pending reveal, consumption and source order passed');
+
+const nodes={};
+const element=tag=>({tag,dataset:{},children:[],style:{setProperty(){}},setAttribute(){},
+ append(child){this.children.push(child)},replaceChildren(child){this.children=[child]},
+ showModal(){this.open=true},lastElementChild:{append(){}}});
+const renderer=vm.runInNewContext(html.slice(html.indexOf('function rqInboxRow'),html.indexOf('function draw(){',html.indexOf('function rqInboxRow')))+';rqInboxRow',{
+ document:{createElement:element},$:id=>nodes[id]??=element(id),
+ C:[{name:'Merrix Duran · Wild Magic Sorcerer',cardTitle:'Wild Magic Sorcerer'}],
+ safe:s=>s,rqImage:(m,face)=>({face}),rqColors:['red'],RQCharacterCatalog:{tileColorNames:['red']}
+});
+for(const expanded of [false,true]){
+ const {entry,row}=renderer({key:'0',cards:[{}],colors:new Map([[0,1]])},[],1,new Set(expanded?['0']:[]));
+ const [portrait,details]=entry.children;
+ assert.equal(details,row);
+ assert.match(row.children[0].innerHTML,/<strong>Wild Magic Sorcerer<\/strong><small>Merrix · 1 card/);
+ portrait.onclick();
+ assert.equal(row.open,expanded);
+ assert.equal(nodes.inboxZoom.open,true);
+ assert.equal(nodes.inboxZoomName.textContent,'Merrix Duran');
+ assert.equal(nodes.inboxZoomArt.children[0].face,false);
+}
+console.log('Subclass and independent zoom passed');
