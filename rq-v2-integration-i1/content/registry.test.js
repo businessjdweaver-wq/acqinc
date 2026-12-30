@@ -210,6 +210,7 @@ test('monster effect catalog accepts valid specimens and rejects unsupported par
   const record=structuredClone(require('./enemy-parties/sandbox-rotting-grove.json'));
   const registry={schemaVersion:1,entries:[{id:record.id,kind:record.kind,path:'enemy-parties/'+record.id+'.json'}]};
   const cases=[
+    ...require('../canonical-rank-one-enemy-powers.js').kits.iris.filter(p=>p.effect.startsWith('chronophage-')).map(({name,color,cost,...effect})=>effect),
     {effect:'constellation',shape:'archer',amount:4},{effect:'mycelial-network',amount:3,cap:2},
     {effect:'spore-slumber',duration:3},{effect:'spore-bloom'},
     {effect:'patron-bargain',benefit:4},{effect:'patron-hellfire',amount:8,bonus:4},
@@ -277,6 +278,8 @@ test('monster effect catalog accepts valid specimens and rejects unsupported par
     assert.throws(()=>loadRegistry(registry,()=>record,approvedSprites),/unknown field "script"/);
   }
   const invalidEffects=[
+    {effect:'chronophage-reversal',percent:101},
+    {effect:'chronophage-steal',amount:0},
     {effect:'recurring',payload:'damage',targetPolicy:'fixed',amount:2,duration:9},
     {effect:'delayed',payload:'delayed',targetPolicy:'fixed',amount:2,duration:1},
     {effect:'tile-pattern',operation:'propagate',pattern:'cross',count:4,eligibility:'hero-special'},

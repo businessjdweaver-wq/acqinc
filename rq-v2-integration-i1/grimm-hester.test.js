@@ -21,21 +21,21 @@ test('Grimm and Hester have two-star level-100 HP and all four mastery levels', 
     const png = fs.readFileSync(path.join(__dirname, 'assets/sprites/clean', 'rqv2-' + hero.spriteKey + '-idle.png'));
     assert.equal(png[25], 6); // RGBA
   }
-  assert.deepEqual(grimm.powers[1][5], { costs: [6, 6, 6, 5], sacrifice: 24, heal: [16, 20, 24, 28] });
+  assert.deepEqual(grimm.powers[1][5], { costs: [6, 6, 6, 5], sacrifice: 24, heal: [32, 40, 48, 56] });
 });
 
 test('Crimson Trail strength and countdown duration follow mastery, with a cap', () => {
-  const { duration, bonus, cap } = grimm.powers[0][5];
-  assert.deepEqual(duration, [3, 3, 4, 4]);
-  assert.deepEqual(bonus.map((value, i) => matchMultiplier({ bonus: value, cap: cap[i] }, 10)), [1.2, 1.3, 1.3, 1.4]);
-  assert.deepEqual(bonus.map((value, i) => matchMultiplier({ bonus: value, cap: cap[i] }, 30)), [1.3, 1.45, 1.45, 1.6]);
+  const { duration, baseBonus, bonus, cap } = grimm.powers[0][5];
+  assert.deepEqual(duration, [3, 4, 4, 5]);
+  assert.deepEqual(bonus.map((value, i) => matchMultiplier({ baseBonus: baseBonus[i], bonus: value, cap: cap[i] }, 10)), [1.5, 1.65, 1.8, 2]);
+  assert.deepEqual(bonus.map((value, i) => matchMultiplier({ baseBonus: baseBonus[i], bonus: value, cap: cap[i] }, 30)), [1.65, 1.85, 2.05, 2.3]);
   assert.equal(matchMultiplier(null, 30), 1);
 });
 
 test('Bleed Out follows a linked owner or the current front for a team tile', () => {
   const { damage, conversions } = grimm.powers[2][5];
-  assert.deepEqual(damage, [4, 6, 8, 10]);
-  assert.deepEqual(conversions, [1, 1, 2, 2]);
+  assert.deepEqual(damage, [5, 7, 9, 12]);
+  assert.deepEqual(conversions, [2, 2, 3, 4]);
   assert.equal(bleedTarget({ linkedEnemy: 1 }, () => true, 0), 1);
   assert.equal(bleedTarget({ linkedEnemy: 1 }, () => false, 0), undefined);
   assert.equal(bleedTarget({ linkedEnemy: null }, () => true, 0), 0);
@@ -58,23 +58,17 @@ test('Woven Life distributes only the reduced total over living recipients', () 
 test('Leafspeech obeys range and cap while honoring locks and fortification', () => {
   const { range, percent, cap } = hester.powers[1][5];
   const tiles = Array.from({ length: 8 }, (_, r) => ({ r, c: 1, v: 2 }));
-  for (const [rank, expected] of [2, 3, 4, 6].entries()) {
+  for (const [rank, expected] of [2, 3, 4, 4].entries()) {
     const chosen = leafspeechSelection(tiles, tiles[7], range[rank], percent[rank], cap[rank], () => 0);
     assert.equal(chosen.length, expected);
     assert.ok(chosen.every(tile => tile.r >= 7 - range[rank] && tile.r < 7));
   }
-  const special = { r: 5, c: 1, v: 4, locked: true, effectFortified: true, special: 'attack', specialOwner: 'enemy', specialStrength: 2, linkedEnemy: 0 };
-  const ally = { r: 5, c: 1, v: 2, special: 'attack', specialOwner: 'player' };
-  assert.deepEqual(leafspeechSelection([special, ally], tiles[7], 4, 50, 2, () => 0), [special]);
+  const special = { r: 5, c: 1, v: 2, locked: true, effectFortified: true, special: 'attack', specialOwner: 'enemy', specialStrength: 2, linkedEnemy: 0, bleedOut: { introducedLock: true } };
+  const green = { r: 6, c: 1, v: 4 };
+  assert.deepEqual(leafspeechSelection([green, special], tiles[7], 4, 50, 2, () => 0), [special]);
+  const before = structuredClone(special);
   convertLeafspeech(special);
-  assert.equal(special.locked, true);
-  assert.equal(special.effectFortified, true);
-  assert.equal(special.special, null);
-  assert.equal(special.linkedEnemy, null);
-  const bleeding = { ...special, special: 'attack', specialOwner: 'enemy', bleedOut: {} };
-  convertLeafspeech(bleeding);
-  assert.equal(bleeding.locked, false);
-  assert.equal(bleeding.bleedOut, undefined);
+  assert.deepEqual(special, { ...before, v: 4 });
 });
 
 test('Withering Blight uses the actual floored reduction and preserves other energy', () => {
@@ -138,6 +132,8 @@ test('Bleed Out clears only its own lock after restore or Leafspeech', () => {
   const lockedSpecial = { special: 'attack', specialOwner: 'enemy', locked: true,
     effectFortified: true, bleedOut: { introducedLock: false } };
   convertLeafspeech(lockedSpecial);
+  assert.deepEqual(lockedSpecial.bleedOut, { introducedLock: false });
+  clearBleedOut(lockedSpecial);
   assert.equal(lockedSpecial.locked, true);
   assert.equal(lockedSpecial.effectFortified, true);
   assert.equal(lockedSpecial.bleedOut, undefined);
@@ -151,16 +147,14 @@ test('Leafspeech excludes the anchor, lower rows, other columns and out-of-range
   assert.deepEqual(leafspeechCandidates(tiles, { r: 0, c: 3 }, 7), []);
 });
 
-test('enemy Leafspeech targets player specials and preserves monster specials',()=>{
- const {leafspeechSelection,convertLeafspeech}=require('./grimm-hester.js');
+test('enemy Leafspeech recolors both sides without stripping special effects',()=>{
  const anchor={r:4,c:0,v:2};
- const hero={r:3,c:0,v:4,special:'attack',specialOwner:'player',specialStrength:3};
- const monster={r:2,c:0,v:2,special:'defense',specialOwner:'enemy',specialStrength:3};
- assert.deepEqual(leafspeechSelection([hero,monster],anchor,4,50,2,()=>0,'player'),[hero]);
- convertLeafspeech(hero,'player');
- assert.equal(hero.special,null);
- assert.equal(hero.v,4);
- assert.equal(monster.special,'defense');
+ const tiles=['player','enemy'].map((specialOwner,i)=>({r:3-i,c:0,v:1+i,special:'attack',specialOwner,specialStrength:3}));
+ const before=structuredClone(tiles);
+ const selected=leafspeechSelection(tiles,anchor,4,100,2,()=>0,'player');
+ assert.deepEqual(selected,tiles);
+ for(const tile of selected)convertLeafspeech(tile,'player');
+ assert.deepEqual(tiles,before.map(tile=>({...tile,v:4})));
 });
 
 test('Bleed Out recognizes a minion countdown and uses its linked owner', () => {
