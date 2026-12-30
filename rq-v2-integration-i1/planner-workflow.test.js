@@ -85,9 +85,51 @@ test('existing snooze action preserves credit flow, clears obsolete planner rele
  const html=fs.readFileSync(__dirname+'/index.html','utf8');
  const source=html.match(/function snoozeApply\(t,until,waiting\)\{.*?\}\n/)[0];
  const t={...task('snooze'),dayplannerReleaseAt:time('07:00'),focus:true};let closed=false,claim;
- const context={Date,primaryId:t.id,change:fn=>fn(),ticketQueue:(task,kind)=>claim=kind,$:()=>({close:()=>closed=true})};
+ const clock=class extends Date{static now(){return time('08:00')}};
+ const context={Date:clock,plannerFlow:flow,dpPeriods:periods,uid:()=> 'new-slot',primaryId:t.id,change:fn=>fn(),ticketQueue:(task,kind)=>claim=kind,$:()=>({close:()=>closed=true})};
  vm.createContext(context);vm.runInContext(source,context);context.snoozeApply(t,time('16:15'),'');
- assert.equal(t.passiveUntil,time('16:15'));assert.equal(t.dayplannerReleaseAt,0);assert.equal(t.focus,false);assert.equal(context.primaryId,null);assert.equal(claim,'snooze');assert.equal(closed,true);
+ assert.equal(t.passiveUntil,time('16:15'));assert.equal(t.dayplannerSlots[0].period,'11:00');assert.equal(t.dayplannerReleaseAt,0);assert.equal(t.focus,false);assert.equal(context.primaryId,null);assert.equal(claim,'snooze');assert.equal(closed,true);
  assert.match(html,/Custom snooze…[\s\S]*?passiveStart\(current\)/);
  assert.match(html,/\['afterPhotoDialog','editor','continueDialog','snoozeDialog'\].*addEventListener\('close'/);
+});
+
+test('same-day snooze inserts a reference on an unplanned task without changing task metadata',()=>{
+ const t={id:'a',frequency:'daily',priority:'high',progress:3};
+ assert.equal(flow.snoozeIntoSection(t,periods,time('11:00'),'slot',time('08:00')),periods[1]);
+ assert.deepEqual(t,{id:'a',frequency:'daily',priority:'high',progress:3,dayplannerSlots:[{id:'slot',date:'2026-12-30',period:'11:00',position:0}]});
+});
+test('snooze moves old and same-day occurrences, removes duplicates and preserves future plans',()=>{
+ const t=task('a','2026-12-29');
+ t.dayplannerSlots.push({id:'morning',date:'2026-12-30',period:'07:00'},
+  {id:'target',date:'2026-12-30',period:'11:00',position:2},
+  {id:'duplicate',date:'2026-12-30',period:'11:00'},
+  {id:'future',date:'2026-12-31',period:'17:00',position:7});
+ flow.snoozeIntoSection(t,periods,time('11:00'),'unused',time('08:00'));
+ assert.deepEqual(t.dayplannerSlots,[{id:'future',date:'2026-12-31',period:'17:00',position:7},{id:'target',date:'2026-12-30',period:'11:00',position:2}]);
+ flow.snoozeIntoSection(t,periods,time('17:00'),'unused',time('09:00'));
+ assert.equal(t.dayplannerSlots.length,2);
+ assert.equal(t.dayplannerSlots[1].id,'target');assert.equal(t.dayplannerSlots[1].period,'17:00');
+ assert.equal(flow.overdue([t],periods,time('17:00')).length,0);
+});
+test('custom section boundaries, gaps, future dates and prerequisite holds preserve existing behavior',()=>{
+ const custom=[{start:'08:30',end:'10:30'},{start:'14:15',end:'18:45'}];
+ const now=time('07:00'),t=task('a'),before=JSON.stringify(t);
+ for(const wake of [time('06:00'),time('10:30'),time('12:00'),time('18:45'),new Date('2026-12-31T14:15:00').getTime(),null]){
+  assert.equal(flow.snoozeIntoSection(t,custom,wake,'new',now),null);assert.equal(JSON.stringify(t),before);
+ }
+ assert.equal(flow.snoozeSection(custom,time('14:15'),now),custom[1]);
+ assert.equal(flow.snoozeSection(custom,time('18:44'),now),custom[1]);
+ t.done=true;assert.equal(flow.snoozeIntoSection(t,custom,time('14:15'),'new',now),null);
+});
+test('explicit snooze remains authoritative when a planner-created task is saved later',()=>{
+ const t={dayplannerCreated:true,dayplannerReleaseAt:0,passiveUntil:time('16:15')};
+ assert.equal(flow.hasExplicitHold(t,time('12:00')),true);
+ assert.equal(flow.hasExplicitHold(t,time('16:15')),false);
+ t.dayplannerReleaseAt=time('17:00');
+ assert.equal(flow.hasExplicitHold(t,time('12:00')),false);
+ t.dayplannerReleaseAt=0;t.passiveUntil=null;t.waitingOn='Delivery';
+ assert.equal(flow.hasExplicitHold(t,time('12:00')),true);
+ const html=fs.readFileSync(__dirname+'/index.html','utf8');
+ assert.match(html,/if\(t.dayplannerCreated&&!plannerFlow.hasExplicitHold\(t,now\)\)/);
+ assert.match(html,/for\(const period of dpPeriods\)\{\s*const wakeAt=dpStamp\(sectionDate,period.start\)/);
 });
