@@ -48,3 +48,22 @@ vm.runInNewContext(read('release.js'),{document,window,URL,location:{origin:'htt
 assert.equal(marker.textContent,window.RQRelease.version);
 assert.ok(window.RQRelease.url('focus-shell.css').endsWith('build='+marker.textContent));
 console.log('Focus shell, pointer targets and build marker passed',marker.textContent);
+
+// Execute the actual timer lifecycle functions using isolated task and DOM stubs.
+const timerSource=html.slice(html.indexOf('function stopTimer(){'),html.indexOf("$('leaveTimedFocus').onclick="));
+const state=new Set(),bodyState=new Set(),sessions=[],queue={open:true},leave={hidden:true};
+const classList=s=>({add:k=>s.add(k),remove:k=>s.delete(k)});
+const elements={focus:{classList:classList(state)},queue,leaveTimedFocus:leave};
+const task={id:'task',focus:true,difficulty:'medium'};
+const context={tasks:[task],primaryId:'task',unattendedFocus:null,timerActive:null,focusSessions:sessions,
+ rates:{medium:15},crypto:{randomUUID:()=> 'session'},document:{body:{classList:classList(bodyState)}},
+ $:id=>elements[id],setMode:m=>assert.equal(m,'focus'),window:{scrollTo(){}},persist(){},tell(){},updateTimerDisplay(){}};
+vm.createContext(context);vm.runInContext(timerSource,context);
+context.toggleTimer('task');
+assert.ok(state.has('large-clock'));assert.equal(queue.open,false);assert.ok(bodyState.has('timer-live'));assert.equal(leave.hidden,false);
+context.timerActive.start-=2000;context.toggleTimer('task');
+assert.equal(context.timerActive,null);assert.ok(!state.has('large-clock'));assert.ok(!bodyState.has('timer-live'));assert.equal(leave.hidden,true);assert.equal(sessions.length,1);assert.ok(sessions[0].ms>=2000);
+queue.open=true;context.toggleTimer('task');assert.ok(state.has('large-clock'));assert.equal(queue.open,false);
+context.stopTimer();assert.ok(!state.has('large-clock'));
+assert.match(css,/focus\.large-clock[^{}]*::after\s*\{[^{}]*focus-forest-596\.webp/);
+console.log('Start, pause, resume and stop update forest layout and preserve recorded session.');
