@@ -249,6 +249,8 @@ const advancedMonsterEffects = {
   'corvin-traps': {count:[1,8],duration:[1,8],damage:[1,100]},
   'corvin-vanish': {duration:[1,8],evasion:[1,100]},
   'corvin-echo': {delay:[1,8],stun:[1,8]},
+  'chronophage-reversal': {percent:[1,100]},
+  'chronophage-steal': {amount:[1,8]},
   'iris-rewrite': {rounds:[1,4]},
   'iris-lengthen': {ticks:[1,4]},
   'iris-stop-time': {duration:[1,8]},

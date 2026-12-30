@@ -28,7 +28,7 @@ const characters=[
 ,{name:'Seren · Twilight Cleric',icon:'🌙',background:'Acolyte',max:103,powers:[
  ['Moonlit Benediction',2,6,'Heal a wounded ally; at higher levels revive an unconscious ally.','twilight-heal',{healingProfile:{amounts:[24,36,44,56],revive:[0,0,20,35]}}],
  ['Sanctuary at Dusk',6,7,'Create protective defense tiles, fortified at level four.','twilight-sanctuary'],
- ['Twilight Absolution',3,5,'Purify minion countdowns, locks, hostile fortification and enemy special strength.','twilight-absolution']]}
+ ['Twilight Absolution',3,5,'Purify minion countdowns, enemy spores and fungal network anchors, locks, hostile fortification and enemy special strength.','twilight-absolution']]}
 ,{name:'Morrow · Fungus Druid',icon:'🍄',background:'Hermit',max:95,powers:[
  ['Mycelial Network',4,6,'Grow a capped healing network; recasting strengthens existing network healing by 50% without removing tiles.','mycelial-network'],
  ['Spore of Slumber',3,6,'Plant a delayed spore that cascades stun through enemies.','spore-slumber'],
@@ -115,7 +115,9 @@ const characterLevelProgress=(archetype,level)=>{
  return Math.max(0,Math.min(maximum,Math.floor(Number(level)||base)-base));
 };
 // Rank sets the baseline; card mastery and character progression are independent.
-const characterDamageMultiplier=(archetype,level)=>characterBaseLevel(archetype)===200?threeStar.scale(200+characterLevelProgress(archetype,level)):1+characterLevelProgress(archetype,level)*(Number(archetype)>=6?0.005:0.002);
+// One-star adventures reward earned levels with +60% HP and match damage at Lv 100.
+const oneStarGrowthPerLevel=0.60/99;
+const characterDamageMultiplier=(archetype,level)=>characterBaseLevel(archetype)===200?threeStar.scale(200+characterLevelProgress(archetype,level)):1+characterLevelProgress(archetype,level)*(characterBaseLevel(archetype)===1?oneStarGrowthPerLevel:0.005);
 const characterColorStrength=(archetype,level,color,isNatural,powerLevel=0)=>{
  const twoStar=Number(archetype)>=6;
  const base=isNatural?(twoStar?15:10):(twoStar?4:2);
@@ -123,10 +125,12 @@ const characterColorStrength=(archetype,level,color,isNatural,powerLevel=0)=>{
  if(characterBaseLevel(archetype)===200)return threeStar.output(base,200+characterLevelProgress(archetype,level),powerLevel||1);
  return base*mastery*characterDamageMultiplier(archetype,level);
 };
-const characterMaxHp=(character,archetype,level)=>Math.round(character.max*(1+characterLevelProgress(archetype,level)*0.0025));
+const characterMaxHp=(character,archetype,level)=>Math.round(character.max*(1+characterLevelProgress(archetype,level)*(characterBaseLevel(archetype)===1?oneStarGrowthPerLevel:0.0025)));
 const tileColors=['#d94d57','#d8ad3c','#388bdc','#8b5fc8','#35a579','#748095','#f0e6ca'];
 const tileColorNames=['red','yellow','blue','purple','green','gray','ivory'];
 if(threeStar)characters.push(...threeStar.roster.map(record=>threeStar.character(record,tileColorNames)));
+// Match damage historically uses 2 damage at strength 10. Keep internal strength separate from HP damage.
+const tileDamageFromStrength = strength => strength / 5;
 function characterCombatStrengths(character, member) {
  const powers=character.powers;
  return tileColorNames.map((_,color)=>{
@@ -136,6 +140,9 @@ function characterCombatStrengths(character, member) {
   const rank=slot<0?0:Math.max(1,Math.min(4,Number(member.powerLevels?.[slot])||1));
   return characterColorStrength(member.archetype,member.level,color,natural,rank);
  });
+}
+function characterTileDamage(character, member) {
+ return characterCombatStrengths(character, member).map(tileDamageFromStrength);
 }
 function grimmHesterPowerDetail(power,level){
  const n=level-1,p=power?.[5];
@@ -152,5 +159,5 @@ function grimmHesterPowerDetail(power,level){
 function fleetFootDetail(power,level){
  return 'At '+power[5].threshold[level-1]+' or more white energy, Kestrel stays in the rear rank. Passively maintains up to five Attack tiles without spending energy. They fade when white energy drops below the threshold.';
 }
-return{characters,fleetFootDetail,grimmHesterPowerDetail,tileColors,tileColorNames,characterCombatStrengths,characterBaseLevel,characterLevelCap,characterLevelProgress,characterDamageMultiplier,characterColorStrength,characterMaxHp,defaultSelection:[0,1,2],storageKey:'rq-v2-character-selection-v1'};
+return{characters,fleetFootDetail,grimmHesterPowerDetail,tileColors,tileColorNames,characterCombatStrengths,characterTileDamage,tileDamageFromStrength,characterBaseLevel,characterLevelCap,characterLevelProgress,characterDamageMultiplier,characterColorStrength,characterMaxHp,defaultSelection:[0,1,2],storageKey:'rq-v2-character-selection-v1'};
 });

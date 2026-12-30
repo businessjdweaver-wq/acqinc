@@ -15,6 +15,8 @@ Effort: Medium - Bounded change with integration work.
 Integration owner: Codex; no delegated workers.
 Verification: Node planner regression tests, inline script syntax compilation, existing Node suites, tools/check-build-version.js. Owner checks mobile camera, modal layout, and the visible build marker on device.
 Approval: Implementation authorized by user. No production data mutations or deployment requested.
-Build: I1.16.585.
+Build: I1.16.605 (integrated with main I1.16.604 before publication).
 
 Verification result: 10 new planner/capture tests pass, inline JavaScript syntax compiles, and all 13 entry points pass the canonical build-marker check. Full Node run: 245 tests, 214 passed, 31 failed. The unchanged pre-task source reproduced the identical 31 failure names (235 tests, 204 passed). Failures concern existing combat, character powers, sprite assets, and camera geometry. Browser/device checks were not performed, per AGENTS.md.
+
+Publication integration: retained main's Settings/economy changes and adapted the new phone navigation to include Dayplanner. Release increased to I1.16.605. Planner tests plus required CI suites: 40/40 pass. Content registry and all 13 build markers pass. Broad suite: 292 tests, 250 pass, 42 fail; unchanged main I1.16.604 reproduces all 42 failures.
