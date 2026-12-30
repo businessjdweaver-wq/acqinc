@@ -24,7 +24,11 @@ function node(id){
 const get=id=>{assert.ok(html.includes('id="'+id+'"'),id);if(!nodes.has(id))nodes.set(id,node(id));return nodes.get(id)};
 const document={body:node('body'),getElementById:get,createElement:node,querySelector:()=>node('title'),addEventListener(){}};
 document.body.children.push(get('focus'));
-vm.runInNewContext(read('focus-shell.js'),{document,window:{addEventListener(){}},setInterval(){},MutationObserver:class{observe(){}}});
+let refreshScene;
+const primary=get('primary');
+let taskId='task-0';
+primary.querySelector=()=>taskId?{dataset:{id:taskId}}:null;
+vm.runInNewContext(read('focus-shell.js'),{document,window:{addEventListener(){}},setInterval(){},MutationObserver:class{constructor(callback){this.callback=callback}observe(target){if(target===primary)refreshScene=this.callback}}});
 const plus=get('quickToggle'),fan=get('quickActions');
 const event=(x=0,y=0)=>({clientX:x,clientY:y,pointerId:1,isPrimary:true,button:0,preventDefault(){}});
 const tap=()=>{plus.onpointerdown(event());plus.onpointerup(event())};
@@ -67,3 +71,25 @@ queue.open=true;context.toggleTimer('task');assert.ok(state.has('large-clock'));
 context.stopTimer();assert.ok(!state.has('large-clock'));
 assert.match(css,/focus\.large-clock[^{}]*::after\s*\{[^{}]*focus-forest-596\.webp/);
 console.log('Start, pause, resume and stop update forest layout and preserve recorded session.');
+
+const names=["mira","lark","sable","bran","tobin","nessa"];
+let previous;
+for(let cycle=0;cycle<12;cycle++){
+ const seen=new Set();
+ for(let i=0;i<6;i++){
+   taskId='task-'+(cycle*6+i);
+   refreshScene();
+   const scene=primary.dataset.scene;
+   assert.ok(names.includes(scene));
+   assert.notEqual(scene,previous);
+   assert.ok(css.includes('data-scene="'+scene+'"'));
+   assert.ok(css.includes('assets/focus-'+scene+'-597.png'));
+   refreshScene();
+   assert.equal(primary.dataset.scene,scene);
+   previous=scene;
+   seen.add(scene);
+ }
+ assert.equal(seen.size,6);
+}
+taskId=null;refreshScene();assert.equal(primary.dataset.scene,previous);
+console.log('All six scenes rotate once per cycle and remain stable on redraw.');
