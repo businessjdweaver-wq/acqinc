@@ -15,7 +15,7 @@ test('Turncoat changes ownership without removing fortification and repaints',as
  for(const special of ['attack','defense'])for(const effectFortified of [true,false]){
   const t={special,specialOwner:'enemy',specialStrength:2,effectFortified};
   let paints=0;
-  await vm.runInNewContext('(async()=>{'+capture+'})()', {t,lv:4,x:{resolveMatches:true},say(){},paint(tile){assert.equal(tile,t);assert.equal(tile.specialOwner,'player');paints++;}});
+  await vm.runInNewContext('(async()=>{'+capture+'})()', {window:{},t,lv:4,x:{resolveMatches:true},say(){},paint(tile){assert.equal(tile,t);assert.equal(tile.specialOwner,'player');paints++;}});
   assert.equal(t.special,special);assert.equal(t.specialStrength,5);assert.equal(t.effectFortified,effectFortified);assert.equal(paints,1);
  }
 });

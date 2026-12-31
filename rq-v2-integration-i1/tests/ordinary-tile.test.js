@@ -10,13 +10,13 @@ const html=fs.readFileSync(require.resolve('../combat49.html'),'utf8');
 function combat(tiles){
  const ctx=vm.createContext({
   tiles,RQOrdinaryTile:ordinary,ORDINARY_COLOR_COUNT:7,alchemistBurns:new Map(),
-  smokeTileRules:true,rnd:()=>0,paint(){},say(){},banner(){},animateFleetDagger(){},
+  smokeTileRules:true,rnd:()=>0,paint(){},say(){},banner(){},window:{},cueAttackTile(){},
   specialNames:{attack:'Attack'},rearHero:()=>0,ended:false,isEquipped:()=>true,
   targetable:()=>true,level:()=>1,energy:[10],
-  party:[{powers:[['Fleet Foot',0,null,null,'kestrel-fleet',{threshold:[1]}]]}]
+  party:[{powers:[['Fleet Foot',0,null,null,'kestrel-fleet',{threshold:[1],strength:[2]}]]}]
  });
  for(const name of ['ordinaryNewHeroTile','fleetFootTileEligible','clearFleetFootTiles',
-  'syncFleetFootPassive','spawnSpecial','mycelialEligible','sporeTargetEligible',
+  'syncFleetFootPassive','placeFleetFootTiles','spawnSpecial','mycelialEligible','sporeTargetEligible',
   'echoEligible','monsterTileEligible','tileEffect','isAshenFire','shieldPlacementEligible']){
   const start=html.indexOf('function '+name+'(');
   assert.ok(start>=0,name);
