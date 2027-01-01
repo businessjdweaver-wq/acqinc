@@ -262,14 +262,50 @@ function spcCloudEnabled(){
   try { return !window.SPC_LOCAL_ONLY && localStorage.getItem('spc_cloud_paused') !== '1'; }
   catch (_) { return !window.SPC_LOCAL_ONLY; }
 }
+const SPC_GUARD_RESUME_KEY = 'spc_guard_backup_key';
+let spcGuardBackupKey = null;
+function spcUseLocalAutosave() {
+  return !!window.SPC_LOCAL_ONLY || spcCloudGuard.blocked;
+}
+function spcBlockCloud() {
+  spcCloudGuard.blocked = true;
+  spcCloudStatus();
+  if (typeof saveTimer4c !== 'undefined') {
+    if (saveTimer4c != null) clearTimeout(saveTimer4c);
+    if (encounterFocusIdleSave != null) {
+      if (typeof cancelIdleCallback === 'function') cancelIdleCallback(encounterFocusIdleSave);
+      else clearTimeout(encounterFocusIdleSave);
+      encounterFocusIdleSave = null;
+    }
+    for (const key of ['arcSaveTimer', 'campaignSaveTimer']) {
+      if (sessionState[key] != null) clearTimeout(sessionState[key]);
+      sessionState[key] = null;
+    }
+    spcScheduleLocalSnapshot();
+  }
+}
 function spcCloudStatus(){
   const el=document.getElementById('spc-cloud-status');
   if(el) el.textContent = spcCloudGuard.blocked ? 'Cloud: safety limit reached' : spcCloudEnabled() ? 'Cloud: enabled (guarded)' : 'Cloud: paused';
   const btn=document.getElementById('spc-cloud-toggle');
-  if(btn) btn.textContent=spcCloudEnabled()?'Pause cloud':'Reconnect cloud';
+  if(btn) btn.textContent=spcCloudEnabled()&&!spcCloudGuard.blocked?'Pause cloud':'Reconnect cloud';
 }
-function spcToggleCloud(){
-  if(spcCloudEnabled()){
+async function spcToggleCloud(){
+  if (spcCloudGuard.blocked && sessionState.currentSessionId) {
+    const sessionId = String(sessionState.currentSessionId);
+    if (!(await spcWriteLocalSnapshot())) {
+      alert('Local save failed. Export Offline JSON from the current tab before reconnecting.');
+      return;
+    }
+    // A successful write may only have saved an earlier generation. Keep the
+    // recovery pointer and the current canvas until all visible edits are durable.
+    if (loadingSession || String(sessionState.currentSessionId) !== sessionId ||
+        spcLocalSavedStamp !== spcLocalStamp()) {
+      alert('The canvas changed while saving. Stay on this tab and try reconnecting once the latest changes are saved locally.');
+      return;
+    }
+  }
+  if(spcCloudEnabled()&&!spcCloudGuard.blocked){
     try{localStorage.setItem('spc_cloud_paused','1');}catch(_){}
     window.SPC_SUPABASE_OFFLINE=true;
     // Reload into local-only mode, preserving offline backups; no silent upload.
@@ -279,6 +315,7 @@ function spcToggleCloud(){
   }
   if(!confirm('Reconnect to Supabase? Export an offline JSON backup first. This will reload the app and allow bounded cloud requests. Local changes are NOT automatically merged into cloud data.'))return;
   try{localStorage.removeItem('spc_cloud_paused');localStorage.removeItem('spc_local_only_enabled');}catch(_){}
+  try { sessionStorage.removeItem(SPC_GUARD_RESUME_KEY); } catch (_) {}
   window.SPC_LOCAL_ONLY=false;spcCloudGuard.blocked=false;spcCloudGuard.requests=0;spcCloudGuard.bytes=0;
   location.reload();
 }
@@ -286,7 +323,7 @@ window.spcToggleCloud=spcToggleCloud;
 window.addEventListener('DOMContentLoaded',spcCloudStatus);
 async function sbFetch(path, opts = {}) {
   if(!spcCloudEnabled() || spcCloudGuard.blocked) throw new Error('Cloud paused by safety switch');
-  if(++spcCloudGuard.requests > spcCloudGuard.maxRequests){spcCloudGuard.blocked=true;spcCloudStatus();throw new Error('Cloud request safety limit reached');}
+  if(++spcCloudGuard.requests > spcCloudGuard.maxRequests){spcBlockCloud();throw new Error('Cloud request safety limit reached');}
   const auth = rqGetAuth();
   const token = auth && auth.access_token ? auth.access_token : SB_KEY;
   // v1.3.29: preserve Supabase auth headers even when callers pass opts.headers
@@ -306,8 +343,10 @@ async function sbFetch(path, opts = {}) {
   });
   let res = await doFetch(token);
   if (res.status === 401 && auth && auth.refresh_token) {
+    if (spcCloudGuard.blocked) throw new Error('Cloud paused by safety switch');
     const ok = await rqRefreshToken();
     if (ok) {
+      if (spcCloudGuard.blocked) throw new Error('Cloud paused by safety switch');
       const fresh = rqGetAuth();
       res = await doFetch(fresh.access_token);
     }
@@ -325,7 +364,7 @@ async function sbFetch(path, opts = {}) {
   if (res.status === 204) return null;
   const raw=await res.text();
   spcCloudGuard.bytes += raw.length * 2; // conservative UTF-16 estimate
-  if(spcCloudGuard.bytes>spcCloudGuard.maxBytes){spcCloudGuard.blocked=true;spcCloudStatus();throw new Error('Cloud download safety limit reached');}
+  if(spcCloudGuard.bytes>spcCloudGuard.maxBytes){spcBlockCloud();throw new Error('Cloud download safety limit reached');}
   return raw ? JSON.parse(raw) : null;
 }
 
@@ -357,7 +396,10 @@ function imagePayloadDisplaySrc(img) {
 function compactImagePayload(src, idMap) {
   src = (src && typeof src === 'object') ? src : {};
   const dataUrl = String(src.dataUrl || '');
-  const keepLegacyDataUrl = dataUrl && !(dataUrl.startsWith('data:image') && dataUrl.length > 100000);
+  const storagePath = String(src.storage_path || src.storagePath || '');
+  const remoteUrl = String(src.url || src.publicUrl || src.public_url || '');
+  const hasDurableSource = !!storagePath || /^https?:\/\//i.test(remoteUrl);
+  const keepLegacyDataUrl = dataUrl && (!hasDurableSource || !(dataUrl.startsWith('data:image') && dataUrl.length > 100000));
   return {
     image_id: String(src.image_id || src.imageId || ''),
     storage_path: String(src.storage_path || src.storagePath || ''),
@@ -667,8 +709,8 @@ function setCanvasSavedState(s) {
   const el = document.getElementById('canvas-saved-status');
   if (!el) return;
   el.classList.remove('idle','dirty','saving','saved','error');
-  el.classList.add(s);
-  el.textContent = ({ idle:'Idle', dirty:'Unsaved', saving:'Saving…', saved:'Saved', error:'Error' })[s] || s;
+  el.classList.add(s === 'local' || s === 'local-pending' ? 'saved' : s === 'local-error' ? 'error' : s);
+  el.textContent = ({ idle:'Idle', dirty:'Unsaved', saving:'Saving…', saved:spcUseLocalAutosave() ? 'Saved locally' : 'Saved', error:'Error', local:'Saved locally', 'local-pending':'Saved locally · cloud pending', 'local-error':'Local save failed · export JSON' })[s] || s;
 }
 
 // ── BEYOND20 DISPATCH FOUNDATION ──
@@ -1546,6 +1588,69 @@ let savePending    = false;    // true if a save fired while one was in flight
 let sessionLoadFailed = false;
 let loadingSession = false;    // suppress markDirty during deserialization
 const AUTOSAVE_DEBOUNCE_MS = 600;
+let spcLocalSavedStamp = null;
+let spcLocalSavePromise = null;
+
+function spcLocalStamp() {
+  return String(sessionState.currentSessionId) + ':' +
+    [saveGen, sessionState.arcSaveGen, sessionState.campaignSaveGen].join(':');
+}
+function spcLocalSaveLabel() {
+  return spcCloudGuard.blocked ? 'local-pending' : 'local';
+}
+function spcScheduleLocalSnapshot() {
+  if (loadingSession || sessionLoadFailed || !sessionState.currentSessionId) return;
+  if (saveTimer4c != null) clearTimeout(saveTimer4c);
+  saveTimer4c = setTimeout(attemptAutosave, AUTOSAVE_DEBOUNCE_MS);
+}
+async function spcWriteLocalSnapshot(serialized, serializedGen) {
+  if (loadingSession || sessionLoadFailed || !sessionState.currentSessionId) return false;
+  if (spcLocalSavePromise) {
+    if (!(await spcLocalSavePromise)) return false;
+    return spcWriteLocalSnapshot(serialized, serializedGen);
+  }
+  if (spcLocalSavedStamp === spcLocalStamp()) {
+    setCanvasSavedState(spcLocalSaveLabel());
+    return true;
+  }
+  const sid = String(sessionState.currentSessionId);
+  setCanvasSavedState('saving');
+  spcLocalSavePromise = (async () => {
+    try {
+      const blocks = serialized && serializedGen === saveGen ? serialized : serializeCanvas();
+      const stamp = spcLocalStamp();
+      let backupKey;
+      if (spcCloudGuard.blocked) {
+        if (!spcGuardBackupKey || !spcGuardBackupKey.startsWith(SPC_OFFLINE_BACKUP_PREFIX + 'guard:' + sid + ':')) {
+          spcGuardBackupKey = SPC_OFFLINE_BACKUP_PREFIX + 'guard:' + sid + ':' +
+            (window.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2));
+        }
+        backupKey = spcGuardBackupKey;
+      }
+      if (!(await saveOfflineSessionSnapshot(spcCloudGuard.blocked ? 'cloud_guard' : 'local_only_autosave', blocks, backupKey))) {
+        throw new Error('No session snapshot was saved.');
+      }
+      if (backupKey) {
+        try { sessionStorage.setItem(SPC_GUARD_RESUME_KEY, backupKey); } catch (_) {}
+      }
+      spcLocalSavedStamp = stamp;
+      const row = sessionState.sessions.find(s => String(s.id) === sid);
+      if (row) row.blocks = blocks;
+      if (String(sessionState.currentSessionId) === sid) {
+        setCanvasSavedState(stamp === spcLocalStamp() ? spcLocalSaveLabel() : 'dirty');
+      }
+      return true;
+    } catch (e) {
+      if (saveTimer4c != null) { clearTimeout(saveTimer4c); saveTimer4c = null; }
+      window.SPC_OFFLINE_SAVE_BLOCKED = true;
+      setCanvasSavedState('local-error');
+      console.warn('Local snapshot failed:', e && e.message ? e.message : e);
+      return false;
+    }
+  })();
+  try { return await spcLocalSavePromise; }
+  finally { spcLocalSavePromise = null; }
+}
 
 let encounterFocusIdleSave = null;
 function _scheduleEncounterFocusAutosave() {
@@ -1579,6 +1684,7 @@ function markDirty() {
   setCanvasSavedState('dirty');
   if (saveTimer4c) clearTimeout(saveTimer4c);
   saveTimer4c = null;
+  if (spcUseLocalAutosave()) { spcScheduleLocalSnapshot(); return; }
   if (inEncounterFocusMode) {
     _scheduleEncounterFocusAutosave();
     return;
@@ -1590,6 +1696,7 @@ async function attemptAutosave() {
   saveTimer4c = null;
   if (loadingSession || sessionLoadFailed) return;
   if (!sessionState.currentSessionId) return;
+  if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
   if (saveGen === lastSavedGen) return;        // nothing to do
 
   // Only one save in flight at a time. Anything that comes in during a
@@ -1602,18 +1709,10 @@ async function attemptAutosave() {
 
   inFlightGen = saveGen;
   setCanvasSavedState('saving');
+  let payload;
+  const generation = inFlightGen;
   try {
-    const payload = serializeCanvas();
-    if (window.SPC_LOCAL_ONLY) {
-      const row = sessionState.sessions.find(s => String(s.id) === String(sessionState.currentSessionId));
-      if (row) row.blocks = payload;
-      await saveOfflineSessionSnapshot('local_only_autosave', payload);
-      lastSavedGen = inFlightGen;
-      inFlightGen = 0;
-      setCanvasSavedState(saveGen === lastSavedGen ? 'saved' : 'dirty');
-      if (savePending) { savePending = false; setTimeout(attemptAutosave, 50); }
-      return;
-    }
+    payload = serializeCanvas();
     await sbFetch('sessions?id=eq.' + sessionState.currentSessionId, {
       method: 'PATCH',
       prefer: 'return=minimal',
@@ -1624,6 +1723,7 @@ async function attemptAutosave() {
     if (row) row.blocks = payload;
     lastSavedGen = inFlightGen;
     inFlightGen = 0;
+    if (spcUseLocalAutosave()) return spcWriteLocalSnapshot(payload, generation);
     if (saveGen === lastSavedGen) {
       setCanvasSavedState('saved');
     } else {
@@ -1635,22 +1735,16 @@ async function attemptAutosave() {
     setCanvasSavedState('error');
     console.warn('Autosave failed:', e && e.message ? e.message : e);
 
-    // v1.3.89: A browser-storage failure in local-only mode is not a
-    // transient network outage. Retrying the same oversized snapshot creates
-    // an endless serialize/write/fail loop that monopolizes the main thread.
-    // Leave the document dirty and wait for a new edit or explicit Save.
-    if (window.SPC_LOCAL_ONLY) {
+    if (spcUseLocalAutosave()) {
       savePending = false;
-      window.SPC_OFFLINE_SAVE_BLOCKED = true;
-      console.warn('Local autosave paused after storage failure; automatic retry suppressed.');
-      return;
+      if (saveTimer4c != null) { clearTimeout(saveTimer4c); saveTimer4c = null; }
+      return spcWriteLocalSnapshot(payload, generation);
     }
-
     // Online mode: retain a browser-local rescue copy if possible, but await
     // the async operation so a rejected backup cannot become an uncaught
     // promise. Reuse the payload already serialized for this save attempt.
     try {
-      const rescuePayload = (typeof payload !== 'undefined') ? payload : null;
+      const rescuePayload = payload || null;
       await saveOfflineSessionSnapshot('autosave_failed', rescuePayload);
     } catch (backupErr) {
       console.warn('Offline rescue snapshot failed:', backupErr && backupErr.message ? backupErr.message : backupErr);
@@ -1678,6 +1772,7 @@ async function attemptAutosave() {
 // pending debounce, fires immediately. Returns the awaitable.
 async function flushSaveNow() {
   if (saveTimer4c) { clearTimeout(saveTimer4c); saveTimer4c = null; }
+  if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
   // If something is already in-flight, wait briefly and try again.
   if (inFlightGen !== 0) {
     await new Promise(r => setTimeout(r, 100));
@@ -3870,6 +3965,11 @@ window.toggleArc = function(id) {
 // ── PICKING / CREATING SESSIONS ──
 async function pickSession(id) {
   if (loadingSession) return;
+  // A guarded snapshot is tied to the current session and its frame contents.
+  if (spcCloudGuard.blocked && sessionState.currentSessionId && String(id) !== String(sessionState.currentSessionId)) {
+    alert('Cloud is paused. Export Offline JSON and reconnect before opening another session.');
+    return;
+  }
   // If the current session has unsaved changes, flush them before swapping.
   if (sessionState.currentSessionId && saveGen > lastSavedGen) {
     await flushSaveNow();
@@ -4530,12 +4630,14 @@ function markArcDirty() {
   if (!sessionState.currentArcId) return;
   sessionState.arcSaveGen++;
   setCanvasSavedState('dirty');
+  if (spcUseLocalAutosave()) { spcScheduleLocalSnapshot(); return; }
   if (sessionState.arcSaveTimer) clearTimeout(sessionState.arcSaveTimer);
   sessionState.arcSaveTimer = setTimeout(attemptArcAutosave, AUTOSAVE_DEBOUNCE_MS);
 }
 
 async function attemptArcAutosave() {
   sessionState.arcSaveTimer = null;
+  if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
   const aid = sessionState.currentArcId;
   if (!aid) return;
   if (sessionState.arcSaveGen === sessionState.arcLastSavedGen) return;
@@ -4577,8 +4679,10 @@ async function attemptArcAutosave() {
       arc.blocks = payload;
     }
     sessionState.arcLastSavedGen = sessionState.arcSaveGen;
+    if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
     setCanvasSavedState('saved');
   } catch (e) {
+    if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
     console.warn('Arc autosave failed:', e.message);
     setCanvasSavedState('error');
   } finally {
@@ -4592,12 +4696,14 @@ function markCampaignDirty() {
   if (!sessionState.currentCampaignId) return;
   sessionState.campaignSaveGen++;
   setCanvasSavedState('dirty');
+  if (spcUseLocalAutosave()) { spcScheduleLocalSnapshot(); return; }
   if (sessionState.campaignSaveTimer) clearTimeout(sessionState.campaignSaveTimer);
   sessionState.campaignSaveTimer = setTimeout(attemptCampaignAutosave, AUTOSAVE_DEBOUNCE_MS);
 }
 
 async function attemptCampaignAutosave() {
   sessionState.campaignSaveTimer = null;
+  if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
   const cid = sessionState.currentCampaignId;
   if (!cid) return;
   if (sessionState.campaignSaveGen === sessionState.campaignLastSavedGen) return;
@@ -4625,8 +4731,10 @@ async function attemptCampaignAutosave() {
     });
     if (camp) camp.blocks = payload;
     sessionState.campaignLastSavedGen = sessionState.campaignSaveGen;
+    if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
     setCanvasSavedState('saved');
   } catch (e) {
+    if (spcUseLocalAutosave()) return spcWriteLocalSnapshot();
     console.warn('Campaign autosave failed:', e.message);
     setCanvasSavedState('error');
   } finally {
@@ -5233,6 +5341,7 @@ async function saveCurrentSession() {
     alert('No session loaded — open one from the Sessions menu first.');
     return;
   }
+  if (spcUseLocalAutosave()) return flushSaveNow();
   // If nothing is dirty, still feel responsive — flash 'saved' so the user gets feedback
   if (saveGen === lastSavedGen) {
     setCanvasSavedState('saved');
@@ -18306,6 +18415,10 @@ async function navigateToSearchHit(hit) {
   const currentSessId = sessionState.currentSessionId;
   const needSwitch = targetSessionId && String(targetSessionId) !== String(currentSessId);
   if (needSwitch) {
+    if (spcCloudGuard.blocked) {
+      alert('Cloud is paused. Export Offline JSON and reconnect before opening another session.');
+      return;
+    }
     try { await flushSaveNow(); } catch (e) {}
     const target = (sessionState.sessions || []).find(s => String(s.id) === String(targetSessionId));
     if (target) {
@@ -19706,6 +19819,8 @@ function boot() {
   applyTransform();
   rqConsumeOAuthCallback();
   try {
+    const guardKey = sessionStorage.getItem(SPC_GUARD_RESUME_KEY);
+    if (guardKey) { spcRestoreGuardedSession(guardKey); return; }
     if (localStorage.getItem('spc_local_only_enabled') === '1' || localStorage.getItem('spc_cloud_paused') === '1') {
       spcEnterLocalOnlyMode();
       return;
@@ -20602,10 +20717,36 @@ async function spcLatestIndexedDbBackup() {
     return null;
   }
 }
-async function saveOfflineSessionSnapshot(reason, blocksOverride) {
+async function spcRestoreGuardedSession(key) {
+  spcGuardBackupKey = key;
+  spcCloudGuard.blocked = true;
+  spcCloudStatus();
+  try {
+    const db = await spcOpenOfflineDb();
+    const backup = await new Promise((resolve, reject) => {
+      const request = db.transaction(SPC_OFFLINE_DB_STORE, 'readonly').objectStore(SPC_OFFLINE_DB_STORE).get(key);
+      request.onsuccess = () => resolve(request.result?.backup);
+      request.onerror = () => reject(request.error);
+    });
+    if (!backup?.session?.blocks || !Array.isArray(backup.session.blocks.nodes)) {
+      throw new Error('Local snapshot was not found or is incomplete.');
+    }
+    rqHideLogin();
+    importFocusedSessionJsonOffline(new File([JSON.stringify(backup)], 'guarded-session.json', {type:'application/json'}), true, true);
+  } catch (e) {
+    console.warn('Local snapshot restore failed:', e);
+    rqShowLogin();
+    alert('The guarded local snapshot could not be opened. Import your Offline JSON backup, or explicitly reconnect to open the cloud copy.');
+  }
+}
+async function saveOfflineSessionSnapshot(reason, blocksOverride, backupKey) {
   if (!sessionState || !sessionState.currentSessionId) return false;
-  const backup = await buildOfflineSessionBackup(reason || 'local_snapshot', blocksOverride);
-  const key = spcCurrentOfflineBackupKey();
+  const key = backupKey || spcCurrentOfflineBackupKey();
+  const built = await buildOfflineSessionBackup(reason || 'local_snapshot', blocksOverride);
+  // Freeze the snapshot before waiting for IndexedDB to open or start its
+  // transaction, so later edits cannot change the saved generation.
+  const backup = typeof structuredClone === 'function'
+    ? structuredClone(built) : JSON.parse(JSON.stringify(built));
 
   // v1.3.89: IndexedDB is the primary automatic snapshot store. Unlike
   // localStorage it is intended for multi-megabyte structured data and does
@@ -20664,7 +20805,8 @@ function importFocusedSessionJsonOffline(file, skipConfirm, quietRestore = false
       renderCanvasGroupBar();
       loadingSession = false;
       saveGen = lastSavedGen = 0;
-      setCanvasSavedState(quietRestore ? 'saved' : 'dirty');
+      spcLocalSavedStamp = quietRestore ? spcLocalStamp() : null;
+      setCanvasSavedState(quietRestore && spcUseLocalAutosave() ? spcLocalSaveLabel() : quietRestore ? 'saved' : 'dirty');
       updateEmptyHint();
       if (document.body.classList.contains('mobile-mode')) {
         mobileState.screen = 'nodes';
