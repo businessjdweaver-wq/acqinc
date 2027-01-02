@@ -2877,6 +2877,9 @@ function woodlandAnimateRank(node,img,rank,frame,left,previous){
 }
 // Calibrated face anchors for the original woodland test party and merchant
 // portraits, measured against approved artwork (all others use silhouette data).
+// These sprites share the same pixel scale, including crouches and magic above the head.
+const sharedHeroGrid = new Set(['rqv2-alda-idle.png','rqv2-aster-idle.png','corvin_final_transparent.png',
+ 'rqv2-kael-idle.png','rqv2-kestrel-idle.png','rqv2-tor-idle.png']);
 const woodlandPortraitAnchors=Object.freeze({
  'rqv2-tobin-idle.png':[.50,.34],'rqv2-lark-idle.png':[.64,.30],'rqv2-mira-idle.png':[.65,.33],
  'merchant-hidden-costs.png':[.53,.39],'merchant-merchants-objections.png':[.45,.33],
@@ -2916,7 +2919,7 @@ function woodlandSpriteFrame(width,stageHeight,rank,size,bounds,down=false,solo=
  // extend beyond the camera crop, but never reduce anyone else's scale.
  const lowProfile=aspect>=1.05;
  const frontWide=!down&&rank===0&&lowProfile;
- const naturalScale=depth*referenceHeight*baseSize*(down?.53:1)*growth/bounds.height;
+ const naturalScale=depth*referenceHeight*baseSize*(down?.53:1)*growth/(bounds.referencePixels||bounds.height);
  const scale=frontWide?Math.min(naturalScale,width*.60/bounds.width):naturalScale;
  const paintedWidth=bounds.width*scale;
  // Shared ground planes across both teams and all silhouettes.
@@ -3021,6 +3024,7 @@ function layoutWoodlandSpriteStage(stage,factions,width,sizeOf,enlargementOf=()=
    const granary=forward===-1?granarySpriteProfiles[spriteFile]:null;
    // Countdown minions use full-body ground frames instead of hero portrait crops.
    if(granary||groundedOf(node))bounds.granaryGround=true;
+   if(sharedHeroGrid.has(spriteFile))bounds.referencePixels=67;
    const calibrated=woodlandPortraitAnchors[spriteFile];
    if(calibrated){bounds.headCenter=forward===1?calibrated[0]:1-calibrated[0];bounds.faceY=calibrated[1];}
   measurements.set(node,{img,shape,x,y,w,h,bounds,size:granary??sizeOf(node)});
@@ -3108,7 +3112,9 @@ function layoutPixelSpriteStage(){
   node.style.removeProperty?.('z-index');
   node.querySelector('img:not(.merrix-plant-overlay)')?.style.removeProperty?.('clip-path');
  }
- const opaqueFraction=img=>{const a=silhouette(img);if(!a)return 1;const first=a.rows.findIndex(row=>row!==null),last=a.rows.findLastIndex(row=>row!==null);return first>=0&&last>=first?(last-first+1)/a.h:1;};
+ const opaqueFraction=img=>{const a=silhouette(img);if(!a)return 1;
+  if(sharedHeroGrid.has((img.src||'').split('?')[0].split('/').pop()))return 67/a.h;
+  const first=a.rows.findIndex(row=>row!==null),last=a.rows.findLastIndex(row=>row!==null);return first>=0&&last>=first?(last-first+1)/a.h:1;};
  const sizedEnemies=factions[1].nodes.some(node=>enemies[Number(node.dataset.spriteEnemy)]?.creatureSize||/\/(?:village_crisis|scavengers_in_the_smoke|the_signal_tower|the_ashen_captain)_/.test(node.querySelector('img')?.src||''))||sandboxEnemyParty?.ai==='monster';
  // Fixed stage; one camera scale for both factions, based on actual rank heights and layered widths.
  const adaptive=(sizedEnemies||encounterSpriteCamera!==null)&&(!storeMode||sandboxEnemyParty?.ai==='monster');
